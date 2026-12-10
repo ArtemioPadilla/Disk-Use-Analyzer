@@ -29,7 +29,7 @@ Estados: ✅ hecho · 🔶 en parte · ⬜ pendiente · ❓ pendiente de una dec
 | [E5 · Distribución](#e5--distribución) | App autocontenida, releases firmados ad hoc | Certificado, notarización, Intel | Certificado autofirmado |
 | [E6 · Salud del repo](#e6--salud-del-repo-y-del-proceso) | CI en tres suites, Fase 0 | `main` sin proteger, Dependabot apagado | Proteger `main` |
 | [E7 · Exhaustividad](#e7--exhaustividad) | Limpiezas por categoría en el menú | Proyectos, worktrees, ambientes, desglose de "Sistema y otros" | E7.12 y E7.1 |
-| [E8 · Paridad con Stats e iStat Menus](#e8--paridad-con-stats-e-istat-menus) | Mapa comparativo y plan | Varios volúmenes, E/S, quién escribe, SMART, historial, reglas | P0.1: los agentes borran sin verja |
+| [E8 · Paridad con Stats e iStat Menus](#e8--paridad-con-stats-e-istat-menus) | Mapa comparativo y plan | Panel anclado al icono, varios volúmenes, E/S, quién escribe, SMART, historial, reglas | P0.1: los agentes borran sin verja |
 
 ## Orden recomendado
 
@@ -41,7 +41,7 @@ Estados: ✅ hecho · 🔶 en parte · ⬜ pendiente · ❓ pendiente de una dec
 4. **E4.2 — rebanada B, vigilancia de carpetas.**
 5. **E5.1 — certificado autofirmado**, cuando la actualización que rompe el
    permiso de disco empiece a molestar. Es un paso manual tuyo.
-6. **E4.3 — rebanada C**, solo tras decidir E4.3a.
+6. **E4.3 — rebanada C**: el panel anclado al icono, historias PN.1–PN.5 del plan E8.
 
 ---
 
@@ -148,8 +148,8 @@ Runbook: [app-bandeja](runbooks/app-bandeja.md)
 | ✅ | **E4.1** "Liberar lo seguro" en el menú | Un clic muestra qué se borra y cuánto; ejecuta solo nivel 1 tras confirmar; el resultado es el espacio medido | Submenú "Liberar espacio": lo que `regenera` y, aparte, la papelera (v0.4.0) |
 | ✅ | El anillo se anima mientras trabaja | Una estela recorre el anillo durante un análisis o una limpieza | v0.4.0 |
 | ⬜ | **E4.2** Rebanada B: vigilancia de carpetas | Te avisa cuando una carpeta crece de golpe, sin que la abras | — |
-| ❓ | **E4.3** Rebanada C: ventana del panel | Pendiente de E4.3a | — |
-| ❓ | **E4.3a** ¿Ventana nativa con gráficas propias, o ventana sobre la web que ya lleva dentro? | Decisión tuya. Elegiste nativa; dos revisiones adversariales lo desaconsejaron por duplicar la visualización | — |
+| ⬜ | **E4.3** Rebanada C: ventana del panel | Clic izquierdo en el icono abre un panel anclado con pestañas Disco, Actividad, Memoria y CPU; clic derecho abre el menú de siempre. El panel no tiene acciones propias: cada botón dispara un id del menú vigente | [E8](superpowers/plans/2026-12-10-e8-plan-detallado.md#6-el-panel), historias PN.1–PN.5 |
+| ✅ | **E4.3a** ¿Ventana nativa con gráficas propias, o ventana sobre la web que ya lleva dentro? | Decidida el 10 de diciembre de 2026: panel con webview anclado al icono, con un frontend React ligero que comparte formatos, colores y tipos con la web y recibe los datos de Rust sin el servidor Python | [E8](superpowers/plans/2026-12-10-e8-plan-detallado.md#decisión-de-partida-e43a-panel-anclado-al-icono) |
 | ❓ | **E4.4** ¿El servidor que lanza la bandeja lleva la terminal desactivada? | Decisión pendiente desde el spec. Hoy va **activada** (atada a loopback) | — |
 | ✅ | **E4.5** Arranque al iniciar sesión | La app vuelve tras reiniciar el Mac | v0.3.0 |
 | ✅ | Avisos de poco espacio y del swap | Notificación al cruzar 20 y 5 GB libres; el menú nombra la app que retiene el swap | v0.3.0 |
@@ -205,8 +205,9 @@ convertir la app en un monitor general. Mapa comparativo:
 Lo que más importa: **P0.1**. `agents_manager.py` ejecuta `rm -rf
 ~/Library/Caches/*` y `rm -rf /tmp/*` con `confirm=true` sin pasar por
 `puede_borrarse`, un cuarto camino de borrado que no está en la lista de
-`CLAUDE.md`. Después, por orden: volúmenes, actividad de lectura y escritura,
-quién escribe, SMART, historial y reglas. Las decisiones E8.a–E8.e están en el plan.
+`CLAUDE.md`. Después, el panel anclado al icono (E4.3, con los datos de hoy) y, por
+orden, lo que le añade secciones: volúmenes, actividad de lectura y escritura, quién
+escribe, SMART, historial y reglas. Las decisiones E8.a–E8.e están en el plan.
 
 ## Decisiones abiertas
 
@@ -214,12 +215,11 @@ Todas son tuyas; ninguna bloquea el paso siguiente del orden recomendado.
 
 | | Decisión | Qué depende de ella |
 |---|---|---|
-| E4.3a | Ventana nativa con gráficas propias o sobre la web que ya va dentro | La rebanada C |
-| E4.4 | Terminal activada o desactivada en el servidor que lanza la bandeja | La rebanada C; la postura de seguridad de un clic |
+| E4.4 | Terminal activada o desactivada en el servidor que lanza la bandeja | La postura de seguridad de «Abrir analizador completo» (el panel de la rebanada C no arranca el servidor) |
 | E5.2 | Cuenta de desarrollador de Apple | Notarización y distribución sin "clic derecho → Abrir" |
 | E6.3 | Proteger `main` | Que el CI deje de ser solo informativo |
 | E6.5 | Idioma de los comentarios de código | Consistencia de los módulos nuevos |
-| E8.a | Monitor de almacenamiento o monitor general completo | Fase 4 del plan E8 y el tamaño del menú |
+| E8.a | Monitor de almacenamiento o monitor general completo | Fase 4 del plan E8 y las pestañas del panel |
 
 ## Historial: planes cerrados
 
