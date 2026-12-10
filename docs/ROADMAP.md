@@ -198,8 +198,9 @@ En `main` desde los PR #48 a #61. Lo que falta probar con datos reales está en 
 ## E8 · Paridad con Stats e iStat Menus
 
 Objetivo: que nadie necesite otro monitor de barra para vigilar el disco, sin
-convertir la app en un monitor general. Mapa comparativo y plan:
-[E8](superpowers/plans/2026-12-10-paridad-stats-istat.md).
+convertir la app en un monitor general. Mapa comparativo:
+[paridad](superpowers/plans/2026-12-10-paridad-stats-istat.md) · Plan de implementación:
+[E8](superpowers/plans/2026-12-10-e8-plan-detallado.md).
 
 Lo que más importa: **P0.1**. `agents_manager.py` ejecuta `rm -rf
 ~/Library/Caches/*` y `rm -rf /tmp/*` con `confirm=true` sin pasar por

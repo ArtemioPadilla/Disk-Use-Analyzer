@@ -5,7 +5,9 @@ Fecha: 10 de diciembre de 2026 · Base: `main` en `7a566b0`.
 Este documento compara la solución actual (app de barra, web, CLI y motor) con
 [Stats](https://github.com/exelban/stats) (exelban, MIT, gratis) e
 [iStat Menus 7.5](https://bjango.com/mac/istatmenus/) (Bjango, de pago). Después
-propone un plan para cubrir lo que ellos tienen y nosotros no.
+propone un plan para cubrir lo que ellos tienen y nosotros no. El detalle de
+implementación (tareas, archivos, interfaces y pruebas) está en el
+[plan detallado](2026-12-10-e8-plan-detallado.md).
 
 **Fuentes.** De Stats se leyó el código fuente en `master` (`8f748c2`, 2026-12-10):
 módulos, lectores, widgets y notificaciones. Las novedades del último año se
