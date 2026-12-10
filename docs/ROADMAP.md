@@ -29,6 +29,7 @@ Estados: ✅ hecho · 🔶 en parte · ⬜ pendiente · ❓ pendiente de una dec
 | [E5 · Distribución](#e5--distribución) | App autocontenida, releases firmados ad hoc | Certificado, notarización, Intel | Certificado autofirmado |
 | [E6 · Salud del repo](#e6--salud-del-repo-y-del-proceso) | CI en tres suites, Fase 0 | `main` sin proteger, Dependabot apagado | Proteger `main` |
 | [E7 · Exhaustividad](#e7--exhaustividad) | Limpiezas por categoría en el menú | Proyectos, worktrees, ambientes, desglose de "Sistema y otros" | E7.12 y E7.1 |
+| [E8 · Paridad con Stats e iStat Menus](#e8--paridad-con-stats-e-istat-menus) | Mapa comparativo y plan | Varios volúmenes, E/S, quién escribe, SMART, historial, reglas | P0.1: los agentes borran sin verja |
 
 ## Orden recomendado
 
@@ -194,6 +195,18 @@ explicación. Plan con tareas, issues y PR:
 
 En `main` desde los PR #48 a #61. Lo que falta probar con datos reales está en #62.
 
+## E8 · Paridad con Stats e iStat Menus
+
+Objetivo: que nadie necesite otro monitor de barra para vigilar el disco, sin
+convertir la app en un monitor general. Mapa comparativo y plan:
+[E8](superpowers/plans/2026-12-10-paridad-stats-istat.md).
+
+Lo que más importa: **P0.1**. `agents_manager.py` ejecuta `rm -rf
+~/Library/Caches/*` y `rm -rf /tmp/*` con `confirm=true` sin pasar por
+`puede_borrarse`, un cuarto camino de borrado que no está en la lista de
+`CLAUDE.md`. Después, por orden: volúmenes, actividad de lectura y escritura,
+quién escribe, SMART, historial y reglas. Las decisiones E8.a–E8.e están en el plan.
+
 ## Decisiones abiertas
 
 Todas son tuyas; ninguna bloquea el paso siguiente del orden recomendado.
@@ -205,6 +218,7 @@ Todas son tuyas; ninguna bloquea el paso siguiente del orden recomendado.
 | E5.2 | Cuenta de desarrollador de Apple | Notarización y distribución sin "clic derecho → Abrir" |
 | E6.3 | Proteger `main` | Que el CI deje de ser solo informativo |
 | E6.5 | Idioma de los comentarios de código | Consistencia de los módulos nuevos |
+| E8.a | Monitor de almacenamiento o monitor general completo | Fase 4 del plan E8 y el tamaño del menú |
 
 ## Historial: planes cerrados
 
