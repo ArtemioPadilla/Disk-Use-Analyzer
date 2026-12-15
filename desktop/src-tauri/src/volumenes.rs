@@ -333,7 +333,13 @@ pub fn texto_libre(v: &Volumen) -> String {
 
 /// The panel's volume cards. Actions come from the registry, so a button
 /// exists only while the menu offers it; analyzing waits for a running scan.
-pub fn panel(visibles: &[&Volumen], foto: &Foto) -> Vec<VolumenPanel> {
+/// `disco` gives the panel id of the physical disk a volume lives on
+/// (`actividad::disco_de_volumen`), so the panel can tie it to Actividad.
+pub fn panel(
+    visibles: &[&Volumen],
+    foto: &Foto,
+    disco: &dyn Fn(&Volumen) -> Option<String>,
+) -> Vec<VolumenPanel> {
     let registradas: Vec<&AccionVista> = foto
         .grupos
         .get(vista::grupo::VOLUMENES)
@@ -371,7 +377,7 @@ pub fn panel(visibles: &[&Volumen], foto: &Foto) -> Vec<VolumenPanel> {
                 cifrado: v.cifrado,
                 protocolo: v.protocolo.clone(),
                 modelo: v.modelo.clone(),
-                disco: None,
+                disco: disco(v),
                 sin_respuesta: v.sin_respuesta,
                 acciones,
             }
@@ -971,17 +977,17 @@ mod tests {
         let vis = visibles(&todos, &[], true);
         let mut foto = Foto::default();
         assert!(
-            panel(&vis, &foto).iter().all(|v| v.acciones.is_empty()),
+            panel(&vis, &foto, &|_| None).iter().all(|v| v.acciones.is_empty()),
             "nothing offered, no buttons"
         );
         foto.grupos
             .insert(vista::grupo::VOLUMENES.into(), grupo(&vis, true));
-        let p = panel(&vis, &foto);
+        let p = panel(&vis, &foto, &|_| None);
         assert_eq!(p[0].acciones.len(), 2, "the boot volume cannot be ejected");
         assert_eq!(p[1].acciones.len(), 3);
         assert!(p.iter().flat_map(|v| &v.acciones).all(|a| a.habilitada));
         foto.analisis.analizando = true;
-        let p = panel(&vis, &foto);
+        let p = panel(&vis, &foto, &|_| None);
         assert!(
             !p[1].acciones[1].habilitada,
             "no second scan while one runs"

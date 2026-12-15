@@ -781,6 +781,25 @@ fn poner_vista_procesos(vista: &Vista, iconos: &iconos::Iconos, u: &Ultimas) {
     );
 }
 
+/// The panel id of the physical disk under a volume. It walks the IOKit
+/// registry, and the panel asks on every update: kept per volume and BSD
+/// name, which change together when a disk is unplugged and another takes
+/// its name.
+fn disco_de(v: &volumenes::Volumen) -> Option<String> {
+    use std::collections::HashMap;
+    static HECHOS: Mutex<Option<HashMap<String, Option<String>>>> = Mutex::new(None);
+    let bsd = v.bsd.as_deref()?;
+    let clave = format!("{}|{bsd}", v.id);
+    let mut hechos = HECHOS.lock().unwrap();
+    let hechos = hechos.get_or_insert_with(HashMap::new);
+    if let Some(d) = hechos.get(&clave) {
+        return d.clone();
+    }
+    let d = actividad::disco_de_volumen(bsd);
+    hechos.insert(clave, d.clone());
+    d
+}
+
 /// Everything the panel shows, right now.
 fn estado_actual(app: &tauri::AppHandle) -> Option<EstadoPanel> {
     let muestreo = app.try_state::<Arc<Muestreo>>()?;
@@ -815,7 +834,11 @@ fn estado_actual(app: &tauri::AppHandle) -> Option<EstadoPanel> {
                         (a.ocultos.clone(), a.externos)
                     })
                     .unwrap_or((Vec::new(), true));
-                volumenes::panel(&volumenes::visibles(todos, &ocultos, externos), &foto)
+                volumenes::panel(
+                    &volumenes::visibles(todos, &ocultos, externos),
+                    &foto,
+                    &disco_de,
+                )
             });
             let iconos = app.try_state::<Arc<iconos::Iconos>>();
             let iconos = iconos.as_deref().map(Arc::as_ref);
