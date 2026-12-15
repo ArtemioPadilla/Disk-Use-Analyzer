@@ -215,7 +215,7 @@ y pueden ir en paralelo.
 
 ### P0.1: Los agentes de fondo pasan por el motor
 
-- [ ] **Issue:** #72
+- [x] **Issue:** #72
 - **PR:**
 
 `agents_manager.py` lleva comandos propios: `rm -rf ~/Library/Caches/*`,
@@ -256,24 +256,24 @@ AGENT_DEFINITIONS = {
 
 **Tareas**
 
-- [ ] Prueba que falla: ninguna definición contiene `rm `, `-delete`, `prune` ni la
+- [x] Prueba que falla: ninguna definición contiene `rm `, `-delete`, `prune` ni la
   clave `commands`
-- [ ] Prueba que falla: con `limpieza_rapida` sustituido por una lista falsa,
+- [x] Prueba que falla: con `limpieza_rapida` sustituido por una lista falsa,
   `would_run` es exactamente su `command` filtrado por ids, y un id ausente no
   ejecuta nada
-- [ ] Prueba que falla: `docker_pruner` nunca produce una regla con consecuencia
+- [x] Prueba que falla: `docker_pruner` nunca produce una regla con consecuencia
   distinta de `regenera`
-- [ ] Sustituir `commands` por `reglas` y resolverlas contra el motor
-- [ ] El panel de agentes de la web muestra reglas (título y consecuencia), no
+- [x] Sustituir `commands` por `reglas` y resolverlas contra el motor
+- [x] El panel de agentes de la web muestra reglas (título y consecuencia), no
   comandos
-- [ ] Añadir el camino a la lista de `CLAUDE.md` («Safety invariant: the deletion
+- [x] Añadir el camino a la lista de `CLAUDE.md` («Safety invariant: the deletion
   gate»)
 
 **Hecho cuando**
 
-- [ ] Ningún agente puede ejecutar un comando que no haya pasado por la verja.
-- [ ] La simulación y la ejecución muestran los mismos comandos.
-- [ ] `CLAUDE.md` nombra los cuatro caminos que borran.
+- [x] Ningún agente puede ejecutar un comando que no haya pasado por la verja.
+- [x] La simulación y la ejecución muestran los mismos comandos.
+- [x] `CLAUDE.md` nombra los cuatro caminos que borran.
 
 **Seguridad**
 
@@ -282,7 +282,7 @@ AGENT_DEFINITIONS = {
 
 ### P0.2: Capa de lectores con muestreo
 
-- [ ] **Issue:** #73
+- [x] **Issue:** #73
 - **PR:**
 
 Hoy, en `lib.rs`, un solo bucle lee el disco cada 5 s y el swap con su culpable cada
@@ -333,19 +333,19 @@ Un consumidor único (el hilo que hoy es el poller) recibe las `Muestra` y guard
 
 **Tareas**
 
-- [ ] Pruebas puras de `vencidos` con un reloj falso: cada lector respeta su
+- [x] Pruebas puras de `vencidos` con un reloj falso: cada lector respeta su
   intervalo; el intervalo cambia con la `Demanda`; el siguiente despertar es el
   mínimo; con `pausado` no vence nada; un lector que devuelve `None` no retrasa a los
   demás; `despertar` adelanta lo vencido
-- [ ] `muestreo.rs` con el planificador
-- [ ] Mover la lectura de disco y la de swap a dos lectores; el poller pasa a
+- [x] `muestreo.rs` con el planificador
+- [x] Mover la lectura de disco y la de swap a dos lectores; el poller pasa a
   consumir `Muestra`
 - [ ] Revisar en un Mac real que el menú, el anillo y los avisos se comportan igual
 
 **Hecho cuando**
 
 - [ ] Sin cambios visibles: mismas cifras, mismos avisos, mismo ritmo.
-- [ ] Añadir un lector es implementar `Lector` y registrarlo en una línea.
+- [x] Añadir un lector es implementar `Lector` y registrarlo en una línea.
 
 **Seguridad**
 
@@ -355,7 +355,7 @@ Un consumidor único (el hilo que hoy es el poller) recibe las `Muestra` y guard
 
 ### P0.3: Historial persistente
 
-- [ ] **Issue:** #85
+- [x] **Issue:** #85
 - **PR:**
 - **Depende de:** P0.2
 
@@ -400,14 +400,14 @@ CREATE TABLE IF NOT EXISTS evento (
 
 **Tareas**
 
-- [ ] Pruebas con `Connection::open_in_memory()`: agregación; cambio de cubo;
+- [x] Pruebas con `Connection::open_in_memory()`: agregación; cambio de cubo;
   compactación conserva mínimo, máximo y media; poda; lectura con huecos sin ceros;
   migración por `user_version`
-- [ ] Prueba con un fichero temporal: un lector en WAL abierto mientras se escribe
+- [x] Prueba con un fichero temporal: un lector en WAL abierto mientras se escribe
   no bloquea
-- [ ] `historial.rs` y su hilo escritor; libre, purgable y swap desde el consumidor
+- [x] `historial.rs` y su hilo escritor; libre, purgable y swap desde el consumidor
   de P0.2
-- [ ] Menú › Ajustes › Historial: «Guardar historial», «Conservar: 7 / 30 / 90 días»
+- [x] Menú › Ajustes › Historial: «Guardar historial», «Conservar: 7 / 30 / 90 días»
   y «Borrar historial…» con confirmación nativa
 - [ ] Medir en un Mac real el tamaño tras 24 h y la CPU del hilo escritor
 
@@ -423,7 +423,7 @@ CREATE TABLE IF NOT EXISTS evento (
 
 ### P0.5: Acceso al botón de la barra
 
-- [ ] **Issue:** #95
+- [x] **Issue:** #95
 - **PR:**
 
 B2 (etiqueta en doble línea) y B10 (etiqueta de VoiceOver) necesitan el
@@ -433,14 +433,14 @@ B2 (etiqueta en doble línea) y B10 (etiqueta de VoiceOver) necesitan el
 
 **Tareas**
 
-- [ ] `barra::con_boton(&TrayIcon, |&NSStatusBarButton| ...)` mediante
+- [x] `barra::con_boton(&TrayIcon, |&NSStatusBarButton| ...)` mediante
   `with_inner_tray_icon(|t| t.ns_status_item())`, en el hilo principal
 - [ ] Revisar en un Mac real que el botón obtenido es el del icono (cambiarle el
   título de prueba)
 
 **Hecho cuando**
 
-- [ ] B2 y B10 pueden llamar a `barra.rs` sin tocar Tauri.
+- [x] B2 y B10 pueden llamar a `barra.rs` sin tocar Tauri.
 
 ---
 
@@ -448,7 +448,7 @@ B2 (etiqueta en doble línea) y B10 (etiqueta de VoiceOver) necesitan el
 
 ### PN.1: La ventana del panel
 
-- [ ] **Issue:** #74
+- [x] **Issue:** #74
 - **PR:**
 
 **Archivos:** `desktop/src-tauri/src/panel.rs (nuevo)`, `desktop/src-tauri/src/lib.rs`,
@@ -502,13 +502,13 @@ de Tauri)
 
 **Tareas**
 
-- [ ] Pruebas puras de `posicion`: icono en el centro, pegado al borde derecho
+- [x] Pruebas puras de `posicion`: icono en el centro, pegado al borde derecho
   (con *notch*), en un segundo monitor a la izquierda (coordenadas negativas) y
   pantalla más baja que el panel
-- [ ] Prueba pura del filtro de clic tras cierre por foco
-- [ ] `panel.rs`: creación, mostrar, ocultar, destruir tras 10 min y plan B
-- [ ] Clic izquierdo y clic derecho, capacidades y CSP
-- [ ] `frontendDist`, `beforeBuildCommand` y borrar la plantilla
+- [x] Prueba pura del filtro de clic tras cierre por foco
+- [x] `panel.rs`: creación, mostrar, ocultar, destruir tras 10 min y plan B
+- [x] Clic izquierdo y clic derecho, capacidades y CSP
+- [x] `frontendDist`, `beforeBuildCommand` y borrar la plantilla
 - [ ] Revisar en un Mac real: abrir y cerrar con clic, Esc y clic fuera; sobre una
   app a pantalla completa; en un segundo monitor; con el icono junto al *notch*
 - [ ] Medir la memoria de la app con el panel nunca abierto, oculto y destruido
@@ -522,7 +522,7 @@ de Tauri)
 
 ### PN.2: El frontend del panel
 
-- [ ] **Issue:** #75
+- [x] **Issue:** #75
 - **PR:**
 
 Puede ir en paralelo con PN.1: no necesita Mac.
@@ -576,12 +576,12 @@ Puede ir en paralelo con PN.1: no necesita Mac.
 
 **Tareas**
 
-- [ ] Tests de componentes: `Serie` corta la línea en los `null`; `Anillo` con un
+- [x] Tests de componentes: `Serie` corta la línea en los `null`; `Anillo` con un
   segmento de 0 y con todos a `null`; `BarraApilada` suma 100 % aunque las partes
   redondeen; `ListaApps` sin icono usa un genérico
-- [ ] Test de presupuesto: el build del panel pasa de 150 KB comprimidos → falla
-- [ ] `vite.panel.config.ts`, `panel.html`, scripts y fuentes
-- [ ] Componentes base y una página de muestra con `fuenteFalsa`
+- [x] Test de presupuesto: el build del panel pasa de 150 KB comprimidos → falla
+- [x] `vite.panel.config.ts`, `panel.html`, scripts y fuentes
+- [x] Componentes base y una página de muestra con `fuenteFalsa`
 - [ ] Capturas con Playwright de la página de muestra en claro y oscuro (datos
   sintéticos), adjuntas al PR
 
@@ -593,7 +593,7 @@ Puede ir en paralelo con PN.1: no necesita Mac.
 
 ### PN.3: El puente entre Rust y el panel
 
-- [ ] **Issue:** #76
+- [x] **Issue:** #76
 - **PR:**
 - **Depende de:** P0.2, PN.1
 
@@ -641,16 +641,16 @@ Puede ir en paralelo con PN.1: no necesita Mac.
 
 **Tareas**
 
-- [ ] Pruebas puras de `construir`: sin Acceso total al disco (Docker y «tus
+- [x] Pruebas puras de `construir`: sin Acceso total al disco (Docker y «tus
   archivos» a `None`, nunca 0); durante un análisis; durante una limpieza;
   sin acciones
-- [ ] Prueba: `EstadoPanel` serializado no contiene `/`, `~`, `rm `, `find ` ni
+- [x] Prueba: `EstadoPanel` serializado no contiene `/`, `~`, `rm `, `find ` ni
   `docker ` en ningún valor (recorre el JSON)
-- [ ] Prueba: `accion` con un id vigente llega a `despachar`; con uno no vigente, con
+- [x] Prueba: `accion` con un id vigente llega a `despachar`; con uno no vigente, con
   `liberar:` + algo inventado o con una ruta, no
-- [ ] Prueba de paridad: el fixture JSON de Rust cumple `tipos.ts`
-- [ ] Extraer `despachar` de `on_menu_event` sin cambiar el comportamiento del menú
-- [ ] Comandos, evento y `fuenteTauri`
+- [x] Prueba de paridad: el fixture JSON de Rust cumple `tipos.ts`
+- [x] Extraer `despachar` de `on_menu_event` sin cambiar el comportamiento del menú
+- [x] Comandos, evento y `fuenteTauri`
 - [ ] Revisar en un Mac real que el panel recibe cifras y que un botón abre la misma
   confirmación nativa que el menú
 
@@ -658,7 +658,7 @@ Puede ir en paralelo con PN.1: no necesita Mac.
 
 - [ ] El panel muestra lo mismo que el menú y se actualiza solo mientras está
   abierto.
-- [ ] Un botón del panel solo puede hacer lo que haría el menú en ese momento.
+- [x] Un botón del panel solo puede hacer lo que haría el menú en ese momento.
 
 **Seguridad**
 
@@ -667,7 +667,7 @@ Puede ir en paralelo con PN.1: no necesita Mac.
 
 ### PN.4: Pestaña Disco con los datos de hoy
 
-- [ ] **Issue:** #77
+- [x] **Issue:** #77
 - **PR:**
 - **Depende de:** PN.2, PN.3
 
@@ -701,11 +701,11 @@ El primer panel útil, sin ninguna métrica nueva.
 
 **Tareas**
 
-- [ ] Tests con `fuenteFalsa`: sin Acceso total al disco; con una limpieza en curso
+- [x] Tests con `fuenteFalsa`: sin Acceso total al disco; con una limpieza en curso
   (botones deshabilitados y barra visible); sin nada que liberar (el botón no
   aparece); cada consecuencia con su estilo de botón; pulsar un botón llama a
   `accion` con el id de la fila
-- [ ] `Disco.tsx` y su lugar en `App.tsx`
+- [x] `Disco.tsx` y su lugar en `App.tsx`
 - [ ] Capturas con Playwright sobre datos sintéticos, en claro y oscuro
 - [ ] Revisar en un Mac real: una limpieza lanzada desde el panel pide la
   confirmación nativa, enseña el progreso y acaba con lo medido
@@ -714,11 +714,11 @@ El primer panel útil, sin ninguna métrica nueva.
 
 - [ ] Todo lo que hoy se ve y se hace en las secciones Disco y Memoria del menú se
   puede ver y hacer desde el panel.
-- [ ] Ninguna cifra que no se pudo medir aparece como 0.
+- [x] Ninguna cifra que no se pudo medir aparece como 0.
 
 ### PN.5: Teclado, VoiceOver y movimiento
 
-- [ ] **Issue:** #78
+- [x] **Issue:** #78
 - **PR:**
 - **Depende de:** PN.4
 
@@ -735,9 +735,9 @@ El primer panel útil, sin ninguna métrica nueva.
 
 **Tareas**
 
-- [ ] Tests: orden de foco; Esc llama a cerrar; etiquetas presentes en cada gráfica
+- [x] Tests: orden de foco; Esc llama a cerrar; etiquetas presentes en cada gráfica
   y anillo
-- [ ] Implementación
+- [x] Implementación
 - [ ] Revisar en un Mac real con VoiceOver y con «Reducir movimiento» y «Aumentar
   contraste»
 
@@ -754,7 +754,7 @@ solo corren con el panel abierto en la pestaña que las enseña (`Demanda`, P0.2
 
 ### D1: Todos los volúmenes
 
-- [ ] **Issue:** #79
+- [x] **Issue:** #79
 - **PR:**
 - **Depende de:** P0.2, PN.4
 
@@ -805,13 +805,13 @@ pub fn visibles(todos: &[Volumen], ocultos: &[String], externos: bool) -> Vec<&V
 
 **Tareas**
 
-- [ ] Pruebas puras de `clasificar` y `visibles` con descripciones sintéticas; orden
+- [x] Pruebas puras de `clasificar` y `visibles` con descripciones sintéticas; orden
   con el arranque primero
 - [ ] Prueba de forma en macOS: `listar()` incluye `/`
 - [ ] Lector cada 5 s (medir el coste de `getmntinfo` y anotarlo)
-- [ ] `VolumenPanel` en `EstadoPanel` (sin `montaje`) y las tarjetas
-- [ ] Submenú, ajustes y expulsar
-- [ ] `get_all_drives` en Unix con su test
+- [x] `VolumenPanel` en `EstadoPanel` (sin `montaje`) y las tarjetas
+- [x] Submenú, ajustes y expulsar
+- [x] `get_all_drives` en Unix con su test
 - [ ] Revisar en un Mac real con un USB, una `.dmg` y, si se puede, un SMB que se
   desconecta
 
@@ -826,7 +826,7 @@ pub fn visibles(todos: &[Volumen], ocultos: &[String], externos: bool) -> Vec<&V
 
 ### D2: Analizar un volumen
 
-- [ ] **Issue:** #80
+- [x] **Issue:** #80
 - **PR:**
 - **Depende de:** D1
 
@@ -834,11 +834,11 @@ pub fn visibles(todos: &[Volumen], ocultos: &[String], externos: bool) -> Vec<&V
 
 **Tareas**
 
-- [ ] Prueba: `analizar:<id>` resuelve a la ruta de montaje; un id desconocido no
+- [x] Prueba: `analizar:<id>` resuelve a la ruta de montaje; un id desconocido no
   lanza nada
-- [ ] El submenú Analizar y la tarjeta del panel lo ofrecen; reutiliza el camino de
+- [x] El submenú Analizar y la tarjeta del panel lo ofrecen; reutiliza el camino de
   «Elegir carpeta»
-- [ ] «Ver último resultado» dice de qué volumen es
+- [x] «Ver último resultado» dice de qué volumen es
 - [ ] Revisar en un Mac real con un USB
 
 **Hecho cuando**
@@ -847,7 +847,7 @@ pub fn visibles(todos: &[Volumen], ocultos: &[String], externos: bool) -> Vec<&V
 
 ### D3: Actividad de lectura y escritura
 
-- [ ] **Issue:** #81
+- [x] **Issue:** #81
 - **PR:**
 - **Depende de:** D1
 
@@ -892,14 +892,14 @@ pub fn visibles(todos: &[Volumen], ocultos: &[String], externos: bool) -> Vec<&V
 
 **Tareas**
 
-- [ ] Pruebas puras de `tasa` (normal, contadores que retroceden, tiempo cero) y de la
+- [x] Pruebas puras de `tasa` (normal, contadores que retroceden, tiempo cero) y de la
   búsqueda del driver sobre un grafo sintético (directo, varios niveles, ciclo, dos
   drivers → ninguno)
-- [ ] Fixture compartido de `formatoTasa`, probado en Rust y en TypeScript
+- [x] Fixture compartido de `formatoTasa`, probado en Rust y en TypeScript
 - [ ] Prueba de forma en macOS: el disco de arranque da contadores y la escritura no
   baja entre dos lecturas
-- [ ] Lector con intervalo según la `Demanda`; `ActividadPanel`
-- [ ] `Actividad.tsx` y la mini-gráfica en las tarjetas de Disco
+- [x] Lector con intervalo según la `Demanda`; `ActividadPanel`
+- [x] `Actividad.tsx` y la mini-gráfica en las tarjetas de Disco
 - [ ] Revisar en un Mac real: copiar un archivo grande; un USB APFS no sale a 0; con
   el panel cerrado no se muestrea cada segundo
 
@@ -910,7 +910,7 @@ pub fn visibles(todos: &[Volumen], ocultos: &[String], externos: bool) -> Vec<&V
 
 ### D4: Quién usa el disco
 
-- [ ] **Issue:** #82
+- [x] **Issue:** #82
 - **PR:**
 - **Depende de:** D3
 
@@ -945,12 +945,12 @@ pub fn visibles(todos: &[Volumen], ocultos: &[String], externos: bool) -> Vec<&V
 
 **Tareas**
 
-- [ ] Pruebas puras de `diferencia`: reutilización de PID; proceso desaparecido;
+- [x] Pruebas puras de `diferencia`: reutilización de PID; proceso desaparecido;
   contador que baja; helpers que suman en su app; orden por el mayor de lectura y
   escritura; corte a N
-- [ ] Extraer `procesos.rs` sin cambiar las pruebas de `memoria.rs`
-- [ ] FFI con prueba de forma (el propio PID aparece)
-- [ ] `icono_app` con caché y la sección del panel
+- [x] Extraer `procesos.rs` sin cambiar las pruebas de `memoria.rs`
+- [x] FFI con prueba de forma (el propio PID aparece)
+- [x] `icono_app` con caché y la sección del panel
 - [ ] Revisar en un Mac real con una copia grande: el Finder sale arriba; anotar si se
   ven los procesos del sistema
 
@@ -960,7 +960,7 @@ pub fn visibles(todos: &[Volumen], ocultos: &[String], externos: bool) -> Vec<&V
 
 ### D5: Salud SMART (NVMe)
 
-- [ ] **Issue:** #83
+- [x] **Issue:** #83
 - **PR:**
 - **Depende de:** D1
 
@@ -1018,13 +1018,13 @@ pub fn visibles(todos: &[Volumen], ocultos: &[String], externos: bool) -> Vec<&V
 
 **Tareas**
 
-- [ ] Pruebas puras: temperatura little-endian (`[0x3A, 0x01]` → 314 K → 41 °C);
+- [x] Pruebas puras: temperatura little-endian (`[0x3A, 0x01]` → 314 K → 41 °C);
   `percent_used` 120 → vida 0; unidades de 128 bits que desbordan → saturan; cada bit
   de aviso a su texto; los tres veredictos
-- [ ] FFI con liberación garantizada
+- [x] FFI con liberación garantizada
 - [ ] Prueba de forma en macOS: vida entre 0 y 100. Si el runner no expone NVMe, la
   prueba se salta **y lo dice**
-- [ ] `SaludPanel` y la sección
+- [x] `SaludPanel` y la sección
 - [ ] Revisar en un Mac real con el disco interno y con un USB
 
 **Hecho cuando**
@@ -1034,7 +1034,7 @@ pub fn visibles(todos: &[Volumen], ocultos: &[String], externos: bool) -> Vec<&V
 
 ### D6: Aviso de salud del disco
 
-- [ ] **Issue:** #84
+- [x] **Issue:** #84
 - **PR:**
 - **Depende de:** D5
 
@@ -1048,9 +1048,9 @@ copia de seguridad.» Nunca dice «tu disco va a fallar».
 
 **Tareas**
 
-- [ ] Pruebas puras de `VigiaSalud`: primer aviso; tras reiniciar no repite; bit nuevo
+- [x] Pruebas puras de `VigiaSalud`: primer aviso; tras reiniciar no repite; bit nuevo
   avisa; escalones; bit que vuelve
-- [ ] Persistencia con valor por defecto para ajustes antiguos
+- [x] Persistencia con valor por defecto para ajustes antiguos
 - [ ] Revisar el texto en un Mac real con un `Salud` falso inyectado (solo en builds
   de debug)
 
@@ -1060,7 +1060,7 @@ copia de seguridad.» Nunca dice «tu disco va a fallar».
 
 ### D7: Historial en el panel y en la web
 
-- [ ] **Issue:** #86
+- [x] **Issue:** #86
 - **PR:**
 - **Depende de:** P0.3
 
@@ -1090,13 +1090,13 @@ copia de seguridad.» Nunca dice «tu disco va a fallar».
 
 **Tareas**
 
-- [ ] `tests/test_historial.py` sobre un SQLite creado con `historial.sql`: selección
+- [x] `tests/test_historial.py` sobre un SQLite creado con `historial.sql`: selección
   de ancho, rango, huecos sin rellenar
-- [ ] Tests del endpoint: sin `--historial` → 404; métrica fuera de lista → 422; sin
+- [x] Tests del endpoint: sin `--historial` → 404; métrica fuera de lista → 422; sin
   token → 401
-- [ ] Test de `MonitorCharts`: los `null` llegan como `null`
-- [ ] `HistorialPanel` y la sección del panel (test: el hueco de un reposo se ve)
-- [ ] Endpoint, página y entrada «Monitor»
+- [x] Test de `MonitorCharts`: los `null` llegan como `null`
+- [x] `HistorialPanel` y la sección del panel (test: el hueco de un reposo se ve)
+- [x] Endpoint, página y entrada «Monitor»
 - [ ] Revisar en un Mac real con unas horas de historial y un reposo en medio
 
 **Hecho cuando**
@@ -1110,7 +1110,7 @@ copia de seguridad.» Nunca dice «tu disco va a fallar».
 
 ### D8: «Al ritmo actual, se llena en…»
 
-- [ ] **Issue:** #87
+- [x] **Issue:** #87
 - **PR:**
 - **Depende de:** D7
 
@@ -1137,9 +1137,9 @@ bajo el libre solo con ≤ 7 días.
 
 **Tareas**
 
-- [ ] Pruebas con series sintéticas: llana, ruido, caída lineal (±10 %), caída con
+- [x] Pruebas con series sintéticas: llana, ruido, caída lineal (±10 %), caída con
   limpieza en medio, menos de 12 h, más de 60 días
-- [ ] `prediccion.rs`, la cifra, la proyección y la fila del menú
+- [x] `prediccion.rs`, la cifra, la proyección y la fila del menú
 - [ ] Revisar en un Mac real que no aparece con un disco estable
 
 **Hecho cuando**
@@ -1149,7 +1149,7 @@ bajo el libre solo con ≤ 7 días.
 
 ### D9 = E4.2: Crecimiento brusco con culpable
 
-- [ ] **Issue:** #88
+- [x] **Issue:** #88
 - **PR:**
 - **Depende de:** D4, D7
 
@@ -1173,11 +1173,11 @@ libre y nombra quién estaba escribiendo.
 
 **Tareas**
 
-- [ ] Pruebas puras del detector: caída rápida salta; lenta no; rearme; dos episodios
-- [ ] Pruebas de la atribución (reutiliza las instantáneas de D4)
-- [ ] Integración, notificación y apertura del panel
+- [x] Pruebas puras del detector: caída rápida salta; lenta no; rearme; dos episodios
+- [x] Pruebas de la atribución (reutiliza las instantáneas de D4)
+- [x] Integración, notificación y apertura del panel
 - [ ] Revisar en un Mac real creando un archivo grande con `mkfile`
-- [ ] ROADMAP: E4.2 marcada como cubierta por D9
+- [x] ROADMAP: E4.2 marcada como cubierta por D9
 
 **Hecho cuando**
 
@@ -1189,7 +1189,7 @@ libre y nombra quién estaba escribiendo.
 
 ### S1: Pestaña Memoria
 
-- [ ] **Issue:** #89
+- [x] **Issue:** #89
 - **PR:**
 - **Depende de:** D4 (`procesos.rs`), PN.4
 
@@ -1223,10 +1223,10 @@ libre y nombra quién estaba escribiendo.
 
 **Tareas**
 
-- [ ] Pruebas puras: desglose desde un `vm_statistics64` sintético; presión
+- [x] Pruebas puras: desglose desde un `vm_statistics64` sintético; presión
   desconocida → None; agrupación
-- [ ] Lector cada 5 s y apps según la `Demanda`
-- [ ] `MemoriaPanel`, `Memoria.tsx` y sus tests
+- [x] Lector cada 5 s y apps según la `Demanda`
+- [x] `MemoriaPanel`, `Memoria.tsx` y sus tests
 - [ ] Revisar en un Mac real: cuadra con Monitor de Actividad (±5 %)
 
 **Hecho cuando**
@@ -1236,7 +1236,7 @@ libre y nombra quién estaba escribiendo.
 
 ### S2: Pestaña CPU
 
-- [ ] **Issue:** #90
+- [x] **Issue:** #90
 - **PR:**
 - **Depende de:** S1
 
@@ -1252,8 +1252,8 @@ frecuencias ni temperaturas (S5). La pestaña se oculta salvo en el preset
 
 **Tareas**
 
-- [ ] Pruebas puras: agrupación y formato
-- [ ] Lector, `CpuPanel` y `Cpu.tsx`
+- [x] Pruebas puras: agrupación y formato
+- [x] Lector, `CpuPanel` y `Cpu.tsx`
 - [ ] Revisar en un Mac real durante un análisis
 
 **Hecho cuando**
@@ -1262,7 +1262,7 @@ frecuencias ni temperaturas (S5). La pestaña se oculta salvo en el preset
 
 ### B4: Reglas de aviso
 
-- [ ] **Issue:** #91
+- [x] **Issue:** #91
 - **PR:**
 - **Depende de:** P0.1, P0.2
 
@@ -1308,13 +1308,13 @@ impl Evaluador {
 
 **Tareas**
 
-- [ ] Portar las pruebas de `avisos.rs` (sin cambiar expectativas)
-- [ ] Pruebas nuevas: duración; histéresis; por volumen; desactivada; `"accion"` →
+- [x] Portar las pruebas de `avisos.rs` (sin cambiar expectativas)
+- [x] Pruebas nuevas: duración; histéresis; por volumen; desactivada; `"accion"` →
   rechazado; versión futura → rechazado; corrupto → reglas por defecto y aviso
-- [ ] `reglas.rs`
-- [ ] Endpoints con sus tests (validación, escritura atómica, sin `--config-bandeja`
+- [x] `reglas.rs`
+- [x] Endpoints con sus tests (validación, escritura atómica, sin `--config-bandeja`
   → 404, *path traversal*)
-- [ ] `ReglasEditor.tsx` con su test
+- [x] `ReglasEditor.tsx` con su test
 - [ ] Revisar en un Mac real con una regla por encima del libre actual
 
 **Hecho cuando**
@@ -1329,7 +1329,7 @@ impl Evaluador {
 
 ### B5: Atajo global
 
-- [ ] **Issue:** #92
+- [x] **Issue:** #92
 - **PR:**
 - **Depende de:** PN.1
 
@@ -1343,8 +1343,8 @@ rectángulo del icono se guarda del último evento de la bandeja o se lee del
 
 **Tareas**
 
-- [ ] Prueba: un valor desconocido vuelve a Ninguno
-- [ ] Plugin, registro y cambio en caliente
+- [x] Prueba: un valor desconocido vuelve a Ninguno
+- [x] Plugin, registro y cambio en caliente
 - [ ] Revisar en un Mac real desde una app a pantalla completa
 
 **Hecho cuando**
@@ -1353,7 +1353,7 @@ rectángulo del icono se guarda del último evento de la bandeja o se lee del
 
 ### B6: Monitor de Actividad en su pestaña
 
-- [ ] **Issue:** #93
+- [x] **Issue:** #93
 - **PR:**
 
 **Archivos:** `desktop/src-tauri/src/liberar.rs`, `desktop/src-tauri/src/lib.rs`
@@ -1365,8 +1365,8 @@ cambia, se acepta.
 
 **Tareas**
 
-- [ ] Prueba pura del mapa de sección a índice
-- [ ] Botones en las pestañas Actividad, Memoria y CPU del panel, y la fila del
+- [x] Prueba pura del mapa de sección a índice
+- [x] Botones en las pestañas Actividad, Memoria y CPU del panel, y la fila del
   submenú Swap
 - [ ] Revisar en un Mac real con Monitor de Actividad cerrado y abierto
 
@@ -1376,7 +1376,7 @@ cambia, se acepta.
 
 ### B7: Exportar, importar y restablecer ajustes
 
-- [ ] **Issue:** #94
+- [x] **Issue:** #94
 - **PR:**
 
 **Archivos:** `desktop/src-tauri/src/ajustes.rs`, `desktop/src-tauri/src/lib.rs`
@@ -1387,8 +1387,8 @@ ausentes toman su valor por defecto, y una versión futura se rechaza con un men
 
 **Tareas**
 
-- [ ] Pruebas: ida y vuelta; desconocidas; ausentes; versión futura; corrupto
-- [ ] Las tres acciones en el menú › Ajustes
+- [x] Pruebas: ida y vuelta; desconocidas; ausentes; versión futura; corrupto
+- [x] Las tres acciones en el menú › Ajustes
 - [ ] Revisar en un Mac real
 
 **Hecho cuando**
@@ -1397,7 +1397,7 @@ ausentes toman su valor por defecto, y una versión futura se rechaza con un men
 
 ### B10: VoiceOver en el icono
 
-- [ ] **Issue:** #96
+- [x] **Issue:** #96
 - **PR:**
 - **Depende de:** P0.5
 
@@ -1409,8 +1409,8 @@ accesible desde PN.5.
 
 **Tareas**
 
-- [ ] Prueba pura del texto para cada estado
-- [ ] Etiqueta en el botón
+- [x] Prueba pura del texto para cada estado
+- [x] Etiqueta en el botón
 - [ ] Revisar en un Mac real con VoiceOver
 
 **Hecho cuando**
@@ -1419,7 +1419,7 @@ accesible desde PN.5.
 
 ### B1: Intervalo y pausa
 
-- [ ] **Issue:** #101
+- [x] **Issue:** #101
 - **PR:**
 - **Depende de:** P0.2
 
@@ -1429,9 +1429,9 @@ texto y el panel dicen «en pausa».
 
 **Tareas**
 
-- [ ] Pruebas: el intervalo se aplica solo a los lectores afectados; la pausa no
+- [x] Pruebas: el intervalo se aplica solo a los lectores afectados; la pausa no
   pierde el estado de los avisos
-- [ ] Ajustes, anillo atenuado y aviso en el panel
+- [x] Ajustes, anillo atenuado y aviso en el panel
 - [ ] Revisar en un Mac real
 
 **Hecho cuando**
@@ -1440,7 +1440,7 @@ texto y el panel dicen «en pausa».
 
 ### B2: Etiqueta con plantilla
 
-- [ ] **Issue:** #102
+- [x] **Issue:** #102
 - **PR:**
 - **Depende de:** D3, P0.5
 
@@ -1460,10 +1460,10 @@ texto y el panel dicen «en pausa».
 
 **Tareas**
 
-- [ ] Pruebas puras de `render`: cada variable; desconocida intacta; la variable más
+- [x] Pruebas puras de `render`: cada variable; desconocida intacta; la variable más
   larga gana (`$usado%` frente a `$usado`); dos líneas; vacía → solo el anillo
-- [ ] Migración de ajustes
-- [ ] `NSAlert` con campo de texto (helper reutilizado por B8)
+- [x] Migración de ajustes
+- [x] `NSAlert` con campo de texto (helper reutilizado por B8)
 - [ ] Revisar en un Mac real en una y dos líneas
 
 **Hecho cuando**
@@ -1472,7 +1472,7 @@ texto y el panel dicen «en pausa».
 
 ### B3: Segundo ítem de actividad
 
-- [ ] **Issue:** #103
+- [x] **Issue:** #103
 - **PR:**
 - **Depende de:** D3
 
@@ -1483,8 +1483,8 @@ Ajustes › «Mostrar actividad en la barra».
 
 **Tareas**
 
-- [ ] Prueba: el ajuste enciende y apaga el ítem sin reiniciar
-- [ ] Segundo ítem y anclaje del panel
+- [x] Prueba: el ajuste enciende y apaga el ítem sin reiniciar
+- [x] Segundo ítem y anclaje del panel
 - [ ] Revisar en un Mac real
 
 **Hecho cuando**
@@ -1493,7 +1493,7 @@ Ajustes › «Mostrar actividad en la barra».
 
 ### B8: Colores
 
-- [ ] **Issue:** #104
+- [x] **Issue:** #104
 - **PR:**
 
 **Diseño.** Menú › Ajustes › Colores › «Personalizados…»: un hex por categoría (el
@@ -1503,9 +1503,9 @@ siempre coinciden.
 
 **Tareas**
 
-- [ ] Pruebas: parseo de hex (`#RGB`, `#RRGGBB`, sin `#`, inválido); `trozos` con
+- [x] Pruebas: parseo de hex (`#RGB`, `#RRGGBB`, sin `#`, inválido); `trozos` con
   tono por estado; el panel recibe los colores elegidos
-- [ ] Ajustes y diálogo
+- [x] Ajustes y diálogo
 - [ ] Revisar en un Mac real en claro y oscuro
 
 **Hecho cuando**
@@ -1515,7 +1515,7 @@ siempre coinciden.
 
 ### B9: Primera ejecución
 
-- [ ] **Issue:** #105
+- [x] **Issue:** #105
 - **PR:**
 
 **Archivos:** `desktop/src-tauri/src/primera_vez.rs (nuevo)`, `desktop/src-tauri/src/ajustes.rs`,
@@ -1540,9 +1540,9 @@ Memoria y CPU, y para las secciones de Desarrollo del menú.
 
 **Tareas**
 
-- [ ] Pruebas: cada preset → secciones; el marcador evita repetir; cerrar a mitad
+- [x] Pruebas: cada preset → secciones; el marcador evita repetir; cerrar a mitad
   deja valores por defecto razonables
-- [ ] Secciones en ajustes, menú y panel
+- [x] Secciones en ajustes, menú y panel
 - [ ] `PrimeraVez.tsx`, con capturas sobre datos sintéticos
 - [ ] Revisar en un Mac real con un usuario nuevo
 
