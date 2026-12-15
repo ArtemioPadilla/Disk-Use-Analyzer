@@ -68,7 +68,7 @@ de disco, plataforma y distribución, más S1 (memoria completa) y S2 (CPU míni
 Para S3–S7 y B12, solo deja el diseño ([§10](#10-diseño-sin-tareas-s3s7-y-b12)). La
 Fase 5 queda fuera.
 
-**Cómo usar este plan.** Cada historia es un issue y un PR. Al abrir el PR, escribe
+**Cómo usar este plan.** Épica: #107. Cada historia es un issue y un PR. Al abrir el PR, escribe
 su número en la línea **PR**; al mergearlo, marca la historia y sus tareas. El PR
 lleva `Closes #N`. Las tareas van en orden: la primera de cada historia es una
 prueba que falla.
@@ -215,7 +215,7 @@ y pueden ir en paralelo.
 
 ### P0.1: Los agentes de fondo pasan por el motor
 
-- [ ] **Issue:**
+- [ ] **Issue:** #72
 - **PR:**
 
 `agents_manager.py` lleva comandos propios: `rm -rf ~/Library/Caches/*`,
@@ -282,7 +282,7 @@ AGENT_DEFINITIONS = {
 
 ### P0.2: Capa de lectores con muestreo
 
-- [ ] **Issue:**
+- [ ] **Issue:** #73
 - **PR:**
 
 Hoy, en `lib.rs`, un solo bucle lee el disco cada 5 s y el swap con su culpable cada
@@ -355,7 +355,7 @@ Un consumidor único (el hilo que hoy es el poller) recibe las `Muestra` y guard
 
 ### P0.3: Historial persistente
 
-- [ ] **Issue:**
+- [ ] **Issue:** #85
 - **PR:**
 - **Depende de:** P0.2
 
@@ -423,7 +423,7 @@ CREATE TABLE IF NOT EXISTS evento (
 
 ### P0.5: Acceso al botón de la barra
 
-- [ ] **Issue:**
+- [ ] **Issue:** #95
 - **PR:**
 
 B2 (etiqueta en doble línea) y B10 (etiqueta de VoiceOver) necesitan el
@@ -448,7 +448,7 @@ B2 (etiqueta en doble línea) y B10 (etiqueta de VoiceOver) necesitan el
 
 ### PN.1: La ventana del panel
 
-- [ ] **Issue:**
+- [ ] **Issue:** #74
 - **PR:**
 
 **Archivos:** `desktop/src-tauri/src/panel.rs (nuevo)`, `desktop/src-tauri/src/lib.rs`,
@@ -522,7 +522,7 @@ de Tauri)
 
 ### PN.2: El frontend del panel
 
-- [ ] **Issue:**
+- [ ] **Issue:** #75
 - **PR:**
 
 Puede ir en paralelo con PN.1: no necesita Mac.
@@ -593,7 +593,7 @@ Puede ir en paralelo con PN.1: no necesita Mac.
 
 ### PN.3: El puente entre Rust y el panel
 
-- [ ] **Issue:**
+- [ ] **Issue:** #76
 - **PR:**
 - **Depende de:** P0.2, PN.1
 
@@ -667,7 +667,7 @@ Puede ir en paralelo con PN.1: no necesita Mac.
 
 ### PN.4: Pestaña Disco con los datos de hoy
 
-- [ ] **Issue:**
+- [ ] **Issue:** #77
 - **PR:**
 - **Depende de:** PN.2, PN.3
 
@@ -718,7 +718,7 @@ El primer panel útil, sin ninguna métrica nueva.
 
 ### PN.5: Teclado, VoiceOver y movimiento
 
-- [ ] **Issue:**
+- [ ] **Issue:** #78
 - **PR:**
 - **Depende de:** PN.4
 
@@ -754,7 +754,7 @@ solo corren con el panel abierto en la pestaña que las enseña (`Demanda`, P0.2
 
 ### D1: Todos los volúmenes
 
-- [ ] **Issue:**
+- [ ] **Issue:** #79
 - **PR:**
 - **Depende de:** P0.2, PN.4
 
@@ -826,7 +826,7 @@ pub fn visibles(todos: &[Volumen], ocultos: &[String], externos: bool) -> Vec<&V
 
 ### D2: Analizar un volumen
 
-- [ ] **Issue:**
+- [ ] **Issue:** #80
 - **PR:**
 - **Depende de:** D1
 
@@ -847,7 +847,7 @@ pub fn visibles(todos: &[Volumen], ocultos: &[String], externos: bool) -> Vec<&V
 
 ### D3: Actividad de lectura y escritura
 
-- [ ] **Issue:**
+- [ ] **Issue:** #81
 - **PR:**
 - **Depende de:** D1
 
@@ -910,7 +910,7 @@ pub fn visibles(todos: &[Volumen], ocultos: &[String], externos: bool) -> Vec<&V
 
 ### D4: Quién usa el disco
 
-- [ ] **Issue:**
+- [ ] **Issue:** #82
 - **PR:**
 - **Depende de:** D3
 
@@ -960,7 +960,7 @@ pub fn visibles(todos: &[Volumen], ocultos: &[String], externos: bool) -> Vec<&V
 
 ### D5: Salud SMART (NVMe)
 
-- [ ] **Issue:**
+- [ ] **Issue:** #83
 - **PR:**
 - **Depende de:** D1
 
@@ -1034,7 +1034,7 @@ pub fn visibles(todos: &[Volumen], ocultos: &[String], externos: bool) -> Vec<&V
 
 ### D6: Aviso de salud del disco
 
-- [ ] **Issue:**
+- [ ] **Issue:** #84
 - **PR:**
 - **Depende de:** D5
 
@@ -1060,7 +1060,7 @@ copia de seguridad.» Nunca dice «tu disco va a fallar».
 
 ### D7: Historial en el panel y en la web
 
-- [ ] **Issue:**
+- [ ] **Issue:** #86
 - **PR:**
 - **Depende de:** P0.3
 
@@ -1110,7 +1110,7 @@ copia de seguridad.» Nunca dice «tu disco va a fallar».
 
 ### D8: «Al ritmo actual, se llena en…»
 
-- [ ] **Issue:**
+- [ ] **Issue:** #87
 - **PR:**
 - **Depende de:** D7
 
@@ -1149,7 +1149,7 @@ bajo el libre solo con ≤ 7 días.
 
 ### D9 = E4.2: Crecimiento brusco con culpable
 
-- [ ] **Issue:**
+- [ ] **Issue:** #88
 - **PR:**
 - **Depende de:** D4, D7
 
@@ -1189,7 +1189,7 @@ libre y nombra quién estaba escribiendo.
 
 ### S1: Pestaña Memoria
 
-- [ ] **Issue:**
+- [ ] **Issue:** #89
 - **PR:**
 - **Depende de:** D4 (`procesos.rs`), PN.4
 
@@ -1236,7 +1236,7 @@ libre y nombra quién estaba escribiendo.
 
 ### S2: Pestaña CPU
 
-- [ ] **Issue:**
+- [ ] **Issue:** #90
 - **PR:**
 - **Depende de:** S1
 
@@ -1262,7 +1262,7 @@ frecuencias ni temperaturas (S5). La pestaña se oculta salvo en el preset
 
 ### B4: Reglas de aviso
 
-- [ ] **Issue:**
+- [ ] **Issue:** #91
 - **PR:**
 - **Depende de:** P0.1, P0.2
 
@@ -1329,7 +1329,7 @@ impl Evaluador {
 
 ### B5: Atajo global
 
-- [ ] **Issue:**
+- [ ] **Issue:** #92
 - **PR:**
 - **Depende de:** PN.1
 
@@ -1353,7 +1353,7 @@ rectángulo del icono se guarda del último evento de la bandeja o se lee del
 
 ### B6: Monitor de Actividad en su pestaña
 
-- [ ] **Issue:**
+- [ ] **Issue:** #93
 - **PR:**
 
 **Archivos:** `desktop/src-tauri/src/liberar.rs`, `desktop/src-tauri/src/lib.rs`
@@ -1376,7 +1376,7 @@ cambia, se acepta.
 
 ### B7: Exportar, importar y restablecer ajustes
 
-- [ ] **Issue:**
+- [ ] **Issue:** #94
 - **PR:**
 
 **Archivos:** `desktop/src-tauri/src/ajustes.rs`, `desktop/src-tauri/src/lib.rs`
@@ -1397,7 +1397,7 @@ ausentes toman su valor por defecto, y una versión futura se rechaza con un men
 
 ### B10: VoiceOver en el icono
 
-- [ ] **Issue:**
+- [ ] **Issue:** #96
 - **PR:**
 - **Depende de:** P0.5
 
@@ -1419,7 +1419,7 @@ accesible desde PN.5.
 
 ### B1: Intervalo y pausa
 
-- [ ] **Issue:**
+- [ ] **Issue:** #101
 - **PR:**
 - **Depende de:** P0.2
 
@@ -1440,7 +1440,7 @@ texto y el panel dicen «en pausa».
 
 ### B2: Etiqueta con plantilla
 
-- [ ] **Issue:**
+- [ ] **Issue:** #102
 - **PR:**
 - **Depende de:** D3, P0.5
 
@@ -1472,7 +1472,7 @@ texto y el panel dicen «en pausa».
 
 ### B3: Segundo ítem de actividad
 
-- [ ] **Issue:**
+- [ ] **Issue:** #103
 - **PR:**
 - **Depende de:** D3
 
@@ -1493,7 +1493,7 @@ Ajustes › «Mostrar actividad en la barra».
 
 ### B8: Colores
 
-- [ ] **Issue:**
+- [ ] **Issue:** #104
 - **PR:**
 
 **Diseño.** Menú › Ajustes › Colores › «Personalizados…»: un hex por categoría (el
@@ -1515,7 +1515,7 @@ siempre coinciden.
 
 ### B9: Primera ejecución
 
-- [ ] **Issue:**
+- [ ] **Issue:** #105
 - **PR:**
 
 **Archivos:** `desktop/src-tauri/src/primera_vez.rs (nuevo)`, `desktop/src-tauri/src/ajustes.rs`,
@@ -1552,7 +1552,7 @@ Memoria y CPU, y para las secciones de Desarrollo del menú.
 
 ### B11: Inglés
 
-- [ ] **Issue:**
+- [ ] **Issue:** #106
 - **PR:** (cuatro: B11a menú, B11b panel, B11c web, B11d motor)
 - **Depende de:** E8.e
 
@@ -1578,7 +1578,7 @@ Memoria y CPU, y para las secciones de Desarrollo del menú.
 
 ### R1 = E5.1: Certificado autofirmado
 
-- [ ] **Issue:**
+- [ ] **Issue:** #97
 - **PR:**
 
 Paso manual tuyo, documentado en el [runbook](../../runbooks/app-bandeja.md). El PR
@@ -1591,7 +1591,7 @@ comprobar que el Acceso total al disco sigue concedido.
 
 ### R2: Autoactualización
 
-- [ ] **Issue:**
+- [ ] **Issue:** #98
 - **PR:**
 - **Depende de:** R1
 
@@ -1634,7 +1634,7 @@ comprobar que el Acceso total al disco sigue concedido.
 
 ### R3 = E5.3: Intel
 
-- [ ] **Issue:**
+- [ ] **Issue:** #99
 - **PR:**
 
 **Diseño.** Dos `.zip`, uno por arquitectura. El motor Python no se une con `lipo`, y
@@ -1654,7 +1654,7 @@ prueba con Rosetta, o en un runner Intel si GitHub aún lo ofrece.
 
 ### R4: Homebrew
 
-- [ ] **Issue:**
+- [ ] **Issue:** #100
 - **PR:**
 - **Depende de:** R3
 

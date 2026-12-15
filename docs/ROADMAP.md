@@ -200,7 +200,7 @@ En `main` desde los PR #48 a #61. Lo que falta probar con datos reales está en 
 Objetivo: que nadie necesite otro monitor de barra para vigilar el disco, sin
 convertir la app en un monitor general. Mapa comparativo:
 [paridad](superpowers/plans/2026-12-10-paridad-stats-istat.md) · Plan de implementación:
-[E8](superpowers/plans/2026-12-10-e8-plan-detallado.md).
+[E8](superpowers/plans/2026-12-10-e8-plan-detallado.md) · Épica: [#107](https://github.com/ArtemioPadilla/Disk-Use-Analyzer/issues/107).
 
 Lo que más importa: **P0.1**. `agents_manager.py` ejecuta `rm -rf
 ~/Library/Caches/*` y `rm -rf /tmp/*` con `confirm=true` sin pasar por
