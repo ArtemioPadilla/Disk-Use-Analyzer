@@ -56,6 +56,18 @@ pub enum Muestra {
     Culpables(Culpables),
     /// Every mounted volume the Finder would show.
     Volumenes(Vec<crate::volumenes::Volumen>),
+    /// Read and write rates per physical disk, with their last two minutes.
+    Actividad(Vec<crate::actividad::DiscoActividad>),
+    /// Who reads and writes, per app (only while someone looks, or for D9).
+    UsoDisco(crate::procesos::UsoApps),
+    /// Memory totals and pressure.
+    Memoria(crate::ram::MemoriaTotales),
+    /// The apps using the most memory (only with the Memoria tab open).
+    MemoriaApps(Vec<(crate::procesos::AppDe, u64)>),
+    /// Total load and load average.
+    Cpu(crate::cpu::CpuTotales),
+    /// The apps using the most CPU, % of one core (only with the CPU tab open).
+    CpuApps(Vec<(crate::procesos::AppDe, f64)>),
 }
 
 pub trait Lector: Send {
@@ -234,6 +246,12 @@ pub struct Ultimas {
     pub swap: Option<u64>,
     pub culpables: Option<Culpables>,
     pub volumenes: Option<Vec<crate::volumenes::Volumen>>,
+    pub actividad: Option<Vec<crate::actividad::DiscoActividad>>,
+    pub uso_disco: Option<crate::procesos::UsoApps>,
+    pub memoria: Option<crate::ram::MemoriaTotales>,
+    pub memoria_apps: Option<Vec<(crate::procesos::AppDe, u64)>>,
+    pub cpu: Option<crate::cpu::CpuTotales>,
+    pub cpu_apps: Option<Vec<(crate::procesos::AppDe, f64)>>,
 }
 
 impl Ultimas {
@@ -243,6 +261,12 @@ impl Ultimas {
             Muestra::Swap(b) => self.swap = Some(*b),
             Muestra::Culpables(c) => self.culpables = Some(c.clone()),
             Muestra::Volumenes(v) => self.volumenes = Some(v.clone()),
+            Muestra::Actividad(a) => self.actividad = Some(a.clone()),
+            Muestra::UsoDisco(u) => self.uso_disco = Some(u.clone()),
+            Muestra::Memoria(m) => self.memoria = Some(m.clone()),
+            Muestra::MemoriaApps(a) => self.memoria_apps = Some(a.clone()),
+            Muestra::Cpu(c) => self.cpu = Some(c.clone()),
+            Muestra::CpuApps(a) => self.cpu_apps = Some(a.clone()),
         }
     }
 }

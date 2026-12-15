@@ -5,17 +5,20 @@
 //! Nothing a cleanup deletes can recover that — only quitting the app that
 //! holds the swapped memory, or rebooting. Naming that app is the point here.
 //!
-//! The attribution walks the process tree. `top` truncates names to 16
-//! characters ("Code Helper (Plu") and a language server shows up as a bare
-//! `java`, so neither name tells the user anything. Climbing parent processes
-//! until one lives inside a `.app` bundle turns both into "Visual Studio Code".
+//! The attribution walks the process tree (`procesos.rs`). `top` truncates
+//! names to 16 characters ("Code Helper (Plu") and a language server shows up
+//! as a bare `java`, so neither name tells the user anything. Climbing parent
+//! processes until one lives inside a `.app` bundle turns both into
+//! "Visual Studio Code".
 
 use std::collections::HashMap;
 use std::process::Command;
 
-use objc2_app_kit::NSWorkspace;
+pub use crate::procesos::{app_de, parsear_ps};
+use crate::procesos::{app_en_ruta, AppDe};
 
 /// Swap in use, in bytes, read straight from the kernel (`vm.swapusage`).
+#[cfg(target_os = "macos")]
 pub fn swap_usado() -> Option<u64> {
     let mut uso: libc::xsw_usage = unsafe { std::mem::zeroed() };
     let mut tam = std::mem::size_of::<libc::xsw_usage>();
@@ -30,6 +33,11 @@ pub fn swap_usado() -> Option<u64> {
         )
     };
     (r == 0).then_some(uso.xsu_used)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn swap_usado() -> Option<u64> {
+    None
 }
 
 /// Parses a size as `top` prints it: `1946M`, `637M+`, `12K`, `1.2G`, `0B`.
@@ -63,52 +71,6 @@ pub fn parsear_top(salida: &str) -> Vec<(i32, u64)> {
             Some((pid, bytes))
         })
         .collect()
-}
-
-/// `ps -axo pid=,ppid=,comm=` into pid -> (ppid, executable path).
-/// The path may contain spaces, so it is everything after the second field.
-pub fn parsear_ps(salida: &str) -> HashMap<i32, (i32, String)> {
-    salida
-        .lines()
-        .filter_map(|l| {
-            let l = l.trim_start();
-            let (pid, resto) = l.split_once(char::is_whitespace)?;
-            let resto = resto.trim_start();
-            let (ppid, ruta) = resto.split_once(char::is_whitespace)?;
-            Some((
-                pid.parse().ok()?,
-                (ppid.parse().ok()?, ruta.trim().to_string()),
-            ))
-        })
-        .collect()
-}
-
-/// The outermost `.app` bundle in a path, without the extension.
-/// `/Applications/Visual Studio Code.app/.../Code Helper (Plugin).app/...`
-/// gives "Visual Studio Code", not the helper.
-fn app_en_ruta(ruta: &str) -> Option<String> {
-    ruta.split('/')
-        .find(|c| c.ends_with(".app"))
-        .map(|c| c.trim_end_matches(".app").to_string())
-}
-
-/// The app a process belongs to: its own bundle, or the first ancestor's.
-/// Falls back to the executable's name when no ancestor is inside a bundle.
-pub fn app_de(pid: i32, tabla: &HashMap<i32, (i32, String)>) -> Option<String> {
-    let mut actual = pid;
-    // Bounded: a malformed table must not loop forever.
-    for _ in 0..32 {
-        let (ppid, ruta) = tabla.get(&actual)?;
-        if let Some(app) = app_en_ruta(ruta) {
-            return Some(app);
-        }
-        if *ppid <= 1 || *ppid == actual {
-            break;
-        }
-        actual = *ppid;
-    }
-    let (_, ruta) = tabla.get(&pid)?;
-    ruta.rsplit('/').next().map(str::to_string)
 }
 
 /// The app holding the most compressed/swapped memory, summed over all of its
@@ -149,6 +111,12 @@ fn es_de_macos(ruta: &str) -> bool {
     ruta.starts_with("/System/Library/")
 }
 
+/// Whether the menu may offer to close an app as the lists group it (the same
+/// rule as `app_cerrable`, on the bundle the group already found).
+pub fn cerrable(app: &AppDe) -> bool {
+    app.bundle.as_deref().is_some_and(|b| !es_de_macos(b)) && app.nombre != NOMBRE_DE_ESTA_APP
+}
+
 /// The apps the menu may offer to close, most swapped memory first.
 pub fn cerrables(
     top: &[(i32, u64)],
@@ -171,19 +139,16 @@ pub fn cerrables(
 pub type Culpables = (Option<String>, Vec<(String, u64)>);
 
 /// Who is holding swap: the name for notifications, and what the menu may offer
-/// to close. Runs `top` and `ps`, which costs about a second of sampling, so
-/// callers must not run it on every 5-second poll.
+/// to close. Runs `top`, which costs about a second of sampling, so callers
+/// must not run it on every 5-second poll. The process tree comes from the
+/// kernel (`procesos::tabla`).
 pub fn medir_culpables(cuantas: usize) -> Option<Culpables> {
     let top = Command::new("/usr/bin/top")
         .args(["-l", "1", "-o", "cmprs", "-stats", "pid,cmprs", "-n", "40"])
         .output()
         .ok()?;
-    let ps = Command::new("/bin/ps")
-        .args(["-axo", "pid=,ppid=,comm="])
-        .output()
-        .ok()?;
     let top = parsear_top(&String::from_utf8_lossy(&top.stdout));
-    let tabla = parsear_ps(&String::from_utf8_lossy(&ps.stdout));
+    let tabla = crate::procesos::tabla();
     Some((
         culpable(&top, &tabla).map(|(app, _)| app),
         cerrables(&top, &tabla, cuantas),
@@ -192,7 +157,9 @@ pub fn medir_culpables(cuantas: usize) -> Option<Culpables> {
 
 /// Asks an app to quit, as its own Quit command would: it can still ask about
 /// unsaved work, or refuse. Never forced. Returns whether the request went out.
+#[cfg(target_os = "macos")]
 pub fn cerrar(app: &str) -> bool {
+    use objc2_app_kit::NSWorkspace;
     let bundle = format!("{app}.app");
     NSWorkspace::sharedWorkspace()
         .runningApplications()
@@ -209,6 +176,11 @@ pub fn cerrar(app: &str) -> bool {
         .filter(|pedido| *pedido)
         .count()
         > 0
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn cerrar(_app: &str) -> bool {
+    false
 }
 
 /// Swap worth mentioning in the menu and in notifications. Below this it is
@@ -363,6 +335,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "macos")]
     fn el_swap_se_lee_del_kernel() {
         // En cualquier Mac la llamada debe responder, aunque el swap sea 0.
         assert!(swap_usado().is_some());
