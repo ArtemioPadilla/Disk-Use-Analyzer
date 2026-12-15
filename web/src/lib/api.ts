@@ -121,6 +121,56 @@ export interface SessionResults {
   results: SessionResult[];
 }
 
+/**
+ * A reply with an error status. Still an `Error` with the same message as
+ * before, so existing callers that only read `.message` see no change; the
+ * ones that need to tell a 404 from a 500 read `status` instead of parsing it.
+ */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly body: string;
+
+  constructor(status: number, body: string) {
+    super(`API ${status}: ${body}`);
+    this.name = 'ApiError';
+    this.status = status;
+    this.body = body;
+  }
+
+  /** FastAPI's `detail`, when the body is its usual JSON. */
+  get detail(): string | undefined {
+    try {
+      const d = JSON.parse(this.body)?.detail;
+      return typeof d === 'string' ? d : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+/** The closed list of recorded metrics (`analyzer/historial.py`). */
+export type MetricaMonitor =
+  | 'libre' | 'purgable' | 'swap' | 'lectura' | 'escritura' | 'memoria' | 'presion' | 'cpu';
+export type RangoMonitor = '24h' | '7d' | '30d';
+
+/** One bucket: its start (unix seconds) and mean. `v: null` is a gap — the
+ * Mac was asleep — and must reach the chart as null, never as 0. */
+export interface PuntoMonitor {
+  t: number;
+  v: number | null;
+  min: number | null;
+  max: number | null;
+}
+
+export interface SerieMonitor {
+  metrica: MetricaMonitor;
+  rango: RangoMonitor;
+  /** Bucket width in seconds: 60 for 24 h, 600 for 7 and 30 days. */
+  ancho: number;
+  puntos: PuntoMonitor[];
+  limpiezas: { t: number; bytes: number | null }[];
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   let res: Response;
   try {
@@ -144,7 +194,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   }
   if (!res.ok) {
     const body = await res.text();
-    throw new Error(`API ${res.status}: ${body}`);
+    throw new ApiError(res.status, body);
   }
   return res.json();
 }
@@ -243,4 +293,10 @@ export const api = {
   getTerminalSessions: () =>
     request<any[]>('/terminal/sessions'),
   getPersona: () => request<any>('/persona'),
+  /** History recorded by the menu-bar app. 404 when the server was started
+   * without it (`make web`): see `ApiError.status`. */
+  getMonitorSerie: (metrica: MetricaMonitor, rango: RangoMonitor, volumen = '') =>
+    request<SerieMonitor>(
+      `/monitor/series?${new URLSearchParams({ metrica, rango, volumen })}`,
+    ),
 };
