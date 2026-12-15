@@ -380,4 +380,23 @@ mod tests {
         assert_eq!(tamano(6 * g + g / 2), "6,5 GB");
         assert_eq!(tamano(g / 2), "512 MB");
     }
+
+    #[derive(serde::Deserialize)]
+    struct CasoTamano {
+        bytes: u64,
+        texto: String,
+    }
+
+    #[test]
+    fn tamano_como_el_frontend() {
+        // Shared with `formatoTamano` in web/src/lib/format.ts.
+        let casos: Vec<CasoTamano> = serde_json::from_str(include_str!(
+            "../../../web/src/lib/fixtures/formato-tamano.json"
+        ))
+        .unwrap();
+        assert!(!casos.is_empty());
+        for caso in casos {
+            assert_eq!(tamano(caso.bytes), caso.texto, "{} bytes", caso.bytes);
+        }
+    }
 }

@@ -9,12 +9,14 @@ use tauri::{Emitter, Manager};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
+pub mod actividad;
 pub mod ajustes;
 pub mod analisis;
 pub mod anillo;
 pub mod avisos;
 pub mod barra;
 pub mod categorias;
+pub mod cpu;
 pub mod desglose;
 pub mod dialogo;
 pub mod disk;
@@ -30,7 +32,9 @@ pub mod muestreo;
 pub mod notificar;
 pub mod panel;
 pub mod prediccion;
+pub mod procesos;
 pub mod progreso;
+pub mod ram;
 pub mod servidor;
 pub mod smart;
 pub mod vista;
@@ -411,10 +415,7 @@ impl Pintor {
         let mut trozos = anillo::trozos(uso, &reparto, &ajustes.colores());
         let mut titulo = ajustes.texto(gb(uso.available), uso.percent);
         if ajustes.tono_estado {
-            anillo::tenir_libre(
-                &mut trozos,
-                anillo::color_libre(estado::classify(*uso)),
-            );
+            anillo::tenir_libre(&mut trozos, anillo::color_libre(estado::classify(*uso)));
         }
         if self.pausado.load(Ordering::SeqCst) {
             trozos = anillo::atenuar(&trozos);
@@ -557,6 +558,9 @@ pub struct Muestreo {
     pub despertador: Despertador,
     /// The disk and swap interval (B1 makes it a setting).
     pub intervalo: Arc<Mutex<Duration>>,
+    /// Keeps per-app disk use sampled with the panel closed, for "what grew"
+    /// (D9).
+    pub crecimiento: Arc<AtomicBool>,
     planificador: Mutex<Option<Planificador>>,
 }
 
@@ -569,6 +573,7 @@ impl Muestreo {
         let pausado = Arc::new(AtomicBool::new(false));
         let demanda = Arc::new(Mutex::new(Demanda::default()));
         let intervalo = Arc::new(Mutex::new(muestreo::INTERVALO_DISCO));
+        let crecimiento = Arc::new(AtomicBool::new(false));
         let lectores: Vec<Box<dyn Lector>> = vec![
             Box::new(muestreo::LectorDisco {
                 leer: disk::read,
@@ -589,6 +594,12 @@ impl Muestreo {
                 leer: volumenes::listar,
             }),
             Box::new(muestreo::LectorSalud::default()),
+            Box::new(actividad::LectorActividad::nuevo()),
+            Box::new(procesos::LectorUsoDisco::nuevo(Arc::clone(&crecimiento))),
+            Box::new(ram::LectorMemoria::nuevo()),
+            Box::new(ram::LectorMemoriaApps::nuevo()),
+            Box::new(cpu::LectorCpu::nuevo()),
+            Box::new(cpu::LectorCpuApps::nuevo()),
         ];
         let planificador =
             Planificador::nuevo(lectores, Arc::clone(&pausado), Arc::clone(&demanda));
@@ -598,6 +609,7 @@ impl Muestreo {
             demanda,
             despertador: planificador.despertador(),
             intervalo,
+            crecimiento,
             planificador: Mutex::new(Some(planificador)),
         }
     }
@@ -621,6 +633,66 @@ fn poner_vista_swap(vista: &Vista, texto: &str, filas: &[liberar::Fila]) {
     );
 }
 
+/// "Mostrar en Finder" for an app a process reader found: the id carries the
+/// icon id, and the path is only ever the one that reader registered.
+const PREFIJO_REVELAR: &str = "revelar:";
+
+fn id_revelar(app: &procesos::AppDe, iconos: &iconos::Iconos) -> Option<String> {
+    let bundle = app.bundle.as_ref()?;
+    Some(format!(
+        "{PREFIJO_REVELAR}{}",
+        iconos.registrar(std::path::Path::new(bundle))
+    ))
+}
+
+fn id_cerrar(app: &procesos::AppDe) -> Option<String> {
+    memoria::cerrable(app).then(|| format!("{}{}", liberar::PREFIJO_CERRAR, app.nombre))
+}
+
+/// The actions the Actividad, Memoria and CPU tabs may ask for, offered as a
+/// menu group so the panel's tokens resolve to them and to nothing else.
+fn poner_vista_procesos(vista: &Vista, iconos: &iconos::Iconos, u: &Ultimas) {
+    let mut filas: Vec<vista::FilaVista> = ["disco", "memoria", "cpu"]
+        .into_iter()
+        .map(|s| vista::accion(&monitor::id(s), "Abrir Monitor de Actividad", true))
+        .collect();
+    let apps = u
+        .uso_disco
+        .iter()
+        .flat_map(|x| x.apps.iter().take(actividad::APPS_EN_PANEL).map(|(a, _)| a))
+        .chain(
+            u.memoria_apps
+                .iter()
+                .flat_map(|x| x.iter().take(ram::APPS_EN_PANEL).map(|(a, _)| a)),
+        )
+        .chain(
+            u.cpu_apps
+                .iter()
+                .flat_map(|x| x.iter().take(cpu::APPS_EN_PANEL).map(|(a, _)| a)),
+        );
+    for app in apps {
+        if let Some(id) = id_revelar(app, iconos) {
+            filas.push(vista::accion(&id, "Mostrar en Finder", true));
+        }
+    }
+    for (app, _) in u
+        .memoria_apps
+        .iter()
+        .flat_map(|x| x.iter().take(ram::APPS_EN_PANEL))
+    {
+        if let Some(id) = id_cerrar(app) {
+            filas.push(vista::accion(&id, &format!("Cerrar {}…", app.nombre), true));
+        }
+    }
+    vista.poner_grupo(
+        vista::grupo::PROCESOS,
+        vista::GrupoVista {
+            filas,
+            ..vista::GrupoVista::default()
+        },
+    );
+}
+
 /// Everything the panel shows, right now.
 fn estado_actual(app: &tauri::AppHandle) -> Option<EstadoPanel> {
     let muestreo = app.try_state::<Arc<Muestreo>>()?;
@@ -639,7 +711,12 @@ fn estado_actual(app: &tauri::AppHandle) -> Option<EstadoPanel> {
         foto: &foto,
         version_app: &version,
         pausado: muestreo.pausado.load(Ordering::SeqCst),
-        pestanas: vec![Pestana::Disco],
+        pestanas: vec![
+            Pestana::Disco,
+            Pestana::Actividad,
+            Pestana::Memoria,
+            Pestana::Cpu,
+        ],
         extras: {
             let leido = leer_historial(app);
             let volumenes = ultimas.volumenes.as_ref().map(|todos| {
@@ -652,9 +729,36 @@ fn estado_actual(app: &tauri::AppHandle) -> Option<EstadoPanel> {
                     .unwrap_or((Vec::new(), true));
                 volumenes::panel(&volumenes::visibles(todos, &ocultos, externos), &foto)
             });
+            let iconos = app.try_state::<Arc<iconos::Iconos>>();
+            let iconos = iconos.as_deref().map(Arc::as_ref);
+            let icono = |r: &std::path::Path| {
+                iconos
+                    .map(|i| i.registrar(r))
+                    .unwrap_or_else(|| iconos::id_de(r))
+            };
+            let ver = |a: &procesos::AppDe| iconos.and_then(|i| id_revelar(a, i));
+            let actividad = ultimas.actividad.as_ref().map(|discos| {
+                actividad::actividad_panel(discos, ultimas.uso_disco.as_ref(), &icono, &ver)
+            });
+            let memoria = ultimas.memoria.as_ref().map(|t| {
+                ram::memoria_panel(
+                    t,
+                    ultimas.swap,
+                    ultimas.memoria_apps.as_deref(),
+                    leido.memoria.clone(),
+                    &icono,
+                )
+            });
+            let cpu = ultimas
+                .cpu
+                .as_ref()
+                .map(|t| cpu::cpu_panel(t, ultimas.cpu_apps.as_deref(), leido.cpu.clone(), &icono));
             estado_panel::Extras {
                 dias_hasta_lleno: leido.tendencia.map(|t| t.dias),
                 historial: leido.panel,
+                actividad,
+                memoria,
+                cpu,
                 volumenes,
                 salud: estado_panel::salud_de(&ultimas),
                 ..estado_panel::Extras::default()
@@ -670,6 +774,8 @@ struct LecturaHistorial {
     cuando: Option<std::time::Instant>,
     panel: Option<estado_panel::HistorialPanel>,
     tendencia: Option<prediccion::Tendencia>,
+    memoria: Option<estado_panel::HistorialMemoria>,
+    cpu: Option<Vec<estado_panel::Punto>>,
 }
 
 #[derive(Default)]
@@ -683,7 +789,9 @@ fn leer_historial(app: &tauri::AppHandle) -> LecturaHistorial {
     };
     {
         let c = cache.0.lock().unwrap();
-        if c.cuando.is_some_and(|t| t.elapsed() < VIDA_LECTURA_HISTORIAL) {
+        if c.cuando
+            .is_some_and(|t| t.elapsed() < VIDA_LECTURA_HISTORIAL)
+        {
             return c.clone();
         }
     }
@@ -710,7 +818,9 @@ fn leer_base(base: &historial::Base, total: u64) -> LecturaHistorial {
     let tres_dias = ahora - 72 * 3600;
     let serie = |m, desde| base.serie(m, "", desde, ahora + 1).unwrap_or_default();
     let libre_72 = historial::agrupar(&serie(Metrica::Libre, tres_dias), historial::ANCHO_GRUESO);
-    let limpiezas = base.eventos("limpieza", tres_dias, ahora + 1).unwrap_or_default();
+    let limpiezas = base
+        .eventos("limpieza", tres_dias, ahora + 1)
+        .unwrap_or_default();
     let tendencia = prediccion::tendencia(
         &libre_72
             .iter()
@@ -728,15 +838,26 @@ fn leer_base(base: &historial::Base, total: u64) -> LecturaHistorial {
         estado_panel::historial_panel(
             &libre,
             &serie(Metrica::Purgable, dia),
-            &limpiezas.into_iter().filter(|e| e.ts >= dia).collect::<Vec<_>>(),
+            &limpiezas
+                .into_iter()
+                .filter(|e| e.ts >= dia)
+                .collect::<Vec<_>>(),
             tendencia.as_ref(),
             Some(estado_panel::id_panel(ID_MONITOR)),
         )
     });
+    let no_vacia = |m| Some(serie(m, dia)).filter(|p| !p.is_empty());
+    let memoria = no_vacia(Metrica::Memoria).map(|m| estado_panel::HistorialMemoria {
+        memoria: estado_panel::serie_panel(&m),
+        swap: estado_panel::serie_panel(&serie(Metrica::Swap, dia)),
+    });
+    let cpu = no_vacia(Metrica::Cpu).map(|c| estado_panel::serie_panel(&c));
     LecturaHistorial {
         cuando: None,
         panel,
         tendencia,
+        memoria,
+        cpu,
     }
 }
 
@@ -1037,7 +1158,9 @@ fn ajustes_fichero(app: &tauri::AppHandle, m: &Arc<Mando>, que: &str) {
                                 let tmp = dir.join(format!("{fichero}.tmp"));
                                 let escrito = serde_json::to_vec_pretty(valor)
                                     .map_err(|e| e.to_string())
-                                    .and_then(|b| std::fs::write(&tmp, b).map_err(|e| e.to_string()))
+                                    .and_then(|b| {
+                                        std::fs::write(&tmp, b).map_err(|e| e.to_string())
+                                    })
                                     .and_then(|_| {
                                         std::fs::rename(&tmp, dir.join(fichero))
                                             .map_err(|e| e.to_string())
@@ -1317,10 +1440,7 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
     } else if let Some(que) = id.strip_prefix(liberar::PREFIJO_EXTERNO) {
         let home = std::env::var("HOME").unwrap_or_default();
         #[cfg(target_os = "macos")]
-        if let Some(i) = que
-            .strip_prefix(monitor::PREFIJO)
-            .and_then(monitor::indice)
-        {
+        if let Some(i) = que.strip_prefix(monitor::PREFIJO).and_then(monitor::indice) {
             monitor::elegir_pestana(i);
         }
         if let Some(destino) = liberar::externo_de(que, &home) {
@@ -1354,6 +1474,13 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
                 }
             }
         });
+    } else if let Some(icono) = id.strip_prefix(PREFIJO_REVELAR) {
+        if let Some(ruta) = app
+            .try_state::<Arc<iconos::Iconos>>()
+            .and_then(|i| i.ruta(icono))
+        {
+            let _ = tauri_plugin_opener::reveal_item_in_dir(ruta);
+        }
     } else if let Some(que) = id.strip_prefix(liberar::PREFIJO_VER_APP) {
         if let Some(ruta) = m.liberador.ruta_de_app(que) {
             let _ = tauri_plugin_opener::reveal_item_in_dir(ruta);
@@ -1834,11 +1961,7 @@ pub fn run() {
             menu_volumenes.poner_motor(hay_motor);
             let manager = Arc::new(AnalisisManager::new(motor.clone()));
             let servidor = Arc::new(Servidor::new());
-            servidor.poner_historial(
-                dir_ajustes
-                    .as_ref()
-                    .map(|d| d.join(historial::FICHERO)),
-            );
+            servidor.poner_historial(dir_ajustes.as_ref().map(|d| d.join(historial::FICHERO)));
             app.manage(Arc::new(CacheHistorial::default()));
             // Managed state so the shutdown handler in `run()` below (which
             // runs outside `setup` and has no closure access to `manager`)
@@ -2056,8 +2179,7 @@ pub fn run() {
                 let mut historial_roto = false;
                 let ajustes_salud = Arc::clone(&ajustes);
                 let dir_salud = dir_ajustes.clone();
-                let mut vigia_salud =
-                    avisos::VigiaSalud::nuevo(ajustes_iniciales.salud_avisada);
+                let mut vigia_salud = avisos::VigiaSalud::nuevo(ajustes_iniciales.salud_avisada);
                 std::thread::spawn(move || {
                     let notificar =
                         |aviso: &avisos::Aviso, culpable: &Option<String>, swap: u64| {
@@ -2115,9 +2237,44 @@ pub fn run() {
                                     }
                                 }
                                 Muestra::Salud(None) => {}
+                                Muestra::Actividad(discos) => {
+                                    let total = discos.iter().filter_map(|d| d.actual).fold(
+                                        None,
+                                        |acc: Option<(f64, f64)>, t| {
+                                            let (l, e) = acc.unwrap_or_default();
+                                            Some((l + t.lectura, e + t.escritura))
+                                        },
+                                    );
+                                    if let Some((l, e)) = total {
+                                        historial.anotar(Metrica::Lectura, "", l);
+                                        historial.anotar(Metrica::Escritura, "", e);
+                                    }
+                                }
+                                Muestra::Memoria(t) => {
+                                    historial.anotar(Metrica::Memoria, "", t.desglose.usada as f64);
+                                    if let Some(p) = t.presion {
+                                        let nivel = match p {
+                                            estado_panel::Presion::Normal => 0.0,
+                                            estado_panel::Presion::Aviso => 1.0,
+                                            estado_panel::Presion::Critica => 2.0,
+                                        };
+                                        historial.anotar(Metrica::Presion, "", nivel);
+                                    }
+                                }
+                                Muestra::Cpu(t) => {
+                                    historial.anotar(Metrica::Cpu, "", t.total);
+                                }
+                                Muestra::UsoDisco(_)
+                                | Muestra::MemoriaApps(_)
+                                | Muestra::CpuApps(_) => {
+                                    if let Some(i) = app_poller.try_state::<Arc<iconos::Iconos>>() {
+                                        let u = muestreo.ultimas.lock().unwrap().clone();
+                                        poner_vista_procesos(&vista, &i, &u);
+                                    }
+                                }
                                 Muestra::Volumenes(todos) => {
-                                    if let Some(menu) = app_poller
-                                        .try_state::<Arc<volumenes_app::MenuVolumenes>>()
+                                    if let Some(menu) =
+                                        app_poller.try_state::<Arc<volumenes_app::MenuVolumenes>>()
                                     {
                                         menu.actualizar(&app_poller, &todos, &vista, false);
                                         let otro =
@@ -2125,7 +2282,9 @@ pub fn run() {
                                         let cambio = *pintor.volumen.lock().unwrap() != otro;
                                         *pintor.volumen.lock().unwrap() = otro;
                                         if cambio || otro.is_some() {
-                                            if let Some(uso) = muestreo.ultimas.lock().unwrap().disco {
+                                            if let Some(uso) =
+                                                muestreo.ultimas.lock().unwrap().disco
+                                            {
                                                 pintor.pintar(&uso);
                                             }
                                         }
@@ -2133,11 +2292,7 @@ pub fn run() {
                                 }
                                 Muestra::Disco(usage) => {
                                     historial.anotar(Metrica::Libre, "", usage.available as f64);
-                                    historial.anotar(
-                                        Metrica::Purgable,
-                                        "",
-                                        usage.purgeable as f64,
-                                    );
+                                    historial.anotar(Metrica::Purgable, "", usage.purgeable as f64);
                                     let mut texto = texto_libre(&usage);
                                     // The trend shows in the menu only when it is close.
                                     if let Some(d) = leer_historial(&app_poller)

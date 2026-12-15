@@ -47,6 +47,11 @@ impl Iconos {
         id
     }
 
+    /// The bundle registered under `id`, if any: only paths a reader found.
+    pub fn ruta(&self, id: &str) -> Option<PathBuf> {
+        self.rutas.lock().unwrap().get(id).cloned()
+    }
+
     pub fn data_url(&self, id: &str) -> Option<String> {
         if let Some(hecho) = self.cache.lock().unwrap().get(id) {
             return hecho.clone();

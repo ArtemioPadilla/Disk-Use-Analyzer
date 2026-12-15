@@ -59,6 +59,18 @@ pub enum Muestra {
     Volumenes(Vec<crate::volumenes::Volumen>),
     /// The boot disk's SMART health. `None`: the disk does not report it.
     Salud(Option<Salud>),
+    /// Read and write rates per physical disk, with their last two minutes.
+    Actividad(Vec<crate::actividad::DiscoActividad>),
+    /// Who reads and writes, per app (only while someone looks, or for D9).
+    UsoDisco(crate::procesos::UsoApps),
+    /// Memory totals and pressure.
+    Memoria(crate::ram::MemoriaTotales),
+    /// The apps using the most memory (only with the Memoria tab open).
+    MemoriaApps(Vec<(crate::procesos::AppDe, u64)>),
+    /// Total load and load average.
+    Cpu(crate::cpu::CpuTotales),
+    /// The apps using the most CPU, % of one core (only with the CPU tab open).
+    CpuApps(Vec<(crate::procesos::AppDe, f64)>),
 }
 
 pub trait Lector: Send {
@@ -239,6 +251,12 @@ pub struct Ultimas {
     pub volumenes: Option<Vec<crate::volumenes::Volumen>>,
     /// `Some(None)`: read, and the disk does not report its health.
     pub salud: Option<Option<Salud>>,
+    pub actividad: Option<Vec<crate::actividad::DiscoActividad>>,
+    pub uso_disco: Option<crate::procesos::UsoApps>,
+    pub memoria: Option<crate::ram::MemoriaTotales>,
+    pub memoria_apps: Option<Vec<(crate::procesos::AppDe, u64)>>,
+    pub cpu: Option<crate::cpu::CpuTotales>,
+    pub cpu_apps: Option<Vec<(crate::procesos::AppDe, f64)>>,
 }
 
 impl Ultimas {
@@ -249,6 +267,12 @@ impl Ultimas {
             Muestra::Culpables(c) => self.culpables = Some(c.clone()),
             Muestra::Volumenes(v) => self.volumenes = Some(v.clone()),
             Muestra::Salud(s) => self.salud = Some(*s),
+            Muestra::Actividad(a) => self.actividad = Some(a.clone()),
+            Muestra::UsoDisco(u) => self.uso_disco = Some(u.clone()),
+            Muestra::Memoria(m) => self.memoria = Some(m.clone()),
+            Muestra::MemoriaApps(a) => self.memoria_apps = Some(a.clone()),
+            Muestra::Cpu(c) => self.cpu = Some(c.clone()),
+            Muestra::CpuApps(a) => self.cpu_apps = Some(a.clone()),
         }
     }
 }

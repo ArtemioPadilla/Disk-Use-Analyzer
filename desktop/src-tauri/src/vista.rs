@@ -77,6 +77,9 @@ pub mod grupo {
     pub const WORKTREES: &str = "worktrees";
     pub const AMBIENTES: &str = "ambientes";
     pub const VOLUMENES: &str = "volumenes";
+    /// What the Actividad, Memoria and CPU tabs offer: show an app in
+    /// Finder, close an app, open Activity Monitor on its tab.
+    pub const PROCESOS: &str = "procesos";
 }
 
 impl Vista {
