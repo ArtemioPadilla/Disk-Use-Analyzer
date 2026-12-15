@@ -370,7 +370,7 @@ pub fn clave(c: Categoria) -> &'static str {
     }
 }
 
-fn accion_panel(a: &AccionVista) -> AccionPanel {
+pub(crate) fn accion_panel(a: &AccionVista) -> AccionPanel {
     AccionPanel {
         id: vista::opaco(&a.id),
         titulo: a.titulo.clone(),
@@ -878,7 +878,7 @@ mod tests {
         Ultimas {
             disco: Some(uso()),
             swap: Some(GB),
-            culpables: None,
+            ..Ultimas::default()
         }
     }
 

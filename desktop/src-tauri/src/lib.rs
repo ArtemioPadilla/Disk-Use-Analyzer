@@ -31,6 +31,8 @@ pub mod prediccion;
 pub mod progreso;
 pub mod servidor;
 pub mod vista;
+pub mod volumenes;
+pub mod volumenes_app;
 
 use ajustes::{Ajustes, Etiqueta, PaletaId};
 use analisis::AnalisisManager;
@@ -273,6 +275,7 @@ fn iniciar_analisis(
     let liberador_fin = Arc::clone(liberador);
     let filas_fin = filas.clone();
     let app_fin = app.clone();
+    let nombre_fin = nombre.to_string();
     // Held while writing the status line, and set once the scan is over: the
     // progress thread and the start below must never overwrite the final
     // summary.
@@ -288,6 +291,10 @@ fn iniciar_analisis(
         let mut fin = terminado_fin.lock().unwrap();
         *fin = true;
         filas_fin.poner_estado(&resultado.resumen(), None);
+        // Says what the report is of: a volume, a folder, the whole disk.
+        let _ = filas_fin
+            .informe
+            .set_text(format!("Ver último resultado: {nombre_fin}"));
         filas_fin.termina();
         drop(fin);
         menu_nativo::aplicar(&app_fin);
@@ -365,6 +372,10 @@ struct Pintor {
     remedir: mpsc::SyncSender<()>,
     /// What VoiceOver reads for the icon, set only when it changes.
     voz: Mutex<String>,
+    /// The figures of the volume chosen for the bar, when it is not the
+    /// boot one. Its ring has no categories: they are measured on the boot
+    /// volume only.
+    volumen: Mutex<Option<DiskUsage>>,
 }
 
 /// The text beside the ring: the usual one, plus how far a cleanup has got. The
@@ -387,7 +398,11 @@ fn esperar_repaso(pedidos: &mpsc::Receiver<()>, tope: Duration) -> bool {
 impl Pintor {
     fn pintar(&self, uso: &DiskUsage) {
         let ajustes = *self.ajustes.lock().unwrap();
-        let reparto = *self.reparto.lock().unwrap();
+        let otro = *self.volumen.lock().unwrap();
+        let (uso, reparto) = match otro.as_ref() {
+            Some(v) => (v, Reparto::default()),
+            None => (uso, *self.reparto.lock().unwrap()),
+        };
         let trozos = anillo::trozos(uso, &reparto, &ajustes.paleta.colores());
         let titulo = ajustes.texto(gb(uso.available), uso.percent);
         let voz = barra::etiqueta_accesible(gb(uso.available), estado::classify(*uso));
@@ -547,6 +562,9 @@ impl Muestreo {
                 sin_nombre: false,
                 intervalo_rapido: Arc::clone(&intervalo),
             }),
+            Box::new(volumenes::LectorVolumenes {
+                leer: volumenes::listar,
+            }),
         ];
         let planificador =
             Planificador::nuevo(lectores, Arc::clone(&pausado), Arc::clone(&demanda));
@@ -600,9 +618,20 @@ fn estado_actual(app: &tauri::AppHandle) -> Option<EstadoPanel> {
         pestanas: vec![Pestana::Disco],
         extras: {
             let leido = leer_historial(app);
+            let volumenes = ultimas.volumenes.as_ref().map(|todos| {
+                let (ocultos, externos) = app
+                    .try_state::<Arc<volumenes_app::MenuVolumenes>>()
+                    .map(|m| {
+                        let a = m.ajustes.lock().unwrap();
+                        (a.ocultos.clone(), a.externos)
+                    })
+                    .unwrap_or((Vec::new(), true));
+                volumenes::panel(&volumenes::visibles(todos, &ocultos, externos), &foto)
+            });
             estado_panel::Extras {
                 dias_hasta_lleno: leido.tendencia.map(|t| t.dias),
                 historial: leido.panel,
+                volumenes,
                 ..estado_panel::Extras::default()
             }
         },
@@ -830,6 +859,46 @@ fn historial_menu(app: &tauri::AppHandle, m: &Arc<Mando>, id: &str) {
     }
 }
 
+/// A click on a volume's row, or on Ajustes › Volúmenes.
+fn volumen_menu(app: &tauri::AppHandle, m: &Arc<Mando>, id: &str) {
+    let (Some(menu), Some(muestreo), Some(vista)) = (
+        app.try_state::<Arc<volumenes_app::MenuVolumenes>>(),
+        app.try_state::<Arc<Muestreo>>(),
+        app.try_state::<Arc<Vista>>(),
+    ) else {
+        return;
+    };
+    let todos = muestreo
+        .ultimas
+        .lock()
+        .unwrap()
+        .volumenes
+        .clone()
+        .unwrap_or_default();
+    match menu.despachar(app, id, &todos, &vista) {
+        volumenes_app::Despues::Nada => {}
+        volumenes_app::Despues::Analizar(ruta, nombre) => iniciar_analisis(
+            app,
+            &m.manager,
+            &m.filas_analisis,
+            &m.liberador,
+            &ruta,
+            &nombre,
+        ),
+        volumenes_app::Despues::Barra => {
+            if let Some(pintor) = app.try_state::<Arc<Pintor>>() {
+                *pintor.volumen.lock().unwrap() =
+                    menu.volumen_de_barra(&todos).map(volumenes::como_uso);
+                if let Some(uso) = disk::read() {
+                    pintor.pintar(&uso);
+                }
+            }
+        }
+    }
+    menu_nativo::aplicar(app);
+    avisar_panel(app);
+}
+
 /// Runs a menu id: the one place the menu's clicks and the panel's buttons go.
 /// The panel only reaches here with an id `vista` says is offered right now.
 pub fn despachar(app: &tauri::AppHandle, id: &str) {
@@ -862,6 +931,10 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
     }
     if id.starts_with("historial:") {
         historial_menu(app, &m, id);
+        return;
+    }
+    if id.starts_with(volumenes::PREFIJO) {
+        volumen_menu(app, &m, id);
         return;
     }
     if id == "arranque" {
@@ -1270,11 +1343,22 @@ pub fn run() {
                 &borrar_historial_item,
             ]);
             let historial_menu = Submenu::with_items(app, "Historial", true, &filas_historial)?;
+            let menu_volumenes = Arc::new(volumenes_app::MenuVolumenes::new(
+                app.handle(),
+                dir_ajustes.clone(),
+            )?);
+            app.manage(Arc::clone(&menu_volumenes));
             let ajustes_menu = Submenu::with_items(
                 app,
                 "Ajustes",
                 true,
-                &[&etiqueta_menu, &paleta_menu, &historial_menu, &arranque_item],
+                &[
+                    &etiqueta_menu,
+                    &paleta_menu,
+                    &menu_volumenes.ajustes_sub,
+                    &historial_menu,
+                    &arranque_item,
+                ],
             )?;
 
             let mut filas_menu: Vec<&dyn IsMenuItem<tauri::Wry>> = vec![&titulo_disco, &libre_item];
@@ -1292,7 +1376,8 @@ pub fn run() {
                 separador()?,
             );
             filas_menu.extend([
-                &sep1 as &dyn IsMenuItem<tauri::Wry>,
+                &menu_volumenes.submenu as &dyn IsMenuItem<tauri::Wry>,
+                &sep1,
                 &titulo_desarrollo,
                 &proyectos_menu,
                 &worktrees_menu,
@@ -1321,6 +1406,7 @@ pub fn run() {
 
             let motor = analisis::localizar_motor(app.path().resource_dir().ok());
             let hay_motor = motor.is_some();
+            menu_volumenes.poner_motor(hay_motor);
             let manager = Arc::new(AnalisisManager::new(motor.clone()));
             let servidor = Arc::new(Servidor::new());
             servidor.poner_historial(
@@ -1458,6 +1544,7 @@ pub fn run() {
                 llenado: Mutex::new(None),
                 remedir: pide_remedir,
                 voz: Mutex::new(String::new()),
+                volumen: Mutex::new(None),
             });
             app.manage(Arc::clone(&pintor));
             if let Some(uso) = lectura_inicial.as_ref() {
@@ -1569,6 +1656,22 @@ pub fn run() {
                                     );
                                     let texto = swap_menu.text().unwrap_or_default();
                                     poner_vista_swap(&vista, &texto, &filas_swap);
+                                }
+                                Muestra::Volumenes(todos) => {
+                                    if let Some(menu) = app_poller
+                                        .try_state::<Arc<volumenes_app::MenuVolumenes>>()
+                                    {
+                                        menu.actualizar(&app_poller, &todos, &vista, false);
+                                        let otro =
+                                            menu.volumen_de_barra(&todos).map(volumenes::como_uso);
+                                        let cambio = *pintor.volumen.lock().unwrap() != otro;
+                                        *pintor.volumen.lock().unwrap() = otro;
+                                        if cambio || otro.is_some() {
+                                            if let Some(uso) = muestreo.ultimas.lock().unwrap().disco {
+                                                pintor.pintar(&uso);
+                                            }
+                                        }
+                                    }
                                 }
                                 Muestra::Disco(usage) => {
                                     historial.anotar(Metrica::Libre, "", usage.available as f64);

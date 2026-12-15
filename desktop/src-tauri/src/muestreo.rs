@@ -54,6 +54,8 @@ pub enum Muestra {
     Swap(u64),
     /// Who holds the swap. Sent only when swap is worth mentioning, or empty.
     Culpables(Culpables),
+    /// Every mounted volume the Finder would show.
+    Volumenes(Vec<crate::volumenes::Volumen>),
 }
 
 pub trait Lector: Send {
@@ -231,6 +233,7 @@ pub struct Ultimas {
     pub disco: Option<DiskUsage>,
     pub swap: Option<u64>,
     pub culpables: Option<Culpables>,
+    pub volumenes: Option<Vec<crate::volumenes::Volumen>>,
 }
 
 impl Ultimas {
@@ -239,6 +242,7 @@ impl Ultimas {
             Muestra::Disco(u) => self.disco = Some(*u),
             Muestra::Swap(b) => self.swap = Some(*b),
             Muestra::Culpables(c) => self.culpables = Some(c.clone()),
+            Muestra::Volumenes(v) => self.volumenes = Some(v.clone()),
         }
     }
 }

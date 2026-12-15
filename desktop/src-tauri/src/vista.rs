@@ -76,6 +76,7 @@ pub mod grupo {
     pub const PROYECTOS: &str = "proyectos";
     pub const WORKTREES: &str = "worktrees";
     pub const AMBIENTES: &str = "ambientes";
+    pub const VOLUMENES: &str = "volumenes";
 }
 
 impl Vista {

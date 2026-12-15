@@ -170,6 +170,26 @@ def limpiezas_rapidas(recomendaciones: List[Dict]) -> List[Dict]:
              'command': r['command']} for r in elegidas]
 
 
+def volumenes_montados(base: str = '/Volumes') -> List[str]:
+    """'/' and every mount point directly under `base`.
+
+    On macOS the boot volume also shows up in /Volumes as a symlink to '/';
+    links are skipped so it is not listed twice. A folder in /Volumes that
+    is not a mount point (left behind by an unclean unmount) is skipped too.
+    """
+    rutas = ['/']
+    try:
+        nombres = sorted(os.listdir(base))
+    except OSError:
+        return rutas
+    for nombre in nombres:
+        ruta = os.path.join(base, nombre)
+        if os.path.islink(ruta) or not os.path.ismount(ruta):
+            continue
+        rutas.append(ruta)
+    return rutas
+
+
 class DiskAnalyzerCore:
     """Core disk analysis functionality with progress callback support"""
     
@@ -277,16 +297,21 @@ class DiskAnalyzerCore:
                     except:
                         pass
         else:
-            # En Unix-like, usar el sistema de archivos raíz
-            usage = shutil.disk_usage('/')
-            drives.append({
-                'path': '/',
-                'letter': '/',
-                'total': usage.total,
-                'used': usage.used,
-                'free': usage.free,
-                'percent': (usage.used / usage.total * 100) if usage.total > 0 else 0
-            })
+            # The root, plus every volume mounted under /Volumes (external
+            # disks, disk images, network shares), as the Finder shows them.
+            for ruta in volumenes_montados():
+                try:
+                    usage = shutil.disk_usage(ruta)
+                except OSError:
+                    continue
+                drives.append({
+                    'path': ruta,
+                    'letter': '/' if ruta == '/' else os.path.basename(ruta),
+                    'total': usage.total,
+                    'used': usage.used,
+                    'free': usage.free,
+                    'percent': (usage.used / usage.total * 100) if usage.total > 0 else 0
+                })
         return drives
     
     def get_temp_dirs(self) -> List[Path]:
