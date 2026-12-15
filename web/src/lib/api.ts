@@ -300,3 +300,86 @@ export const api = {
       `/monitor/series?${new URLSearchParams({ metrica, rango, volumen })}`,
     ),
 };
+
+// ---------------------------------------------------------------------------
+// Alert rules of the menu-bar app (B4): GET/PUT /api/bandeja/reglas.
+//
+// Same schema as desktop/src-tauri/src/reglas.rs and the validator in
+// disk_analyzer_web.py. Rules only warn: there is no field for a command, a
+// path or a cleanup rule, and the server rejects any unknown field. The
+// endpoint exists only when the menu-bar app started this server
+// (`--config-bandeja`); otherwise it answers 404 and `getReglasBandeja`
+// resolves to null.
+
+export type MetricaSimple =
+  | 'libre_gb_menor_que'
+  | 'usado_pct_mayor_que'
+  | 'swap_gb_mayor_que'
+  | 'presion_al_menos'
+  | 'salud_disco'
+  | 'lleno_en_dias_menor_que';
+
+export type MetricaRegla = MetricaSimple | { crecimiento: { minutos: number } };
+
+export interface ReglaAviso {
+  id: string;
+  metrica: MetricaRegla;
+  /** Volume id; null is the main disk. Only for free and used space. */
+  volumen: string | null;
+  umbral: number;
+  histeresis: number;
+  durante_s: number;
+  /** A dialog is only allowed on a critical rule. */
+  tipo: 'notificacion' | 'dialogo';
+  critica: boolean;
+  activa: boolean;
+}
+
+export interface ReglasBandeja {
+  version: 1;
+  reglas: ReglaAviso[];
+  /** What the app is using: `corrupto` and `version_futura` mean the defaults. */
+  estado: 'ausente' | 'valido' | 'corrupto' | 'version_futura';
+  detalle: string | null;
+}
+
+async function pedirBandeja(options?: RequestInit): Promise<Response | null> {
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/bandeja/reglas`, {
+      ...options,
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    });
+  } catch (e) {
+    notifyServerDown();
+    throw new Error(`No se pudo conectar con el servidor: ${(e as Error).message}`);
+  }
+  if (res.status === 401) {
+    notifyAuthInvalid();
+    throw new Error('Token no válido o caducado');
+  }
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    // The server explains what it refused in `detail`, in Spanish.
+    const cuerpo = await res.json().catch(() => null);
+    const detalle = typeof cuerpo?.detail === 'string' ? cuerpo.detail : `Error ${res.status}`;
+    throw new Error(detalle);
+  }
+  return res;
+}
+
+/** The rules, or null when this server was not started by the menu-bar app. */
+export async function getReglasBandeja(): Promise<ReglasBandeja | null> {
+  const res = await pedirBandeja();
+  return res ? res.json() : null;
+}
+
+/** Replaces the rules file. Rejects with the server's reason if it refuses. */
+export async function putReglasBandeja(reglas: ReglaAviso[]): Promise<ReglasBandeja> {
+  const res = await pedirBandeja({
+    method: 'PUT',
+    body: JSON.stringify({ version: 1, reglas }),
+  });
+  if (!res) throw new Error('Estos avisos los usa la app de la barra; ábrela desde ella.');
+  return res.json();
+}

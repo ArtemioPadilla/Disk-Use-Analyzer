@@ -36,6 +36,7 @@ pub mod prediccion;
 pub mod procesos;
 pub mod progreso;
 pub mod ram;
+pub mod reglas;
 pub mod servidor;
 pub mod smart;
 pub mod vista;
@@ -388,6 +389,55 @@ struct Pintor {
     pausado: Arc<AtomicBool>,
     /// The latest readings, for the label's `$lectura`, `$cpu%`…
     ultimas: Arc<Mutex<Ultimas>>,
+}
+
+/// What the alert rules compare against, from the latest readings.
+fn entrada_reglas(
+    uso: &DiskUsage,
+    u: &Ultimas,
+    caidas_gb: Vec<(u32, f64)>,
+    app: &tauri::AppHandle,
+) -> reglas::Entrada {
+    let dias = leer_historial(app).tendencia.map(|t| t.dias);
+    reglas::Entrada {
+        libre_gb: Some(gb(uso.available)),
+        usado_pct: Some(uso.percent),
+        swap_gb: u.swap.map(gb),
+        presion: u
+            .memoria
+            .as_ref()
+            .and_then(|m| m.presion.as_ref())
+            .map(|p| match p {
+                estado_panel::Presion::Normal => 0,
+                estado_panel::Presion::Aviso => 1,
+                estado_panel::Presion::Critica => 2,
+            }),
+        // Unknown both before the first reading and on a disk that does not
+        // report its health.
+        salud_revisar: u
+            .salud
+            .flatten()
+            .map(|s| smart::veredicto(&s) == smart::Veredicto::Revisar),
+        caidas_gb,
+        // Known history and no trend means the disk is not filling up.
+        dias_hasta_lleno: match dias {
+            Some(d) => Some(d),
+            None if u.disco.is_some() => Some(f64::INFINITY),
+            None => None,
+        },
+        volumenes: u
+            .volumenes
+            .iter()
+            .flatten()
+            .filter(|v| v.total > 0)
+            .map(|v| reglas::VolumenEntrada {
+                id: v.id.clone(),
+                nombre: v.nombre.clone(),
+                libre_gb: gb(v.libre),
+                usado_pct: v.total.saturating_sub(v.libre) as f64 / v.total as f64 * 100.0,
+            })
+            .collect(),
+    }
 }
 
 /// What a label template can show, from the disk shown in the bar and the
@@ -798,6 +848,7 @@ fn estado_actual(app: &tauri::AppHandle) -> Option<EstadoPanel> {
                 cpu,
                 volumenes,
                 salud: estado_panel::salud_de(&ultimas),
+                avisos: Some(estado_panel::id_panel(ID_REGLAS)),
                 ..estado_panel::Extras::default()
             }
         },
@@ -900,6 +951,9 @@ fn leer_base(base: &historial::Base, total: u64) -> LecturaHistorial {
 
 /// Opens the analyzer on its history page.
 const ID_MONITOR: &str = "ir:/monitor";
+
+/// Opens the analyzer where the alert rules are edited.
+const ID_REGLAS: &str = "ir:/settings#avisos";
 
 /// Sends the panel what changed, only while it is open: nobody reads it
 /// otherwise, and building it costs a copy of everything.
@@ -1891,6 +1945,8 @@ pub fn run() {
                 &borrar_historial_item,
             ]);
             let historial_menu = Submenu::with_items(app, "Historial", true, &filas_historial)?;
+            let reglas_item =
+                MenuItem::with_id(app, ID_REGLAS, "Reglas de aviso…", true, None::<&str>)?;
             let intervalo_items = ajustes::INTERVALOS
                 .iter()
                 .enumerate()
@@ -1974,6 +2030,7 @@ pub fn run() {
                     &atajo_menu,
                     &menu_volumenes.ajustes_sub,
                     &historial_menu,
+                    &reglas_item,
                     &arranque_item,
                     &sep_ajustes,
                     &exportar_item,
@@ -2031,6 +2088,7 @@ pub fn run() {
             let manager = Arc::new(AnalisisManager::new(motor.clone()));
             let servidor = Arc::new(Servidor::new());
             servidor.poner_historial(dir_ajustes.as_ref().map(|d| d.join(historial::FICHERO)));
+            servidor.poner_config_bandeja(dir_ajustes.clone());
             app.manage(Arc::new(CacheHistorial::default()));
             // Managed state so the shutdown handler in `run()` below (which
             // runs outside `setup` and has no closure access to `manager`)
@@ -2112,6 +2170,7 @@ pub fn run() {
                     filas: vec![
                         vista::accion("abrir", "Abrir analizador completo", true),
                         vista::accion(ID_MONITOR, "Ver historial…", true),
+                        vista::accion(ID_REGLAS, "Reglas de aviso…", true),
                     ],
                     ..vista::GrupoVista::default()
                 },
@@ -2241,8 +2300,28 @@ pub fn run() {
                 let vista = Arc::clone(&vista);
                 let muestreo = Arc::clone(&muestreo);
                 let mut filas_swap = liberar::filas_swap(&[]);
-                let libre_inicial = lectura_inicial.map(|u| gb(u.available)).unwrap_or(f64::MAX);
-                let (mut vigia, aviso_inicial) = avisos::Vigia::al_arrancar(libre_inicial);
+                let (cargadas, mut recarga_reglas) = match dir_ajustes.as_deref() {
+                    Some(d) => {
+                        let (c, r) = reglas::cargar_y_vigilar(d);
+                        (c, Some(r))
+                    }
+                    None => (reglas::cargar(std::path::Path::new("/nonexistent")), None),
+                };
+                if let Some(p) = cargadas.problema() {
+                    eprintln!("reglas de aviso: {p}");
+                }
+                let entrada_inicial = reglas::Entrada {
+                    libre_gb: lectura_inicial.map(|u| gb(u.available)),
+                    usado_pct: lectura_inicial.map(|u| u.percent),
+                    ..reglas::Entrada::default()
+                };
+                let (mut evaluador, avisos_iniciales) =
+                    reglas::Evaluador::al_arrancar(&cargadas.reglas, &entrada_inicial);
+                // Free space over the longest growth window, for `caidas_gb`.
+                let mut lecturas_libre: std::collections::VecDeque<(u64, f64)> =
+                    std::collections::VecDeque::new();
+                let arranque = std::time::Instant::now();
+                let app_avisos = app.handle().clone();
                 let mut culpable: Option<String> = None;
                 let historial = Arc::clone(&historial);
                 let historial_item = historial_item.clone();
@@ -2252,18 +2331,31 @@ pub fn run() {
                 let mut vigia_salud = avisos::VigiaSalud::nuevo(ajustes_iniciales.salud_avisada);
                 std::thread::spawn(move || {
                     let notificar =
-                        |aviso: &avisos::Aviso, culpable: &Option<String>, swap: u64| {
+                        |aviso: &reglas::Aviso, culpable: &Option<String>, swap: u64| {
                             let swap_gb = gb(swap);
                             let swap = culpable
                                 .as_deref()
                                 .filter(|_| swap_gb >= memoria::UMBRAL_SWAP_GB)
                                 .map(|app| (swap_gb, app));
-                            let (titulo, cuerpo) = avisos::texto(aviso, swap);
-                            notificar::enviar(empaquetada, &titulo, &cuerpo);
+                            let (titulo, cuerpo) = reglas::texto(aviso, swap);
+                            match aviso.tipo {
+                                // Only a critical rule may interrupt (`validar`).
+                                reglas::TipoAviso::Dialogo if aviso.critica => {
+                                    app_avisos
+                                        .dialog()
+                                        .message(cuerpo)
+                                        .title(titulo)
+                                        .kind(MessageDialogKind::Warning)
+                                        .show(|_| {});
+                                }
+                                _ => notificar::enviar(empaquetada, &titulo, &cuerpo),
+                            }
                         };
-                    if let Some(aviso) = aviso_inicial {
+                    if !avisos_iniciales.is_empty() {
                         culpable = memoria::medir_culpables(0).and_then(|(app, _)| app);
-                        notificar(&aviso, &culpable, memoria::swap_usado().unwrap_or(0));
+                        for aviso in &avisos_iniciales {
+                            notificar(aviso, &culpable, memoria::swap_usado().unwrap_or(0));
+                        }
                     }
                     // Several readers come due together: handle all that is
                     // waiting, then touch the menu once.
@@ -2380,14 +2472,52 @@ pub fn run() {
                                                 .set_text(categorias::fila(*c, &usage, &reparto));
                                         }
                                     }
-                                    if let Some(aviso) = vigia.observar(gb(usage.available)) {
+                                    if let Some(c) =
+                                        recarga_reglas.as_mut().and_then(|r| r.si_cambio())
+                                    {
+                                        if let Some(p) = c.problema() {
+                                            eprintln!("reglas de aviso: {p}");
+                                        }
+                                        evaluador.recargar(&c.reglas);
+                                    }
+                                    let t = arranque.elapsed().as_secs();
+                                    lecturas_libre.push_back((t, gb(usage.available)));
+                                    let ventanas = reglas::ventanas(evaluador.reglas());
+                                    let mas_larga =
+                                        ventanas.last().map_or(0, |m| u64::from(*m) * 60);
+                                    // Keep one reading older than the longest
+                                    // window: the one it starts with.
+                                    while lecturas_libre.len() > 1
+                                        && lecturas_libre.get(1).is_some_and(|(t1, _)| {
+                                            t.saturating_sub(*t1) >= mas_larga
+                                        })
+                                    {
+                                        lecturas_libre.pop_front();
+                                    }
+                                    let entrada = {
+                                        let u = muestreo.ultimas.lock().unwrap();
+                                        entrada_reglas(
+                                            &usage,
+                                            &u,
+                                            reglas::caidas(
+                                                lecturas_libre.make_contiguous(),
+                                                &ventanas,
+                                            ),
+                                            &app_poller,
+                                        )
+                                    };
+                                    let avisos =
+                                        evaluador.observar(&entrada, std::time::Instant::now());
+                                    for aviso in &avisos {
                                         historial.evento(
                                             "aviso",
-                                            Some(usage.available as i64),
-                                            None,
+                                            (aviso.metrica == reglas::Metrica::LibreGbMenorQue
+                                                && aviso.volumen.is_none())
+                                            .then_some(usage.available as i64),
+                                            Some(&aviso.regla),
                                         );
                                         let swap = muestreo.ultimas.lock().unwrap().swap;
-                                        notificar(&aviso, &culpable, swap.unwrap_or(0));
+                                        notificar(aviso, &culpable, swap.unwrap_or(0));
                                     }
                                     pintor.pintar(&usage);
                                 }

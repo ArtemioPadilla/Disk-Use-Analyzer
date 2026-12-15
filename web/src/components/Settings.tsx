@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { api } from '../lib/api';
+import ReglasEditor from './ReglasEditor';
 
 export default function Settings() {
   const [minSize, setMinSize] = useState(10);
@@ -78,6 +79,11 @@ export default function Settings() {
           <button className="btn btn-primary" onClick={save}>Save</button>
           {saved && <span style={{ color: 'var(--success)', fontSize: '0.85rem' }}>Saved!</span>}
         </div>
+      </div>
+
+      <div className="card" id="avisos" style={{ marginBottom: '1rem' }}>
+        <h3 style={{ marginBottom: '1rem' }}>Avisos de la app de la barra</h3>
+        <ReglasEditor />
       </div>
 
       <div className="card">

@@ -649,8 +649,13 @@ pub fn url_en(url: &str, destino: &str) -> String {
     let Some((base, token)) = url.split_once("/?") else {
         return url.to_string();
     };
-    let union = if destino.contains('?') { '&' } else { '?' };
-    format!("{base}{destino}{union}{token}")
+    // The token goes before a `#fragment`, or the server never sees it.
+    let (camino, ancla) = match destino.split_once('#') {
+        Some((c, a)) => (c, format!("#{a}")),
+        None => (destino, String::new()),
+    };
+    let union = if camino.contains('?') { '&' } else { '?' };
+    format!("{base}{camino}{union}{token}{ancla}")
 }
 
 /// What an external menu id opens. A fixed list: an id is never a path.
@@ -1952,6 +1957,10 @@ mod tests {
         assert_eq!(
             url_en(u, "/files?path=/Downloads/&orden=antiguedad"),
             "http://127.0.0.1:8123/files?path=/Downloads/&orden=antiguedad&token=abc"
+        );
+        assert_eq!(
+            url_en(u, "/settings#avisos"),
+            "http://127.0.0.1:8123/settings?token=abc#avisos"
         );
     }
 

@@ -97,6 +97,9 @@ pub struct Servidor {
     /// The menu-bar app's history file, passed as `--historial` so `/monitor`
     /// can read it (read-only). Without it the endpoint answers 404.
     historial: Mutex<Option<std::path::PathBuf>>,
+    /// The app's config directory, passed as `--config-bandeja` so
+    /// `/settings` can edit its alert rules (`reglas.json`, nothing else).
+    config_bandeja: Mutex<Option<std::path::PathBuf>>,
 }
 
 impl Servidor {
@@ -104,7 +107,12 @@ impl Servidor {
         Self {
             instancia: Mutex::new(None),
             historial: Mutex::new(None),
+            config_bandeja: Mutex::new(None),
         }
+    }
+
+    pub fn poner_config_bandeja(&self, dir: Option<std::path::PathBuf>) {
+        *self.config_bandeja.lock().unwrap() = dir;
     }
 
     pub fn poner_historial(&self, ruta: Option<std::path::PathBuf>) {
@@ -192,6 +200,9 @@ impl Servidor {
             .arg(puerto.to_string());
         if let Some(ruta) = self.historial.lock().unwrap().as_ref().filter(|r| r.is_file()) {
             cmd.arg("--historial").arg(ruta);
+        }
+        if let Some(dir) = self.config_bandeja.lock().unwrap().as_ref() {
+            cmd.arg("--config-bandeja").arg(dir);
         }
         cmd.env("DISK_ANALYZER_TOKEN", &token)
             .stdin(Stdio::null())
