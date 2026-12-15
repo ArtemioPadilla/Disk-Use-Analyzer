@@ -31,6 +31,7 @@ pub mod monitor;
 pub mod muestreo;
 pub mod notificar;
 pub mod panel;
+pub mod plantilla;
 pub mod prediccion;
 pub mod procesos;
 pub mod progreso;
@@ -385,6 +386,34 @@ struct Pintor {
     volumen: Mutex<Option<DiskUsage>>,
     /// Measurements paused: the ring fades and the text says so.
     pausado: Arc<AtomicBool>,
+    /// The latest readings, for the label's `$lectura`, `$cpu%`…
+    ultimas: Arc<Mutex<Ultimas>>,
+}
+
+/// What a label template can show, from the disk shown in the bar and the
+/// latest readings of everything else.
+fn valores_etiqueta(uso: &DiskUsage, u: &Ultimas) -> plantilla::Valores {
+    let tasa = u.actividad.as_ref().and_then(|discos| {
+        discos.iter().filter_map(|d| d.actual).fold(None, |acc, t| {
+            let (l, e) = acc.unwrap_or((0.0, 0.0));
+            Some((l + t.lectura, e + t.escritura))
+        })
+    });
+    plantilla::Valores {
+        libre: Some(uso.available),
+        usado: Some(uso.total.saturating_sub(uso.available)),
+        total: Some(uso.total),
+        purgable: Some(uso.purgeable),
+        lectura: tasa.map(|t| t.0),
+        escritura: tasa.map(|t| t.1),
+        swap: u.swap,
+        memoria_pct: u
+            .memoria
+            .as_ref()
+            .filter(|m| m.desglose.total > 0)
+            .map(|m| m.desglose.usada as f64 / m.desglose.total as f64 * 100.0),
+        cpu_pct: u.cpu.as_ref().map(|c| c.total),
+    }
 }
 
 /// The text beside the ring: the usual one, plus how far a cleanup has got. The
@@ -406,14 +435,15 @@ fn esperar_repaso(pedidos: &mpsc::Receiver<()>, tope: Duration) -> bool {
 
 impl Pintor {
     fn pintar(&self, uso: &DiskUsage) {
-        let ajustes = *self.ajustes.lock().unwrap();
+        let ajustes = self.ajustes.lock().unwrap().clone();
         let otro = *self.volumen.lock().unwrap();
         let (uso, reparto) = match otro.as_ref() {
             Some(v) => (v, Reparto::default()),
             None => (uso, *self.reparto.lock().unwrap()),
         };
         let mut trozos = anillo::trozos(uso, &reparto, &ajustes.colores());
-        let mut titulo = ajustes.texto(gb(uso.available), uso.percent);
+        let valores = valores_etiqueta(uso, &self.ultimas.lock().unwrap());
+        let mut titulo = plantilla::render(ajustes.plantilla(), &valores).join("\n");
         if ajustes.tono_estado {
             anillo::tenir_libre(&mut trozos, anillo::color_libre(estado::classify(*uso)));
         }
@@ -446,7 +476,7 @@ impl Pintor {
         if ultimo.1 != titulo {
             // While a cleanup runs `llenar` writes the title, with this in it.
             if self.llenado.lock().unwrap().is_none() {
-                let _ = self.tray.set_title(Some(&titulo));
+                self.poner_titulo(&titulo);
             }
             ultimo.1 = titulo;
         }
@@ -499,9 +529,16 @@ impl Pintor {
     fn llenar(&self, fraccion: Option<f64>) {
         *self.llenado.lock().unwrap() = fraccion;
         let habitual = self.ultimo.lock().unwrap().1.clone();
-        let _ = self
-            .tray
-            .set_title(Some(&titulo_con_avance(&habitual, fraccion)));
+        self.poner_titulo(&titulo_con_avance(&habitual, fraccion));
+    }
+
+    /// One line as Tauri sets it; two, small and stacked, on the button.
+    fn poner_titulo(&self, titulo: &str) {
+        let _ = self.tray.set_title(Some(titulo));
+        #[cfg(target_os = "macos")]
+        if let Some((a, b)) = titulo.split_once('\n') {
+            barra::poner_dos_lineas(&self.tray, a.to_string(), b.to_string());
+        }
     }
 
     fn parar(&self) {
@@ -1031,7 +1068,7 @@ fn historial_menu(app: &tauri::AppHandle, m: &Arc<Mando>, id: &str) {
         m.historial.poner_activo(si);
         let mut a = m.ajustes.lock().unwrap();
         a.historial = si;
-        guardar(*a);
+        guardar(a.clone());
     } else if let Some(i) = id
         .strip_prefix("historial:dias:")
         .and_then(|n| n.parse::<usize>().ok())
@@ -1042,7 +1079,7 @@ fn historial_menu(app: &tauri::AppHandle, m: &Arc<Mando>, id: &str) {
         m.historial.poner_retencion(dias);
         let mut a = m.ajustes.lock().unwrap();
         a.dias_historial = dias;
-        guardar(*a);
+        guardar(a.clone());
     } else if id == "historial:borrar" {
         let historial = Arc::clone(&m.historial);
         app.dialog()
@@ -1089,7 +1126,7 @@ fn ajustes_fichero(app: &tauri::AppHandle, m: &Arc<Mando>, que: &str) {
     };
     match que {
         "exportar" => {
-            let actuales = *m.ajustes.lock().unwrap();
+            let actuales = m.ajustes.lock().unwrap().clone();
             let otros: Vec<(String, serde_json::Value)> = ajustes::OTROS_FICHEROS
                 .iter()
                 .filter_map(|(clave, fichero)| {
@@ -1258,11 +1295,35 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
     if let Some(i) = eleccion("etiqueta:").filter(|i| *i < Etiqueta::TODAS.len()) {
         marcar_uno(&m.etiqueta_items, i);
         m.ajustes.lock().unwrap().etiqueta = Etiqueta::TODAS[i];
+    } else if id == "etiqueta:personalizada" {
+        let actuales = m.ajustes.lock().unwrap().clone();
+        let antes = Etiqueta::TODAS
+            .iter()
+            .position(|e| *e == actuales.etiqueta)
+            .unwrap_or(Etiqueta::TODAS.len());
+        let inicial = actuales.plantilla().to_string();
+        match dialogo::pedir_texto(
+            "Etiqueta personalizada",
+            &format!("Lo que se ve junto al anillo.\n\n{}", plantilla::ayuda()),
+            &inicial.replace('\n', "\\n"),
+        ) {
+            Some(t) => {
+                marcar_uno(&m.etiqueta_items, Etiqueta::TODAS.len());
+                let mut a = m.ajustes.lock().unwrap();
+                a.plantilla = Some(t.trim().to_string());
+                a.etiqueta = Etiqueta::Personalizada;
+            }
+            // Cancelled: the tick macOS flipped goes back.
+            None => {
+                marcar_uno(&m.etiqueta_items, antes);
+                return;
+            }
+        }
     } else if let Some(i) = eleccion("paleta:").filter(|i| *i < PaletaId::TODAS.len()) {
         marcar_uno(&m.paleta_items, i);
         m.ajustes.lock().unwrap().paleta = PaletaId::TODAS[i];
     } else if id == "paleta:personalizados" {
-        let actuales = *m.ajustes.lock().unwrap();
+        let actuales = m.ajustes.lock().unwrap().clone();
         let antes = PaletaId::TODAS
             .iter()
             .position(|p| *p == actuales.paleta)
@@ -1300,7 +1361,7 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
         m.ajustes.lock().unwrap().tono_estado = si;
     }
     if id.starts_with("etiqueta:") || id.starts_with("paleta:") || id == "tono" {
-        let actuales = *m.ajustes.lock().unwrap();
+        let actuales = m.ajustes.lock().unwrap().clone();
         if let Some(dir) = m.dir_ajustes.as_deref() {
             let _ = actuales.guardar(dir);
         }
@@ -1319,7 +1380,7 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
         let actuales = {
             let mut a = m.ajustes.lock().unwrap();
             a.intervalo_s = ajustes::INTERVALOS[i];
-            *a
+            a.clone()
         };
         if let Some(dir) = m.dir_ajustes.as_deref() {
             let _ = actuales.guardar(dir);
@@ -1348,7 +1409,7 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
         let actuales = {
             let mut a = m.ajustes.lock().unwrap();
             a.atajo = puesto;
-            *a
+            a.clone()
         };
         if let Some(dir) = m.dir_ajustes.as_deref() {
             let _ = actuales.guardar(dir);
@@ -1597,7 +1658,7 @@ pub fn run() {
                 .as_deref()
                 .map(Ajustes::cargar)
                 .unwrap_or_default();
-            let ajustes = Arc::new(Mutex::new(ajustes_iniciales));
+            let ajustes = Arc::new(Mutex::new(ajustes_iniciales.clone()));
             let reparto = Arc::new(Mutex::new(Reparto::default()));
 
             let libre_item = MenuItem::with_id(
@@ -1703,7 +1764,7 @@ pub fn run() {
                 Some("Cmd+Q"),
             )?;
 
-            let etiqueta_items = Etiqueta::TODAS
+            let mut etiqueta_items = Etiqueta::TODAS
                 .iter()
                 .enumerate()
                 .map(|(i, e)| {
@@ -1717,6 +1778,14 @@ pub fn run() {
                     )
                 })
                 .collect::<tauri::Result<Vec<_>>>()?;
+            etiqueta_items.push(CheckMenuItem::with_id(
+                app,
+                "etiqueta:personalizada",
+                Etiqueta::Personalizada.nombre(),
+                true,
+                ajustes_iniciales.etiqueta == Etiqueta::Personalizada,
+                None::<&str>,
+            )?);
             let paleta_items = PaletaId::TODAS
                 .iter()
                 .enumerate()
@@ -2097,6 +2166,7 @@ pub fn run() {
             let (pide_remedir, pedidos_remedir) = mpsc::sync_channel(1);
             let pintor = Arc::new(Pintor {
                 pausado: Arc::clone(&muestreo.pausado),
+                ultimas: Arc::clone(&muestreo.ultimas),
                 tray,
                 ajustes: Arc::clone(&ajustes),
                 reparto: Arc::clone(&reparto),

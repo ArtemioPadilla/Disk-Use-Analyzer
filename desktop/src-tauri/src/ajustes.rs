@@ -14,6 +14,8 @@ pub enum Etiqueta {
     Gb,
     Porcentaje,
     Ambos,
+    /// The user's own template (`Ajustes::plantilla`).
+    Personalizada,
 }
 
 /// The palettes offered in the menu.
@@ -48,6 +50,7 @@ impl Etiqueta {
             Etiqueta::Gb => "GB libres",
             Etiqueta::Porcentaje => "Porcentaje usado",
             Etiqueta::Ambos => "Ambos",
+            Etiqueta::Personalizada => "Personalizada…",
         }
     }
 }
@@ -115,7 +118,7 @@ pub struct SaludAvisada {
 
 /// Missing fields take their default, so a settings file written by an
 /// older version still loads.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Ajustes {
     pub etiqueta: Etiqueta,
@@ -134,6 +137,9 @@ pub struct Ajustes {
     pub personalizados: Option<Colores>,
     /// Tint the free gap by state: white, amber when low, red when critical.
     pub tono_estado: bool,
+    /// The template of `Etiqueta::Personalizada` (see `plantilla`). None:
+    /// never written, which shows as `$libre`.
+    pub plantilla: Option<String>,
 }
 
 /// `#RGB`, `#RRGGBB`, with or without `#`.
@@ -270,6 +276,7 @@ impl Default for Ajustes {
             salud_avisada: SaludAvisada::default(),
             personalizados: None,
             tono_estado: false,
+            plantilla: None,
         }
     }
 }
@@ -297,12 +304,16 @@ impl Ajustes {
         std::fs::rename(tmp, dir.join(FICHERO))
     }
 
-    /// The text beside the ring.
-    pub fn texto(&self, libre_gb: f64, porcentaje: f64) -> String {
+    /// The template of the text beside the ring. The three labels the menu
+    /// has always had are templates too, so an old settings file keeps
+    /// showing exactly what it showed.
+    pub fn plantilla(&self) -> &str {
+        use crate::plantilla::{AMBOS, GB_LIBRES, PORCENTAJE};
         match self.etiqueta {
-            Etiqueta::Gb => format!("{libre_gb:.0} GB"),
-            Etiqueta::Porcentaje => format!("{porcentaje:.0} %"),
-            Etiqueta::Ambos => format!("{libre_gb:.0} GB · {porcentaje:.0} %"),
+            Etiqueta::Gb => GB_LIBRES,
+            Etiqueta::Porcentaje => PORCENTAJE,
+            Etiqueta::Ambos => AMBOS,
+            Etiqueta::Personalizada => self.plantilla.as_deref().unwrap_or(GB_LIBRES),
         }
     }
 }
@@ -421,6 +432,7 @@ mod tests {
             },
             personalizados: Some(PaletaId::Pastel.colores()),
             tono_estado: true,
+            plantilla: Some("$libre\\n↓$lectura ↑$escritura".into()),
         };
         a.guardar(&d).unwrap();
         assert_eq!(Ajustes::cargar(&d), a);
@@ -489,17 +501,39 @@ mod tests {
         let a: Ajustes = serde_json::from_str(r#"{"atajo":"CtrlOpcionD"}"#).unwrap();
         assert_eq!(a.atajo, Atajo::CtrlOpcionD);
         assert_eq!(Atajo::Ninguno.modificadores(), None);
-        assert!(Atajo::TODOS[1..].iter().all(|a| a.modificadores().is_some()));
+        assert!(Atajo::TODOS[1..]
+            .iter()
+            .all(|a| a.modificadores().is_some()));
     }
 
     #[test]
     fn el_texto_sigue_la_eleccion() {
+        use crate::plantilla::{render, Valores};
+        const GB: u64 = 1 << 30;
+        let v = Valores {
+            libre: Some(13 * GB + GB / 5),
+            usado: Some(87 * GB - GB / 5),
+            total: Some(100 * GB),
+            ..Valores::default()
+        };
+        let texto = |a: &Ajustes| render(a.plantilla(), &v).join("\n");
         let mut a = Ajustes::default();
-        assert_eq!(a.texto(13.2, 97.1), "13 GB");
+        assert_eq!(texto(&a), "13 GB");
         a.etiqueta = Etiqueta::Porcentaje;
-        assert_eq!(a.texto(13.2, 97.1), "97 %");
+        assert_eq!(texto(&a), "87 %");
         a.etiqueta = Etiqueta::Ambos;
-        assert_eq!(a.texto(13.2, 97.1), "13 GB · 97 %");
+        assert_eq!(texto(&a), "13 GB · 87 %");
+        a.etiqueta = Etiqueta::Personalizada;
+        assert_eq!(texto(&a), "13 GB", "no template yet: free space");
+        a.plantilla = Some("$usado% usado".into());
+        assert_eq!(texto(&a), "87 % usado");
+    }
+
+    #[test]
+    fn un_fichero_antiguo_mantiene_su_etiqueta() {
+        let a: Ajustes = serde_json::from_str(r#"{"etiqueta":"Ambos"}"#).unwrap();
+        assert_eq!(a.plantilla(), crate::plantilla::AMBOS);
+        assert_eq!(a.plantilla, None);
     }
 
     #[test]
@@ -569,7 +603,10 @@ mod tests {
     fn los_colores_personalizados_van_y_vuelven_como_texto() {
         let c = PaletaId::Accesible.colores();
         assert_eq!(Colores::de_texto(&c.a_texto()), Some(c));
-        assert_eq!(Colores::de_texto("#fff, #000, #f00, #0f0").map(|c| c.caches), Some([0, 0, 0]));
+        assert_eq!(
+            Colores::de_texto("#fff, #000, #f00, #0f0").map(|c| c.caches),
+            Some([0, 0, 0])
+        );
         assert_eq!(Colores::de_texto("#fff #000 #f00"), None, "four, not three");
         assert_eq!(Colores::de_texto("#fff #000 #f00 rojo"), None);
     }
@@ -579,7 +616,11 @@ mod tests {
         let mut a = Ajustes::default();
         let propios = Colores::de_texto("#111 #222 #333 #444").unwrap();
         a.personalizados = Some(propios);
-        assert_eq!(a.colores(), PaletaId::Sistema.colores(), "chosen palette wins");
+        assert_eq!(
+            a.colores(),
+            PaletaId::Sistema.colores(),
+            "chosen palette wins"
+        );
         a.paleta = PaletaId::Personalizada;
         assert_eq!(a.colores(), propios);
         a.personalizados = None;

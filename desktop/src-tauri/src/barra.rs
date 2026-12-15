@@ -43,6 +43,51 @@ pub fn poner_etiqueta_accesible(tray: &tauri::tray::TrayIcon, texto: String) {
     });
 }
 
+/// Points of the two-line label: two lines of this fit the 22-point bar.
+pub const PUNTOS_DOS_LINEAS: f64 = 9.0;
+
+/// Two short lines stacked beside the ring, as Stats does for its network
+/// item. Tauri only sets a plain title, so this replaces it with an
+/// attributed one; call it after `set_title`, which it then overrides.
+#[cfg(target_os = "macos")]
+pub fn poner_dos_lineas(tray: &tauri::tray::TrayIcon, arriba: String, abajo: String) {
+    con_boton(tray, move |b| {
+        use objc2::runtime::AnyObject;
+        use objc2_app_kit::{
+            NSBaselineOffsetAttributeName, NSFont, NSFontAttributeName, NSFontWeightRegular,
+            NSMutableParagraphStyle, NSParagraphStyleAttributeName,
+        };
+        use objc2_foundation::{NSAttributedString, NSDictionary, NSNumber, NSString};
+
+        let fuente = unsafe {
+            NSFont::monospacedDigitSystemFontOfSize_weight(PUNTOS_DOS_LINEAS, NSFontWeightRegular)
+        };
+        let estilo = NSMutableParagraphStyle::new();
+        // Tight lines, so both fit in the bar's height.
+        estilo.setMinimumLineHeight(PUNTOS_DOS_LINEAS + 1.0);
+        estilo.setMaximumLineHeight(PUNTOS_DOS_LINEAS + 1.0);
+        // To verify on a Mac, with and without a notch: the block sits
+        // centred in the bar.
+        let desplazamiento = NSNumber::new_f64(-(PUNTOS_DOS_LINEAS / 2.0));
+        let claves = unsafe {
+            [
+                NSFontAttributeName,
+                NSParagraphStyleAttributeName,
+                NSBaselineOffsetAttributeName,
+            ]
+        };
+        let valores: [&AnyObject; 3] = [fuente.as_ref(), estilo.as_ref(), desplazamiento.as_ref()];
+        let atributos = NSDictionary::from_slices(&claves, &valores);
+        let texto = unsafe {
+            NSAttributedString::new_with_attributes(
+                &NSString::from_str(&format!("{arriba}\n{abajo}")),
+                &atributos,
+            )
+        };
+        b.setAttributedTitle(&texto);
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
