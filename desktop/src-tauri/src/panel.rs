@@ -435,10 +435,7 @@ mod tests {
             alto: 300.0,
             ..PANTALLA
         };
-        assert_eq!(
-            alto_permitido(5000.0, baja, y, 12.0),
-            300.0 * 0.8
-        );
+        assert_eq!(alto_permitido(5000.0, baja, y, 12.0), 300.0 * 0.8);
         // Opened low on the screen, the bottom edge is what limits it.
         assert_eq!(
             alto_permitido(5000.0, baja, 200.0, 12.0),

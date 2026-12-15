@@ -13,6 +13,7 @@ pub mod ajustes;
 pub mod analisis;
 pub mod anillo;
 pub mod avisos;
+pub mod barra;
 pub mod categorias;
 pub mod desglose;
 pub mod disk;
@@ -359,6 +360,8 @@ struct Pintor {
     /// Asks for the category split to be measured again now. Holds one request:
     /// several while a measure runs come to the same new measure.
     remedir: mpsc::SyncSender<()>,
+    /// What VoiceOver reads for the icon, set only when it changes.
+    voz: Mutex<String>,
 }
 
 /// The text beside the ring: the usual one, plus how far a cleanup has got. The
@@ -384,6 +387,15 @@ impl Pintor {
         let reparto = *self.reparto.lock().unwrap();
         let trozos = anillo::trozos(uso, &reparto, &ajustes.paleta.colores());
         let titulo = ajustes.texto(gb(uso.available), uso.percent);
+        let voz = barra::etiqueta_accesible(gb(uso.available), estado::classify(*uso));
+        {
+            let mut actual = self.voz.lock().unwrap();
+            if *actual != voz {
+                #[cfg(target_os = "macos")]
+                barra::poner_etiqueta_accesible(&self.tray, voz.clone());
+                *actual = voz;
+            }
+        }
         let mut ultimo = self.ultimo.lock().unwrap();
         if ultimo.0 != trozos {
             // While the sweep runs it draws every frame from `ultimo`, so it
@@ -1234,6 +1246,7 @@ pub fn run() {
                 hilo_animacion: AtomicBool::new(false),
                 llenado: Mutex::new(None),
                 remedir: pide_remedir,
+                voz: Mutex::new(String::new()),
             });
             app.manage(Arc::clone(&pintor));
             if let Some(uso) = lectura_inicial.as_ref() {
