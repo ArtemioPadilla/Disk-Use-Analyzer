@@ -587,9 +587,9 @@ Puede ir en paralelo con PN.1: no necesita Mac.
 
 **Hecho cuando**
 
-- [ ] `npm run panel:dev` muestra los componentes con datos falsos en claro y
+- [x] `npm run panel:dev` muestra los componentes con datos falsos en claro y
   oscuro.
-- [ ] El build cabe en el presupuesto y no incluye Plotly.
+- [x] El build cabe en el presupuesto y no incluye Plotly.
 
 ### PN.3: El puente entre Rust y el panel
 
@@ -1701,10 +1701,11 @@ pestaña o sección del panel.
 
 ## 11. Al cerrar la épica
 
-- [ ] El mapa comparativo actualizado con lo hecho.
+- [x] El mapa comparativo actualizado con lo hecho (nota de estado al principio;
+  las tablas se reescriben al cerrar la revisión en un Mac).
 - [ ] ROADMAP: E8 marcada; E4.3 (rebanada C), E4.2, E5.1 y E5.3 cerradas por PN.x, D9,
   R1 y R3.
-- [ ] `CLAUDE.md`: los módulos nuevos en «Menu-bar app»; el panel y sus reglas (solo
+- [x] `CLAUDE.md`: los módulos nuevos en «Menu-bar app»; el panel y sus reglas (solo
   ids vigentes, sin rutas ni comandos) en una sección propia; el cuarto camino de
   borrado (P0.1).
 - [ ] Medido en un Mac real y anotado **sin cifras** en el PR final: la CPU en reposo

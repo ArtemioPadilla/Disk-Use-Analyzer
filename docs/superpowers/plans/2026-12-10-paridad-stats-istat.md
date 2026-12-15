@@ -15,6 +15,21 @@ panel y clic derecho, el menú de hoy. Las gráficas van en el panel, no en el m
 la antigua P0.4 (gráficas pequeñas en el menú) se sustituye por las historias PN.1–PN.5.
 Las tablas de abajo ya lo reflejan; el detalle está en el plan.
 
+**Actualización del 15 de diciembre de 2026: implementado en la rama de E8.** Las
+tablas siguen describiendo `7a566b0`. Con las historias del plan ya en código, la
+columna «Nosotros» pasa a ✅ en: varios volúmenes, elegir el de la barra, ocultarlos,
+expulsar y abrir en Finder; velocidad de lectura y escritura, su gráfica en la barra
+(segundo ítem, B3), historial de actividad y totales desde el arranque; procesos con
+más E/S; SMART NVMe con su temperatura y su aviso; avisos configurables (umbral,
+duración, histéresis) y el de crecimiento brusco con la app que más escribió;
+historial persistente de 30 días y predicción de cuándo se llena; memoria, swap y CPU
+con sus apps; etiqueta con plantilla y dos líneas, paletas, atajo, intervalo,
+VoiceOver, bienvenida, inglés, autoactualización, build Intel y cask de Homebrew.
+Todo está probado sin un Mac (comprobación de tipos para macOS, pruebas puras,
+capturas sobre datos sintéticos); falta la revisión en un Mac real que pide cada
+historia, y los pasos manuales de distribución del runbook. Siguen sin hacer, por
+diseño, S3–S7 y B12 (sección 10 del plan).
+
 **Fuentes.** De Stats se leyó el código fuente en `master` (`8f748c2`, 2026-12-10):
 módulos, lectores, widgets y notificaciones. Las novedades del último año se
 reconstruyeron a partir de las etiquetas y los commits, porque las notas de
