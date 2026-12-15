@@ -9,6 +9,7 @@
 
 use crate::categorias::tamano;
 use crate::procesos::UsoApps;
+use crate::textos::tf;
 use std::collections::VecDeque;
 
 /// How many apps the alert names.
@@ -81,7 +82,7 @@ pub fn texto(culpables: &[(String, u64)]) -> Option<String> {
         .iter()
         .map(|(app, b)| format!("{app} ({})", tamano(*b)))
         .collect();
-    Some(format!("Lo que más escribió: {}.", lista.join(", ")))
+    Some(tf("Lo que más escribió: {}.", &[&lista.join(", ")]))
 }
 
 #[cfg(test)]

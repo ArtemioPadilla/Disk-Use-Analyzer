@@ -6,6 +6,7 @@
 use crate::ajustes::Secciones;
 use crate::estado_panel::{id_panel, Actualizaciones, Preset, PrimeraVezPanel};
 use crate::muestreo::Pestana;
+use crate::textos::t;
 
 /// Opens System Settings › Privacy › Full Disk Access (`liberar::externo_de`).
 pub const ID_ACCESO_TOTAL: &str = "externo:acceso_total";
@@ -18,7 +19,8 @@ pub const PREFIJO_PRESET: &str = "preset:";
 /// Prefix of the Ajustes › Secciones check items: `secciones:<clave>`.
 pub const PREFIJO_SECCION: &str = "secciones:";
 
-/// The presets of the last step, in order: (id, title, description).
+/// The presets of the last step, in order: (id, title, description). The
+/// texts are translation keys: `panel` and `ids` translate them.
 pub const PRESETS: [(&str, &str, &str); 3] = [
     (
         "disco",
@@ -68,7 +70,8 @@ pub fn pestanas(s: &Secciones) -> Vec<Pestana> {
     v
 }
 
-/// The check items of Ajustes › Secciones: (key, text).
+/// The check items of Ajustes › Secciones: (key, text). The text is a
+/// translation key.
 pub const SECCIONES: [(&str, &str); 4] = [
     ("actividad", "Pestaña Actividad"),
     ("memoria", "Pestaña Memoria"),
@@ -102,16 +105,19 @@ pub fn poner_seccion(s: &mut Secciones, clave: &str, si: bool) -> bool {
 /// menu group so the panel's tokens resolve to them and to nothing else.
 pub fn ids() -> Vec<(String, &'static str)> {
     let mut v = vec![
-        (ID_ACCESO_TOTAL.to_string(), "Abrir Acceso total al disco"),
-        (ID_NOTIFICACIONES.to_string(), "Permitir avisos"),
-        (ID_ACTUALIZAR_SI.to_string(), "Buscar actualizaciones"),
-        (ID_ACTUALIZAR_NO.to_string(), "No buscar actualizaciones"),
-        (ID_TERMINAR.to_string(), "Terminar"),
+        (
+            ID_ACCESO_TOTAL.to_string(),
+            t("Abrir Acceso total al disco"),
+        ),
+        (ID_NOTIFICACIONES.to_string(), t("Permitir avisos")),
+        (ID_ACTUALIZAR_SI.to_string(), t("Buscar actualizaciones")),
+        (ID_ACTUALIZAR_NO.to_string(), t("No buscar actualizaciones")),
+        (ID_TERMINAR.to_string(), t("Terminar")),
     ];
     v.extend(
         PRESETS
             .iter()
-            .map(|(id, titulo, _)| (format!("{PREFIJO_PRESET}{id}"), *titulo)),
+            .map(|&(id, titulo, _)| (format!("{PREFIJO_PRESET}{id}"), t(titulo))),
     );
     v
 }
@@ -129,10 +135,10 @@ pub fn panel(acceso_total: bool, actualizaciones_activas: bool) -> PrimeraVezPan
         },
         presets: PRESETS
             .iter()
-            .map(|(id, titulo, descripcion)| Preset {
+            .map(|&(id, titulo, descripcion)| Preset {
                 id: id_panel(&format!("{PREFIJO_PRESET}{id}")),
-                titulo: titulo.to_string(),
-                descripcion: descripcion.to_string(),
+                titulo: t(titulo).to_string(),
+                descripcion: t(descripcion).to_string(),
             })
             .collect(),
         terminar: id_panel(ID_TERMINAR),
@@ -143,6 +149,17 @@ pub fn panel(acceso_total: bool, actualizaciones_activas: bool) -> PrimeraVezPan
 mod tests {
     use super::*;
     use crate::ajustes::Ajustes;
+
+    #[test]
+    fn los_textos_de_las_tablas_tienen_su_ingles() {
+        for (id, titulo, descripcion) in PRESETS {
+            assert!(crate::textos::tiene_ingles(titulo), "{id}");
+            assert!(crate::textos::tiene_ingles(descripcion), "{id}");
+        }
+        for (clave, texto) in SECCIONES {
+            assert!(crate::textos::tiene_ingles(texto), "{clave}");
+        }
+    }
 
     #[test]
     fn cada_preset_da_sus_secciones() {

@@ -286,6 +286,15 @@ The project has three interfaces: CLI, GUI, and Web.
   every string of `EstadoPanel` for anything that reads as a path or a command.
   Something not measured is `null`, never `0`; gaps in a series (the Mac slept)
   stay gaps.
+- **Language.** Every text the app shows goes through `textos.rs`: `t("…")` and
+  `tf("… {} …", &[…])`, keyed by the Spanish text, with the English in the one
+  `EN` table. The language comes from the Mac's first preferred language ("es…"
+  is Spanish, anything else English), set once at the start of `setup` before any
+  menu is built. Menu ids never change with it (`Categoria::id_menu`). A test scans
+  every `src/*.rs` and fails if a literal passed to `t`/`tf` has no English entry
+  or the `{}` counts differ; texts kept in tables are checked by their module's
+  own test. Decimals go through `textos::decimal` (comma in Spanish, point in
+  English). Logs, ids, file names and the engine's own texts stay untranslated.
 - **Build:** `cd desktop && npm run tauri build -- --bundles app`
 - **Tests:** `cargo test --manifest-path desktop/src-tauri/Cargo.toml` (also run by `make test`)
 - **Bundled engine:** the `.app` ships its own trimmed CPython

@@ -17,6 +17,7 @@ use crate::disk::DiskUsage;
 use crate::estado::{self, Estado};
 use crate::muestreo::{Pestana, Ultimas};
 use crate::smart::{self, Salud};
+use crate::textos::t;
 use crate::vista::{self, AccionVista, FilaVista, Foto};
 
 pub const VERSION: u32 = 1;
@@ -611,7 +612,7 @@ pub fn historial_panel(
 pub fn salud_panel(s: &Salud) -> SaludPanel {
     SaludPanel {
         disponible: true,
-        nombre: Some(NOMBRE_DISCO_SALUD.to_string()),
+        nombre: Some(nombre_disco_salud().to_string()),
         vida_restante: Some(s.vida_restante),
         veredicto: Some(smart::veredicto(s)),
         escrito: Some(s.escrito),
@@ -633,7 +634,9 @@ pub fn salud_panel(s: &Salud) -> SaludPanel {
 }
 
 /// The disk `salud_panel` describes.
-pub const NOMBRE_DISCO_SALUD: &str = "Disco de arranque";
+pub fn nombre_disco_salud() -> &'static str {
+    t("Disco de arranque")
+}
 
 impl SaludPanel {
     /// The disk answered, but not with SMART: the panel says «Este disco no
@@ -641,7 +644,7 @@ impl SaludPanel {
     pub fn no_disponible() -> Self {
         SaludPanel {
             disponible: false,
-            nombre: Some(NOMBRE_DISCO_SALUD.to_string()),
+            nombre: Some(nombre_disco_salud().to_string()),
             vida_restante: None,
             veredicto: None,
             escrito: None,

@@ -26,6 +26,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::textos::{t, tf};
+
 /// Grace period between SIGTERM and SIGKILL.
 const TERM_GRACE: Duration = Duration::from_millis(300);
 /// Ceiling on how long `kill_blocking` waits for the background waiter
@@ -116,20 +118,21 @@ impl Motor {
 }
 
 impl Resultado {
-    /// Spanish, user-facing summary for the "estado_analisis" menu line.
+    /// User-facing summary for the "estado_analisis" menu line.
     pub fn resumen(&self) -> String {
         match self {
-            Resultado::Exito => "Último análisis: completado \u{2713}".to_string(),
-            Resultado::SinPermisos => {
+            Resultado::Exito => t("Último análisis: completado \u{2713}").to_string(),
+            Resultado::SinPermisos => t(
                 "Acceso a disco incompleto: ve a Ajustes del Sistema > Privacidad y \
-                 Seguridad > Acceso total al disco y activa esta app"
-                    .to_string()
-            }
-            Resultado::Parcial(n) => format!(
-                "Último análisis: completado ({n} carpetas de sistema omitidas, piden sudo)"
+                 Seguridad > Acceso total al disco y activa esta app",
+            )
+            .to_string(),
+            Resultado::Parcial(n) => tf(
+                "Último análisis: completado ({} carpetas de sistema omitidas, piden sudo)",
+                &[n],
             ),
-            Resultado::Cancelado => "Análisis cancelado".to_string(),
-            Resultado::Fallo(msg) => format!("Error al analizar: {msg}"),
+            Resultado::Cancelado => t("Análisis cancelado").to_string(),
+            Resultado::Fallo(msg) => tf("Error al analizar: {}", &[msg]),
         }
     }
 }
@@ -258,12 +261,12 @@ impl AnalisisManager {
         // the stderr file: an early return here keeps a rejected second
         // click from touching the filesystem at all.
         if self.is_running() {
-            return Err("ya hay un análisis en marcha".to_string());
+            return Err(t("ya hay un análisis en marcha").to_string());
         }
         let motor = self
             .motor
             .as_ref()
-            .ok_or_else(|| "no se encontró el motor de análisis".to_string())?;
+            .ok_or_else(|| t("no se encontró el motor de análisis").to_string())?;
         self.start_con(comando_analisis(motor, ruta)?, on_finish)
     }
 
@@ -278,14 +281,16 @@ impl AnalisisManager {
     {
         let mut pid_guard = self.pid.lock().unwrap();
         if pid_guard.is_some() {
-            return Err("ya hay un análisis en marcha".to_string());
+            return Err(t("ya hay un análisis en marcha").to_string());
         }
 
         let programa = comando.cmd.get_program().to_string_lossy().into_owned();
-        let mut child = comando
-            .cmd
-            .spawn()
-            .map_err(|e| format!("no se pudo iniciar el motor de análisis ({programa}): {e}"))?;
+        let mut child = comando.cmd.spawn().map_err(|e| {
+            tf(
+                "no se pudo iniciar el motor de análisis ({}): {}",
+                &[&programa, &e],
+            )
+        })?;
 
         let pid = child.id() as i32;
         *pid_guard = Some(pid);
@@ -320,7 +325,7 @@ impl AnalisisManager {
                         evaluar_export(&export_path, hay_acceso_total_al_disco())
                     }
                     Ok(status) => Resultado::Fallo(leer_stderr_o_codigo(&stderr_path, status)),
-                    Err(e) => Resultado::Fallo(format!("no se pudo esperar al proceso: {e}")),
+                    Err(e) => Resultado::Fallo(tf("no se pudo esperar al proceso: {}", &[&e])),
                 }
             };
 
@@ -472,7 +477,7 @@ fn comando_analisis(motor: &Motor, ruta: &Path) -> Result<Comando, String> {
     let progreso_path =
         std::env::temp_dir().join(format!("disk-analyzer-tray-{etiqueta}.progreso"));
     let stderr_file = std::fs::File::create(&stderr_path)
-        .map_err(|e| format!("no se pudo preparar el registro de errores: {e}"))?;
+        .map_err(|e| tf("no se pudo preparar el registro de errores: {}", &[&e]))?;
 
     let mut cmd = Command::new(&motor.python);
     cmd.current_dir(&motor.cwd)
@@ -519,11 +524,11 @@ fn comando_analisis(motor: &Motor, ruta: &Path) -> Result<Comando, String> {
 fn evaluar_export(export_path: &Path, hay_acceso_total: bool) -> Resultado {
     let contents = match std::fs::read_to_string(export_path) {
         Ok(c) => c,
-        Err(e) => return Resultado::Fallo(format!("no se generó el reporte: {e}")),
+        Err(e) => return Resultado::Fallo(tf("no se generó el reporte: {}", &[&e])),
     };
     let json: serde_json::Value = match serde_json::from_str(&contents) {
         Ok(v) => v,
-        Err(e) => return Resultado::Fallo(format!("reporte ilegible: {e}")),
+        Err(e) => return Resultado::Fallo(tf("reporte ilegible: {}", &[&e])),
     };
     let errores_de_permisos = json
         .get("errors")
@@ -563,7 +568,7 @@ fn leer_stderr_o_codigo(stderr_path: &Path, status: ExitStatus) -> String {
             return ultima_linea.chars().take(160).collect();
         }
     }
-    format!("código de salida {:?}", status.code())
+    tf("código de salida {}", &[&format!("{:?}", status.code())])
 }
 
 #[cfg(test)]

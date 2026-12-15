@@ -6,6 +6,7 @@
 
 use crate::ajustes::SaludAvisada;
 use crate::smart::{AvisosNvme, Salud};
+use crate::textos::{t, tf};
 
 // ---------------------------------------------------------------------------
 // Disk health (D6).
@@ -76,37 +77,39 @@ impl VigiaSalud {
     }
 }
 
-/// Title and body of the disk-health notification, in Spanish. It says what
-/// the disk reports and what to do; it never predicts that the disk fails.
+/// Title and body of the disk-health notification. It says what the disk
+/// reports and what to do; it never predicts that the disk fails.
 pub fn texto_salud(aviso: &AvisoSalud) -> (String, String) {
     let textos = aviso.nuevos.textos();
     if let Some((ultimo, resto)) = textos.split_last() {
         let cuerpo_inicial = if resto.is_empty() {
-            format!("El disco informa de un problema: {ultimo}.")
+            tf("El disco informa de un problema: {}.", &[ultimo])
         } else {
-            format!(
-                "El disco informa de varios problemas: {} y {ultimo}.",
-                resto.join(", ")
+            tf(
+                "El disco informa de varios problemas: {} y {}.",
+                &[&resto.join(", "), ultimo],
             )
         };
         let mut cuerpo = cuerpo_inicial;
         if aviso.escalon_vida.is_some() {
-            cuerpo.push_str(&format!(
+            cuerpo.push_str(&tf(
                 " Además, estima que le queda un {} % de vida útil.",
-                aviso.vida_restante
+                &[&aviso.vida_restante],
             ));
         }
-        cuerpo.push_str(" Haz una copia de seguridad.");
-        return ("Aviso de salud del disco".to_string(), cuerpo);
+        cuerpo.push_str(t(" Haz una copia de seguridad."));
+        return (t("Aviso de salud del disco").to_string(), cuerpo);
     }
     (
-        format!(
+        tf(
             "Al disco le queda un {} % de vida útil",
-            aviso.vida_restante
+            &[&aviso.vida_restante],
         ),
-        "Es la estimación del propio disco según lo que lleva escrito. \
-         Conviene tener una copia de seguridad al día."
-            .to_string(),
+        t(
+            "Es la estimación del propio disco según lo que lleva escrito. \
+           Conviene tener una copia de seguridad al día.",
+        )
+        .to_string(),
     )
 }
 

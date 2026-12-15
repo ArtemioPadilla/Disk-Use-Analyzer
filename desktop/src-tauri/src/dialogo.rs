@@ -5,6 +5,7 @@
 /// thread (an alert can only run there).
 #[cfg(target_os = "macos")]
 pub fn pedir_texto(titulo: &str, explicacion: &str, inicial: &str) -> Option<String> {
+    use crate::textos::t;
     use objc2::{MainThreadMarker, MainThreadOnly};
     use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSApplication, NSTextField};
     use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
@@ -17,8 +18,8 @@ pub fn pedir_texto(titulo: &str, explicacion: &str, inicial: &str) -> Option<Str
     let alerta = NSAlert::new(mtm);
     alerta.setMessageText(&NSString::from_str(titulo));
     alerta.setInformativeText(&NSString::from_str(explicacion));
-    alerta.addButtonWithTitle(&NSString::from_str("Aceptar"));
-    alerta.addButtonWithTitle(&NSString::from_str("Cancelar"));
+    alerta.addButtonWithTitle(&NSString::from_str(t("Aceptar")));
+    alerta.addButtonWithTitle(&NSString::from_str(t("Cancelar")));
     let campo = NSTextField::initWithFrame(
         NSTextField::alloc(mtm),
         NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(320.0, 24.0)),

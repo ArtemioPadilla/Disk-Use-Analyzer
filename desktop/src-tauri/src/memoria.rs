@@ -16,6 +16,7 @@ use std::process::Command;
 
 pub use crate::procesos::{app_de, parsear_ps};
 use crate::procesos::{app_en_ruta, AppDe};
+use crate::textos::decimal;
 
 /// Swap in use, in bytes, read straight from the kernel (`vm.swapusage`).
 #[cfg(target_os = "macos")]
@@ -188,7 +189,7 @@ pub fn cerrar(_app: &str) -> bool {
 pub const UMBRAL_SWAP_GB: f64 = 4.0;
 
 fn cifra(swap_gb: f64) -> String {
-    format!("{swap_gb:.1}").replace('.', ",")
+    decimal(format!("{swap_gb:.1}"))
 }
 
 /// The menu row for swap. The apps holding it are in its submenu.

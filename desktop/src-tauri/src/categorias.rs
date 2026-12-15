@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::disk::DiskUsage;
+use crate::textos::{self, t, Idioma};
 
 /// The measured parts. `None` means "could not measure", not zero.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -197,14 +198,20 @@ pub fn medir(acceso_total: bool) -> Reparto {
     }
 }
 
-/// A size as the menu writes it, in Spanish: whole gigabytes once the
-/// decimals stop saying anything, megabytes below one gigabyte.
+/// A size as the menu writes it: whole gigabytes once the decimals stop
+/// saying anything, megabytes below one gigabyte. The decimal separator is the
+/// app's language's.
 pub fn tamano(bytes: u64) -> String {
+    tamano_en(bytes, textos::actual())
+}
+
+/// What `tamano` writes in a given language.
+pub fn tamano_en(bytes: u64, idioma: Idioma) -> String {
     let g = bytes as f64 / (1u64 << 30) as f64;
     if g >= 10.0 {
         format!("{g:.0} GB")
     } else if g >= 1.0 {
-        format!("{g:.1} GB").replace('.', ",")
+        textos::decimal_en(format!("{g:.1} GB"), idioma)
     } else {
         format!("{} MB", bytes >> 20)
     }
@@ -219,12 +226,23 @@ impl Categoria {
         Categoria::Resto,
     ];
 
+    /// The name the menu and the panel show.
     pub fn nombre(self) -> &'static str {
         match self {
             Categoria::Docker => "Docker",
-            Categoria::Caches => "Cachés",
-            Categoria::Tuyo => "Tus archivos",
-            Categoria::Resto => "Sistema y otros",
+            Categoria::Caches => t("Cachés"),
+            Categoria::Tuyo => t("Tus archivos"),
+            Categoria::Resto => t("Sistema y otros"),
+        }
+    }
+
+    /// The id of the category's submenu, the same in every language.
+    pub fn id_menu(self) -> &'static str {
+        match self {
+            Categoria::Docker => "categoria:Docker",
+            Categoria::Caches => "categoria:Cachés",
+            Categoria::Tuyo => "categoria:Tus archivos",
+            Categoria::Resto => "categoria:Sistema y otros",
         }
     }
 }
@@ -246,7 +264,7 @@ pub fn fila(categoria: Categoria, uso: &DiskUsage, reparto: &Reparto) -> String 
     let medida = bytes_de(categoria, uso, reparto);
     let cifra = match categoria {
         Categoria::Docker if reparto.docker.is_none() => "—".to_string(),
-        Categoria::Tuyo if reparto.tuyo.is_none() => "sin permiso".to_string(),
+        Categoria::Tuyo if reparto.tuyo.is_none() => t("sin permiso").to_string(),
         _ => tamano(medida),
     };
     format!("{}\t{cifra}", categoria.nombre())
@@ -379,6 +397,23 @@ mod tests {
         assert_eq!(tamano(110 * g), "110 GB");
         assert_eq!(tamano(6 * g + g / 2), "6,5 GB");
         assert_eq!(tamano(g / 2), "512 MB");
+    }
+
+    #[test]
+    fn en_ingles_el_tamano_lleva_punto_decimal() {
+        let g = 1u64 << 30;
+        assert_eq!(tamano_en(6 * g + g / 2, Idioma::En), "6.5 GB");
+        assert_eq!(tamano_en(110 * g, Idioma::En), "110 GB");
+        assert_eq!(tamano_en(6 * g + g / 2, Idioma::Es), "6,5 GB");
+    }
+
+    #[test]
+    fn el_id_del_submenu_no_cambia_con_el_idioma() {
+        for c in Categoria::TODAS {
+            // In Spanish the id is still "categoria:" and the name, as before.
+            assert_eq!(c.id_menu(), format!("categoria:{}", c.nombre()));
+            assert!(c == Categoria::Docker || textos::tiene_ingles(c.nombre()));
+        }
     }
 
     #[derive(serde::Deserialize)]

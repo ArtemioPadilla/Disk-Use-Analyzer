@@ -9,6 +9,8 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Mutex;
 
+use crate::textos::t;
+
 /// A clickable row: a menu id and how to show it.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct AccionVista {
@@ -160,7 +162,7 @@ pub fn partir_texto(texto: &str) -> (String, Option<String>) {
     let titulo = titulo
         .trim()
         .trim_end_matches('…')
-        .trim_end_matches(" (pide contraseña)")
+        .trim_end_matches(t(" (pide contraseña)"))
         .trim_end_matches('…')
         .trim()
         .to_string();

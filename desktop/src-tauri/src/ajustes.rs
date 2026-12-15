@@ -5,6 +5,8 @@
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+use crate::textos::t;
+
 /// What the menu bar shows to the right of the ring.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Etiqueta {
@@ -47,10 +49,10 @@ impl Etiqueta {
 
     pub fn nombre(self) -> &'static str {
         match self {
-            Etiqueta::Gb => "GB libres",
-            Etiqueta::Porcentaje => "Porcentaje usado",
-            Etiqueta::Ambos => "Ambos",
-            Etiqueta::Personalizada => "Personalizada…",
+            Etiqueta::Gb => t("GB libres"),
+            Etiqueta::Porcentaje => t("Porcentaje usado"),
+            Etiqueta::Ambos => t("Ambos"),
+            Etiqueta::Personalizada => t("Personalizada…"),
         }
     }
 }
@@ -65,11 +67,11 @@ impl PaletaId {
 
     pub fn nombre(self) -> &'static str {
         match self {
-            PaletaId::Sistema => "Sistema",
-            PaletaId::Pastel => "Pastel",
-            PaletaId::Accesible => "Accesible (daltonismo)",
-            PaletaId::Monocromo => "Monocromo",
-            PaletaId::Personalizada => "Personalizados",
+            PaletaId::Sistema => t("Sistema"),
+            PaletaId::Pastel => t("Pastel"),
+            PaletaId::Accesible => t("Accesible (daltonismo)"),
+            PaletaId::Monocromo => t("Monocromo"),
+            PaletaId::Personalizada => t("Personalizados"),
         }
     }
 
@@ -259,7 +261,7 @@ impl Atajo {
 
     pub fn nombre(self) -> &'static str {
         match self {
-            Atajo::Ninguno => "Ninguno",
+            Atajo::Ninguno => t("Ninguno"),
             Atajo::OpcionCmdD => "⌥⌘D",
             Atajo::CtrlOpcionD => "⌃⌥D",
             Atajo::CtrlOpcionCmdD => "⌃⌥⌘D",
@@ -394,16 +396,16 @@ pub fn exportar(a: &Ajustes, otros: &[(String, serde_json::Value)]) -> String {
 
 pub fn importar(texto: &str) -> Result<Importado, String> {
     let v: serde_json::Value = serde_json::from_str(texto)
-        .map_err(|_| "El archivo no es un archivo de ajustes válido.".to_string())?;
+        .map_err(|_| t("El archivo no es un archivo de ajustes válido.").to_string())?;
     let obj = v
         .as_object()
-        .ok_or_else(|| "El archivo no es un archivo de ajustes válido.".to_string())?;
+        .ok_or_else(|| t("El archivo no es un archivo de ajustes válido.").to_string())?;
     match obj.get("version").and_then(|v| v.as_u64()) {
         Some(VERSION_EXPORTADA) => {}
         Some(n) if n > VERSION_EXPORTADA => {
-            return Err("Estos ajustes son de una versión más nueva de la app. Actualízala antes de importarlos.".into())
+            return Err(t("Estos ajustes son de una versión más nueva de la app. Actualízala antes de importarlos.").into())
         }
-        _ => return Err("El archivo no es un archivo de ajustes válido.".into()),
+        _ => return Err(t("El archivo no es un archivo de ajustes válido.").into()),
     }
     let mut desconocidas = Vec::new();
     let conocidas: Vec<String> = serde_json::to_value(Ajustes::default())
@@ -416,11 +418,11 @@ pub fn importar(texto: &str) -> Result<Importado, String> {
                 desconocidas.push(format!("ajustes.{k}"));
             }
             serde_json::from_value(serde_json::Value::Object(o.clone())).map_err(|_| {
-                "Hay un valor de los ajustes que esta versión no entiende.".to_string()
+                t("Hay un valor de los ajustes que esta versión no entiende.").to_string()
             })?
         }
         None => Ajustes::default(),
-        Some(_) => return Err("El archivo no es un archivo de ajustes válido.".into()),
+        Some(_) => return Err(t("El archivo no es un archivo de ajustes válido.").into()),
     };
     let mut otros = Vec::new();
     for (k, v) in obj {

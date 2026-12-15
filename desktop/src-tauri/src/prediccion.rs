@@ -13,6 +13,8 @@
 //! 5. Losing less than 0.5 GB a day is not a trend.
 //! 6. Only answers when the result is 60 days or less.
 
+use crate::textos::{t, tf};
+
 const GB: f64 = 1024.0 * 1024.0 * 1024.0;
 const VENTANA: i64 = 72 * 3600;
 const MINIMO_TRAS_CORTE: i64 = 12 * 3600;
@@ -99,10 +101,14 @@ pub const DIAS_PARA_EL_MENU: f64 = 7.0;
 
 pub fn texto(dias: f64) -> String {
     if dias < 1.0 {
-        "se llena en menos de un día".to_string()
+        t("se llena en menos de un día").to_string()
     } else {
         let n = dias.round() as u64;
-        format!("se llena en ~{n} {}", if n == 1 { "día" } else { "días" })
+        if n == 1 {
+            tf("se llena en ~{} día", &[&n])
+        } else {
+            tf("se llena en ~{} días", &[&n])
+        }
     }
 }
 

@@ -6,6 +6,7 @@
 //! ring.
 
 use crate::categorias::tamano;
+use crate::textos::{t, tf};
 
 /// The figures a template can show. None: not measured (yet), shown as "—".
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -23,7 +24,8 @@ pub struct Valores {
 }
 
 /// The variables, longest first where one is the start of another, so
-/// `$usado%` wins over `$usado`.
+/// `$usado%` wins over `$usado`. The names are the same in every language;
+/// what they show is translated by `ayuda`.
 pub const VARIABLES: [(&str, &str); 10] = [
     ("$libre%", "porcentaje libre"),
     ("$libre", "espacio libre"),
@@ -124,11 +126,11 @@ pub fn usa_otras(plantilla: &str) -> bool {
 pub fn ayuda() -> String {
     let vars: Vec<String> = VARIABLES
         .iter()
-        .map(|(v, que)| format!("{v}: {que}"))
+        .map(|&(v, que)| format!("{v}: {}", t(que)))
         .collect();
-    format!(
+    tf(
         "{}\n\nEscribe \\n para partirla en dos líneas. Vacía: solo el anillo.",
-        vars.join("\n")
+        &[&vars.join("\n")],
     )
 }
 
@@ -137,6 +139,13 @@ mod tests {
     use super::*;
 
     const GB: u64 = 1 << 30;
+
+    #[test]
+    fn cada_variable_explica_lo_que_muestra_tambien_en_ingles() {
+        for (var, que) in VARIABLES {
+            assert!(crate::textos::tiene_ingles(que), "{var}: {que}");
+        }
+    }
 
     fn v() -> Valores {
         Valores {
