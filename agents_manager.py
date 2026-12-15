@@ -7,7 +7,9 @@ import subprocess
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, List, Optional, Tuple
+
+from disk_analyzer_core import CONSECUENCIAS, DiskAnalyzerCore
 
 AGENTS_FILE = Path.home() / ".disk-analyzer" / "agents.json"
 AGENTS_LOG = Path.home() / ".disk-analyzer" / "agents.log"
@@ -31,45 +33,114 @@ def _log(msg: str):
         print(f"Warning: could not write to agents log {AGENTS_LOG}: {e}")
 
 
+# What an agent may run: only what comes back by itself. An agent never
+# carries a command of its own -- it names ids of the engine's quick-cleanup
+# rules (`disk_analyzer_core.limpiezas_rapidas`), whose commands are built by
+# `analyzer/comandos.py` and filtered by the deletion gate
+# (`protection.puede_borrarse`). The scheduler only ever simulates, but a run
+# on demand happens behind a single confirmation, so nothing that has to be
+# downloaded again or is gone for good belongs here.
+CONSECUENCIAS_AGENTES = ('regenera',)
+
 AGENT_DEFINITIONS = {
     "cache_cleaner": {
-        "name": "Cache Cleaner",
-        "description": "Cleans system and app caches weekly",
+        "name": "Limpiador de cachés",
+        "description": "Vacía las cachés de apps y herramientas que se regeneran solas",
         "interval_hours": 168,  # weekly
-        "commands": [
-            "rm -rf ~/Library/Caches/*",
-            "rm -rf /tmp/*",
-        ],
+        # Every 'regenera' rule of the menu's "caches" row except the logs,
+        # which have their own agent. The Hugging Face and Puppeteer rules
+        # sit in that row too, but they have to be downloaded again.
+        "reglas": ["caches_de_apps", "homebrew", "vscode", "npm", "npx",
+                   "cache_uv", "cache_precommit", "cache_act"],
     },
     "docker_pruner": {
-        "name": "Docker Pruner",
-        "description": "Removes unused Docker images when space exceeds threshold",
+        "name": "Caché de build de Docker",
+        "description": "Vacía la caché de build de Docker; nunca imágenes, contenedores ni volúmenes",
         "interval_hours": 24,
-        "commands": [
-            "docker system prune -f",
-        ],
+        "reglas": ["docker_build"],
     },
     "log_rotator": {
-        "name": "Log Rotator",
-        "description": "Compresses and removes old log files",
+        "name": "Logs",
+        "description": "Vacía ~/Library/Logs; las apps escriben logs nuevos al usarse",
         "interval_hours": 168,
-        "commands": [
-            "find ~/Library/Logs -name '*.log' -mtime +7 -delete",
-        ],
+        "reglas": ["logs"],
     },
     "downloads_watcher": {
-        "name": "Downloads Watcher",
-        "description": "Flags download files older than 30 days",
+        "name": "Vigía de Descargas",
+        "description": "Señala descargas con más de 30 días",
         "interval_hours": 24,
-        "commands": [],  # This one just reports, doesn't delete
+        "reglas": [],  # report only: old downloads are the user's to review
     },
     "node_scout": {
-        "name": "Node Modules Scout",
-        "description": "Cleans node_modules from projects inactive for 3+ months",
+        "name": "Explorador de node_modules",
+        "description": "Señala node_modules de proyectos inactivos hace más de 3 meses",
         "interval_hours": 168,
-        "commands": [],  # Needs project scanning logic
+        "reglas": [],  # report only: the Projects view handles node_modules
     },
 }
+
+
+def _reglas_de(agent_id: str) -> List[str]:
+    """The rule ids an agent may run, refusing any definition that could run
+    something the engine did not build.
+
+    Raises ValueError for an unknown agent, a definition with `commands`, or
+    rules that are not a list of ids the engine marks as 'regenera'. A raw
+    command in place of an id is not a known id, so it fails here too.
+    """
+    if agent_id not in AGENT_DEFINITIONS:
+        raise ValueError(f"Unknown agent: {agent_id}")
+    defn = AGENT_DEFINITIONS[agent_id]
+    if "commands" in defn:
+        raise ValueError(f"Agent {agent_id} carries its own commands; it must name engine rules")
+    reglas = defn.get("reglas")
+    if not isinstance(reglas, (list, tuple)) or not all(isinstance(r, str) for r in reglas):
+        raise ValueError(f"Agent {agent_id}: 'reglas' must be a list of rule ids")
+    malas = [r for r in reglas if CONSECUENCIAS.get(r) not in CONSECUENCIAS_AGENTES]
+    if malas:
+        raise ValueError(f"Agent {agent_id}: not engine rules that come back by themselves: {malas}")
+    return list(reglas)
+
+
+# Fail at import, not at the first run, if a definition is wrong.
+for _agent_id in AGENT_DEFINITIONS:
+    _reglas_de(_agent_id)
+
+
+def _ejecutable(regla: Dict) -> bool:
+    """Whether a rule the engine returned may run unattended-ish from here.
+    The engine already filters these; checked again because this is the last
+    step before a shell."""
+    comando = (regla.get("command") or "").strip()
+    return (regla.get("consecuencia") in CONSECUENCIAS_AGENTES
+            and not regla.get("requiere_admin")
+            and bool(comando) and not comando.startswith("#"))
+
+
+def _resolver(agent_id: str) -> Tuple[List[Dict], List[str]]:
+    """What the engine offers right now for this agent's rule ids.
+
+    Returns (rules to run, in the engine's order; ids that run nothing). An
+    id is in the second list when the engine does not offer it now (nothing
+    to clean, tool missing) or offers it in a form an agent may not run.
+    """
+    ids = _reglas_de(agent_id)
+    if not ids:
+        return [], []
+    motor = DiskAnalyzerCore(str(Path.home())).limpieza_rapida()
+    reglas = [r for r in motor if r.get("id") in ids and _ejecutable(r)]
+    presentes = {r["id"] for r in reglas}
+    return reglas, [i for i in ids if i not in presentes]
+
+
+def _mensaje(ids: List[str], reglas: List[Dict], ausentes: List[str]) -> Optional[str]:
+    if not ids:
+        return "Este agente solo informa: no tiene reglas que borren nada."
+    if not reglas:
+        return "Ninguna de sus reglas tiene ahora nada que limpiar: no se ejecuta nada."
+    if ausentes:
+        return f"Sin nada que limpiar ahora, no se ejecutan: {', '.join(ausentes)}."
+    return None
 
 
 class AgentsManager:
@@ -121,6 +192,10 @@ class AgentsManager:
                 "name": defn["name"],
                 "description": defn["description"],
                 "interval_hours": defn["interval_hours"],
+                # Ids and what running them costs; titles and commands only
+                # exist once the engine has measured (see run_agent).
+                "reglas": [{"id": r, "consecuencia": CONSECUENCIAS[r]}
+                           for r in _reglas_de(agent_id)],
                 "enabled": state.get("enabled", False),
                 "last_run": state.get("last_run"),
                 "last_freed": state.get("last_freed", 0),
@@ -147,40 +222,59 @@ class AgentsManager:
     def run_agent(self, agent_id: str, dry_run: bool = True) -> dict:
         """Run an agent. dry_run=True (default) reports what WOULD run without
         executing anything -- no subprocess is invoked. Pass dry_run=False to
-        actually execute the agent's commands."""
-        if agent_id not in AGENT_DEFINITIONS:
-            raise ValueError(f"Unknown agent: {agent_id}")
+        actually execute the agent's rules.
 
-        defn = AGENT_DEFINITIONS[agent_id]
+        Either way the commands are the ones the engine gives right now for
+        the agent's rule ids (`DiskAnalyzerCore.limpieza_rapida`), already
+        filtered by the deletion gate. A rule the engine does not offer runs
+        nothing and is listed in `ausentes`."""
+        ids = _reglas_de(agent_id)
+        reglas, ausentes = _resolver(agent_id)
+        comandos = [r["command"] for r in reglas]
+        resumen = [{"id": r["id"], "titulo": r.get("titulo", r["id"]),
+                    "descripcion": r.get("descripcion", ""),
+                    "consecuencia": r["consecuencia"], "space": r.get("space", 0)}
+                   for r in reglas]
+        mensaje = _mensaje(ids, reglas, ausentes)
+        base = {
+            "agent_id": agent_id,
+            "would_run": comandos,
+            "reglas": resumen,
+            "ausentes": ausentes,
+            "mensaje": mensaje,
+        }
 
         if dry_run:
-            _log(f"[dry-run] agent {agent_id}: would run {defn['commands']}")
-            return {
-                "agent_id": agent_id,
-                "dry_run": True,
-                "would_run": list(defn["commands"]),
-                "freed": 0,
-                "results": [],
-            }
+            _log(f"[dry-run] agent {agent_id}: would run rules {[r['id'] for r in reglas]}"
+                 + (f", absent {ausentes}" if ausentes else ""))
+            return {**base, "dry_run": True, "freed": 0, "results": []}
+
+        if not reglas:
+            _log(f"Agent {agent_id}: nothing to run ({mensaje})")
+            return {**base, "dry_run": False, "freed": 0, "results": []}
 
         usage_before = shutil.disk_usage("/").used
 
         results = []
-        for cmd in defn["commands"]:
+        for regla in reglas:
+            cmd = regla["command"]
             try:
                 result = subprocess.run(
                     cmd, shell=True, capture_output=True, text=True, timeout=120
                 )
                 results.append({
+                    "regla": regla["id"],
                     "command": cmd,
                     "success": result.returncode == 0,
                     "output": result.stdout[:500] if result.stdout else "",
                     "error": result.stderr[:500] if result.stderr else "",
                 })
             except subprocess.TimeoutExpired:
-                results.append({"command": cmd, "success": False, "error": "Timeout"})
+                results.append({"regla": regla["id"], "command": cmd,
+                                "success": False, "error": "Timeout"})
             except Exception as e:
-                results.append({"command": cmd, "success": False, "error": str(e)})
+                results.append({"regla": regla["id"], "command": cmd,
+                                "success": False, "error": str(e)})
 
         usage_after = shutil.disk_usage("/").used
         freed = max(0, usage_before - usage_after)
@@ -198,7 +292,7 @@ class AgentsManager:
         _log(f"Agent {agent_id} ran: freed {freed} bytes, {len(results)} commands")
 
         response = {
-            "agent_id": agent_id,
+            **base,
             "dry_run": False,
             "freed": freed,
             "results": results,
@@ -254,7 +348,9 @@ class AgentsManager:
                 self._last_dry_run_notice[agent_id] = datetime.now()
                 _log(f"Scheduler running agent (dry-run): {agent_id}")
                 try:
-                    self.run_agent(agent_id, dry_run=True)
+                    # The simulation now asks the engine to measure the
+                    # caches, which takes seconds: off the event loop.
+                    await asyncio.to_thread(self.run_agent, agent_id, dry_run=True)
                 except Exception as e:
                     _log(f"Scheduler error for {agent_id}: {e}")
 

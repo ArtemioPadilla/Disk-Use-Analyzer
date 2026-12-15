@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from fastapi.testclient import TestClient
 
 import agents_manager as agents_manager_module
+import disk_analyzer_core
 import disk_analyzer_web
 
 
@@ -18,6 +19,16 @@ class _Completed:
 
 def _fake_completed():
     return _Completed()
+
+
+def _fake_motor(monkeypatch):
+    """Never measure the real machine: the engine offers one fixed rule."""
+    regla = {"id": "caches_de_apps", "titulo": "Cachés de aplicaciones",
+             "descripcion": "", "space": 1, "consecuencia": "regenera",
+             "categoria": "caches", "requiere_admin": False,
+             "command": "echo caches_de_apps"}
+    monkeypatch.setattr(disk_analyzer_core.DiskAnalyzerCore, "limpieza_rapida",
+                        lambda self: [dict(regla)])
 
 
 class TestRunAgentEndpoint:
@@ -33,9 +44,14 @@ class TestRunAgentEndpoint:
             agents_manager_module.subprocess, "run",
             lambda *a, **k: called.append(a) or _fake_completed(),
         )
+        _fake_motor(monkeypatch)
         resp = self.client.post("/api/agents/cache_cleaner/run")
         assert resp.status_code == 200
-        assert resp.json()["dry_run"] is True
+        body = resp.json()
+        assert body["dry_run"] is True
+        assert body["would_run"] == ["echo caches_de_apps"]
+        assert body["reglas"][0]["titulo"] == "Cachés de aplicaciones"
+        assert body["reglas"][0]["consecuencia"] == "regenera"
         assert called == []
 
     def test_run_with_confirm_executes(self, tmp_path, monkeypatch):
@@ -46,10 +62,20 @@ class TestRunAgentEndpoint:
             agents_manager_module.subprocess, "run",
             lambda *a, **k: called.append(a) or _fake_completed(),
         )
+        _fake_motor(monkeypatch)
         resp = self.client.post("/api/agents/cache_cleaner/run?confirm=true")
         assert resp.status_code == 200
         assert resp.json()["dry_run"] is False
-        assert len(called) >= 1
+        assert [a[0] for a in called] == ["echo caches_de_apps"]
+
+    def test_list_shows_rules_not_commands(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(agents_manager_module, "AGENTS_FILE", tmp_path / "agents.json")
+        monkeypatch.setattr(agents_manager_module, "AGENTS_LOG", tmp_path / "agents.log")
+        resp = self.client.get("/api/agents")
+        assert resp.status_code == 200
+        for agente in resp.json():
+            assert "commands" not in agente
+            assert all(set(r) == {"id", "consecuencia"} for r in agente["reglas"])
 
     def test_run_unknown_agent_returns_404(self, tmp_path, monkeypatch):
         monkeypatch.setattr(agents_manager_module, "AGENTS_FILE", tmp_path / "agents.json")
