@@ -59,3 +59,62 @@ export function describePath(path: string): string | null {
   }
   return null;
 }
+
+// --- Spanish formatting shared by the menu-bar panel -----------------------
+// These mirror the Rust side (`categorias::tamano` and its rate twin), so the
+// panel and the native menu write the same figure the same way. Cases live in
+// `fixtures/*.json`, which both test suites read.
+
+const KIB = 1024;
+const MIB = KIB * 1024;
+const GIB = MIB * 1024;
+
+/** A number with a Spanish decimal comma. */
+export function formatoNumero(n: number, decimales = 0): string {
+  return n.toFixed(decimales).replace('.', ',');
+}
+
+/**
+ * A size as the menu writes it: whole gigabytes from 10 GB, one decimal
+ * between 1 and 10 GB, whole megabytes below.
+ */
+export function formatoTamano(bytes: number): string {
+  const b = Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
+  const g = b / GIB;
+  if (g >= 10) return `${g.toFixed(0)} GB`;
+  if (g >= 1) return `${formatoNumero(g, 1)} GB`;
+  return `${Math.floor(b / MIB)} MB`;
+}
+
+/**
+ * A transfer rate in bytes per second: "0 KB/s", "850 KB/s", "12,4 MB/s",
+ * "1,2 GB/s". Kilobytes are whole; megabytes keep one decimal below 100.
+ */
+export function formatoTasa(bytesPorSegundo: number): string {
+  const b = Number.isFinite(bytesPorSegundo) && bytesPorSegundo > 0 ? bytesPorSegundo : 0;
+  const kb = Math.round(b / KIB);
+  if (kb < 1000) return `${kb} KB/s`;
+  const mb = b / MIB;
+  if (mb < 100) {
+    // 99.96 MB/s would print "100,0": jump to the whole-number form instead.
+    const una = Math.round(mb * 10) / 10;
+    return una < 100 ? `${formatoNumero(una, 1)} MB/s` : `${una.toFixed(0)} MB/s`;
+  }
+  if (Math.round(mb) < 1000) return `${Math.round(mb)} MB/s`;
+  return `${formatoNumero(b / GIB, 1)} GB/s`;
+}
+
+/** A lifetime total (data written to a disk): terabytes from 1 TB. */
+export function formatoTotal(bytes: number): string {
+  const b = Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
+  const t = b / (GIB * 1024);
+  if (t >= 1) return `${formatoNumero(t, t >= 100 ? 0 : 1)} TB`;
+  return formatoTamano(b);
+}
+
+/** An integer with Spanish grouping ("12 000"), for counts. */
+export function formatoEntero(n: number): string {
+  const s = Math.round(n).toString();
+  // RAE: no separator for four digits; a space every three from five.
+  return s.length <= 4 ? s : s.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}

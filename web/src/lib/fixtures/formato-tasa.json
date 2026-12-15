@@ -1,0 +1,12 @@
+[
+  { "bytes_por_segundo": 0, "texto": "0 KB/s" },
+  { "bytes_por_segundo": 300, "texto": "0 KB/s" },
+  { "bytes_por_segundo": 1024, "texto": "1 KB/s" },
+  { "bytes_por_segundo": 870400, "texto": "850 KB/s" },
+  { "bytes_por_segundo": 1022976, "texto": "999 KB/s" },
+  { "bytes_por_segundo": 1024000, "texto": "1,0 MB/s" },
+  { "bytes_por_segundo": 13002342, "texto": "12,4 MB/s" },
+  { "bytes_por_segundo": 104857600, "texto": "100 MB/s" },
+  { "bytes_por_segundo": 524288000, "texto": "500 MB/s" },
+  { "bytes_por_segundo": 1288490189, "texto": "1,2 GB/s" }
+]

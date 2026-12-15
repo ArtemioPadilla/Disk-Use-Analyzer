@@ -1,0 +1,7 @@
+[
+  { "bytes": 0, "texto": "0 MB" },
+  { "bytes": 536870912, "texto": "512 MB" },
+  { "bytes": 1073741824, "texto": "1,0 GB" },
+  { "bytes": 6979321856, "texto": "6,5 GB" },
+  { "bytes": 118111600640, "texto": "110 GB" }
+]
