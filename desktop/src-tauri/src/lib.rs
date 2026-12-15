@@ -376,6 +376,8 @@ struct Pintor {
     /// boot one. Its ring has no categories: they are measured on the boot
     /// volume only.
     volumen: Mutex<Option<DiskUsage>>,
+    /// Measurements paused: the ring fades and the text says so.
+    pausado: Arc<AtomicBool>,
 }
 
 /// The text beside the ring: the usual one, plus how far a cleanup has got. The
@@ -403,8 +405,16 @@ impl Pintor {
             Some(v) => (v, Reparto::default()),
             None => (uso, *self.reparto.lock().unwrap()),
         };
-        let trozos = anillo::trozos(uso, &reparto, &ajustes.paleta.colores());
-        let titulo = ajustes.texto(gb(uso.available), uso.percent);
+        let mut trozos = anillo::trozos(uso, &reparto, &ajustes.paleta.colores());
+        let mut titulo = ajustes.texto(gb(uso.available), uso.percent);
+        if self.pausado.load(Ordering::SeqCst) {
+            trozos = anillo::atenuar(&trozos);
+            titulo = if titulo.is_empty() {
+                "en pausa".into()
+            } else {
+                format!("{titulo} · en pausa")
+            };
+        }
         let voz = barra::etiqueta_accesible(gb(uso.available), estado::classify(*uso));
         {
             let mut actual = self.voz.lock().unwrap();
@@ -524,6 +534,8 @@ struct Mando {
     historial: Arc<Historial>,
     historial_item: CheckMenuItem<tauri::Wry>,
     dias_items: Vec<CheckMenuItem<tauri::Wry>>,
+    intervalo_items: Vec<CheckMenuItem<tauri::Wry>>,
+    pausa_item: CheckMenuItem<tauri::Wry>,
 }
 
 /// The readers, what they last read, and what is on screen.
@@ -931,6 +943,37 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
     }
     if id.starts_with("historial:") {
         historial_menu(app, &m, id);
+        return;
+    }
+    if let Some(i) = eleccion("intervalo:").filter(|i| *i < ajustes::INTERVALOS.len()) {
+        marcar_uno(&m.intervalo_items, i);
+        let actuales = {
+            let mut a = m.ajustes.lock().unwrap();
+            a.intervalo_s = ajustes::INTERVALOS[i];
+            *a
+        };
+        if let Some(dir) = m.dir_ajustes.as_deref() {
+            let _ = actuales.guardar(dir);
+        }
+        if let Some(mu) = app.try_state::<Arc<Muestreo>>() {
+            *mu.intervalo.lock().unwrap() = actuales.intervalo();
+            mu.despertador.despertar();
+        }
+        return;
+    }
+    if id == "pausa" {
+        let si = m.pausa_item.is_checked().unwrap_or(false);
+        if let Some(mu) = app.try_state::<Arc<Muestreo>>() {
+            mu.pausado.store(si, Ordering::SeqCst);
+            if !si {
+                mu.despertador.despertar();
+            }
+            let disco = mu.ultimas.lock().unwrap().disco;
+            if let (Some(uso), Some(pintor)) = (disco, app.try_state::<Arc<Pintor>>()) {
+                pintor.pintar(&uso);
+            }
+        }
+        avisar_panel(app);
         return;
     }
     if id.starts_with(volumenes::PREFIJO) {
@@ -1343,6 +1386,30 @@ pub fn run() {
                 &borrar_historial_item,
             ]);
             let historial_menu = Submenu::with_items(app, "Historial", true, &filas_historial)?;
+            let intervalo_items = ajustes::INTERVALOS
+                .iter()
+                .enumerate()
+                .map(|(i, s)| {
+                    CheckMenuItem::with_id(
+                        app,
+                        format!("intervalo:{i}"),
+                        format!("{s} s"),
+                        true,
+                        Duration::from_secs(*s) == ajustes_iniciales.intervalo(),
+                        None::<&str>,
+                    )
+                })
+                .collect::<tauri::Result<Vec<_>>>()?;
+            let intervalo_menu =
+                Submenu::with_items(app, "Actualizar cada", true, &como_menu(&intervalo_items))?;
+            let pausa_item = CheckMenuItem::with_id(
+                app,
+                "pausa",
+                "Pausar mediciones",
+                true,
+                false,
+                None::<&str>,
+            )?;
             let menu_volumenes = Arc::new(volumenes_app::MenuVolumenes::new(
                 app.handle(),
                 dir_ajustes.clone(),
@@ -1355,6 +1422,8 @@ pub fn run() {
                 &[
                     &etiqueta_menu,
                     &paleta_menu,
+                    &intervalo_menu,
+                    &pausa_item,
                     &menu_volumenes.ajustes_sub,
                     &historial_menu,
                     &arranque_item,
@@ -1516,6 +1585,8 @@ pub fn run() {
                 historial: Arc::clone(&historial),
                 historial_item: historial_item.clone(),
                 dias_items,
+                intervalo_items,
+                pausa_item,
             }));
 
             let tray = tray_builder
@@ -1533,8 +1604,12 @@ pub fn run() {
                 })
                 .build(app)?;
 
+            let muestreo = Arc::new(Muestreo::nuevo());
+            *muestreo.intervalo.lock().unwrap() = ajustes_iniciales.intervalo();
+            app.manage(Arc::clone(&muestreo));
             let (pide_remedir, pedidos_remedir) = mpsc::sync_channel(1);
             let pintor = Arc::new(Pintor {
+                pausado: Arc::clone(&muestreo.pausado),
                 tray,
                 ajustes: Arc::clone(&ajustes),
                 reparto: Arc::clone(&reparto),
@@ -1591,8 +1666,6 @@ pub fn run() {
 
             // Readers on a scheduler, and one consumer that keeps the latest of
             // each and refreshes the menu, the ring, the alerts and the panel.
-            let muestreo = Arc::new(Muestreo::nuevo());
-            app.manage(Arc::clone(&muestreo));
             let panel = Arc::new(Panel::new(
                 Arc::clone(&muestreo.demanda),
                 muestreo.despertador.clone(),

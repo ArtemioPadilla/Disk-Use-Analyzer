@@ -108,6 +108,24 @@ pub struct Ajustes {
     pub historial: bool,
     /// How many days of history to keep: one of `historial::DIAS_POSIBLES`.
     pub dias_historial: u32,
+    /// Seconds between disk and swap readings: one of `INTERVALOS`.
+    pub intervalo_s: u64,
+}
+
+/// The intervals offered in Ajustes › Actualizar cada.
+pub const INTERVALOS: [u64; 4] = [2, 5, 10, 30];
+
+impl Ajustes {
+    /// The reading interval, falling back to 5 s for a value not offered (a
+    /// hand-edited file must not make the app poll every millisecond).
+    pub fn intervalo(&self) -> std::time::Duration {
+        let s = if INTERVALOS.contains(&self.intervalo_s) {
+            self.intervalo_s
+        } else {
+            5
+        };
+        std::time::Duration::from_secs(s)
+    }
 }
 
 impl Default for Ajustes {
@@ -117,6 +135,7 @@ impl Default for Ajustes {
             paleta: PaletaId::Sistema,
             historial: true,
             dias_historial: 30,
+            intervalo_s: 5,
         }
     }
 }
@@ -179,6 +198,7 @@ mod tests {
             paleta: PaletaId::Accesible,
             historial: false,
             dias_historial: 90,
+            intervalo_s: 30,
         };
         a.guardar(&d).unwrap();
         assert_eq!(Ajustes::cargar(&d), a);
@@ -206,6 +226,16 @@ mod tests {
         assert!(a.historial);
         assert_eq!(a.dias_historial, 30);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn un_intervalo_no_ofrecido_vuelve_a_cinco_segundos() {
+        let mut a = Ajustes::default();
+        assert_eq!(a.intervalo().as_secs(), 5);
+        a.intervalo_s = 30;
+        assert_eq!(a.intervalo().as_secs(), 30);
+        a.intervalo_s = 0;
+        assert_eq!(a.intervalo().as_secs(), 5);
     }
 
     #[test]

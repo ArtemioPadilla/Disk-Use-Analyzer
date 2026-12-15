@@ -47,6 +47,21 @@ pub const LIBRE_MINIMO: f64 = 0.08;
 /// finer change is invisible, and rounding lets the caller skip redrawing
 /// when nothing visible changed. Down, so the free gap that takes up the
 /// remainder can never come out under its minimum.
+/// Opacity factor of a paused ring: still readable, clearly not live.
+pub const FACTOR_PAUSA: f64 = 0.4;
+
+/// The ring while measurements are paused: every slice fades by the same
+/// factor, so the proportions still read.
+pub fn atenuar(trozos: &[Trozo]) -> Vec<Trozo> {
+    trozos
+        .iter()
+        .map(|t| Trozo {
+            alfa: (f64::from(t.alfa) * FACTOR_PAUSA).round() as u8,
+            ..*t
+        })
+        .collect()
+}
+
 pub fn trozos(uso: &DiskUsage, reparto: &Reparto, c: &Colores) -> Vec<Trozo> {
     let redondear = |f: f64| (f * 200.0 + 1e-9).floor() / 200.0;
     let porciones = categorias::porciones(uso, reparto);
@@ -596,5 +611,17 @@ mod tests {
         };
         assert_eq!(alfa_resto(None), ALFA_SIN_DESGLOSAR);
         assert_eq!(alfa_resto(Some(30 * gb)), 255);
+    }
+
+    #[test]
+    fn en_pausa_todo_se_atenua_por_igual() {
+        let t = vec![
+            Trozo { fraccion: 0.5, color: [1, 2, 3], alfa: 255 },
+            Trozo { fraccion: 0.5, color: [4, 5, 6], alfa: ALFA_SIN_DESGLOSAR },
+        ];
+        let a = atenuar(&t);
+        assert_eq!(a[0].alfa, 102);
+        assert_eq!(a[1].alfa, (f64::from(ALFA_SIN_DESGLOSAR) * FACTOR_PAUSA).round() as u8);
+        assert_eq!((a[0].fraccion, a[0].color), (0.5, [1, 2, 3]));
     }
 }
