@@ -107,6 +107,19 @@ pub fn render(plantilla: &str, v: &Valores) -> Vec<String> {
     lineas
 }
 
+/// The template shows disk rates, so they must be read often (B2).
+pub fn usa_actividad(plantilla: &str) -> bool {
+    plantilla.contains("$lectura") || plantilla.contains("$escritura")
+}
+
+/// The template shows something besides the disk: redraw when it changes.
+pub fn usa_otras(plantilla: &str) -> bool {
+    usa_actividad(plantilla)
+        || ["$swap", "$memoria%", "$cpu%"]
+            .iter()
+            .any(|v| plantilla.contains(v))
+}
+
 /// What the dialog lists under the field.
 pub fn ayuda() -> String {
     let vars: Vec<String> = VARIABLES

@@ -977,7 +977,9 @@ mod tests {
         let vis = visibles(&todos, &[], true);
         let mut foto = Foto::default();
         assert!(
-            panel(&vis, &foto, &|_| None).iter().all(|v| v.acciones.is_empty()),
+            panel(&vis, &foto, &|_| None)
+                .iter()
+                .all(|v| v.acciones.is_empty()),
             "nothing offered, no buttons"
         );
         foto.grupos

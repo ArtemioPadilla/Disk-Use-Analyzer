@@ -25,6 +25,7 @@ pub mod estado;
 pub mod estado_panel;
 pub mod historial;
 pub mod iconos;
+pub mod item_actividad;
 pub mod liberar;
 pub mod memoria;
 pub mod menu_nativo;
@@ -636,6 +637,7 @@ struct Mando {
     pausa_item: CheckMenuItem<tauri::Wry>,
     atajo_items: Vec<CheckMenuItem<tauri::Wry>>,
     tono_item: CheckMenuItem<tauri::Wry>,
+    actividad_item: CheckMenuItem<tauri::Wry>,
 }
 
 /// The readers, what they last read, and what is on screen.
@@ -989,6 +991,126 @@ pub fn avisar_panel(app: &tauri::AppHandle) {
     if let Some(e) = estado_actual(app) {
         let _ = app.emit_to(panel::ETIQUETA, "panel:estado", e);
     }
+}
+
+/// The second menu-bar item (B3): created or removed as the setting says,
+/// with no restart.
+fn poner_item_actividad(app: &tauri::AppHandle, si: bool) {
+    let Some(estado) = app.try_state::<Arc<Mutex<item_actividad::Estado>>>() else {
+        return;
+    };
+    let existe = app.tray_by_id(item_actividad::ID).is_some();
+    let paso = estado.lock().unwrap().poner(si, existe);
+    match paso {
+        item_actividad::Paso::Crear => {
+            let (a, b) = item_actividad::lineas(None);
+            let creado = TrayIconBuilder::with_id(item_actividad::ID)
+                .title(format!("{a}\n{b}"))
+                .tooltip("Actividad del disco")
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        rect,
+                        ..
+                    } = event
+                    {
+                        clic_actividad(tray, &rect);
+                    }
+                })
+                .build(app);
+            if let Err(e) = creado {
+                eprintln!("No se pudo crear el ítem de actividad: {e}");
+            }
+        }
+        item_actividad::Paso::Quitar => {
+            let _ = app.remove_tray_by_id(item_actividad::ID);
+        }
+        item_actividad::Paso::Nada => {}
+    }
+    if let Some(m) = app.try_state::<Arc<Muestreo>>() {
+        let discos = m
+            .ultimas
+            .lock()
+            .unwrap()
+            .actividad
+            .clone()
+            .unwrap_or_default();
+        actualizar_item_actividad(app, &discos);
+    }
+}
+
+fn actualizar_item_actividad(app: &tauri::AppHandle, discos: &[actividad::DiscoActividad]) {
+    let Some(estado) = app.try_state::<Arc<Mutex<item_actividad::Estado>>>() else {
+        return;
+    };
+    let total = (!discos.is_empty())
+        .then(|| item_actividad::total(discos))
+        .flatten();
+    let Some(titulo) = estado.lock().unwrap().titulo(total) else {
+        return;
+    };
+    if let Some(tray) = app.tray_by_id(item_actividad::ID) {
+        let _ = tray.set_title(Some(&titulo));
+        #[cfg(target_os = "macos")]
+        if let Some((a, b)) = titulo.split_once('\n') {
+            barra::poner_dos_lineas(&tray, a.to_string(), b.to_string());
+        }
+    }
+}
+
+/// Disk rates are read every couple of seconds only while something shows
+/// them: the label's template or the second item.
+fn poner_demanda_etiqueta(app: &tauri::AppHandle) {
+    let (Some(muestreo), Some(pintor)) = (
+        app.try_state::<Arc<Muestreo>>(),
+        app.try_state::<Arc<Pintor>>(),
+    ) else {
+        return;
+    };
+    let si = {
+        let a = pintor.ajustes.lock().unwrap();
+        a.actividad_en_barra || plantilla::usa_actividad(a.plantilla())
+    };
+    let cambio = {
+        let mut d = muestreo.demanda.lock().unwrap();
+        let cambio = d.etiqueta_actividad != si;
+        d.etiqueta_actividad = si;
+        cambio
+    };
+    if cambio {
+        muestreo.despertador.despertar();
+    }
+}
+
+/// Redraws the label when its template shows what just changed.
+fn repintar_si(pintor: &Pintor, muestreo: &Muestreo, usa: fn(&str) -> bool) {
+    let usa = usa(pintor.ajustes.lock().unwrap().plantilla());
+    let disco = muestreo.ultimas.lock().unwrap().disco;
+    if let (true, Some(uso)) = (usa, disco) {
+        pintor.pintar(&uso);
+    }
+}
+
+/// A left click on the activity item: the panel on Actividad, anchored here.
+fn clic_actividad(tray: &TrayIcon, rect: &tauri::Rect) {
+    #[cfg(target_os = "macos")]
+    {
+        let app = tray.app_handle();
+        let escala = app
+            .primary_monitor()
+            .ok()
+            .flatten()
+            .map(|m| m.scale_factor())
+            .unwrap_or(2.0);
+        if let Some(p) = app.try_state::<Arc<Panel>>() {
+            if !p.visible() {
+                p.abrir_en(Some(Pestana::Actividad));
+            }
+        }
+        panel::alternar(app, Some(panel::caja_de(rect, escala)));
+    }
+    let _ = (tray, rect);
 }
 
 /// A left click on the icon: the panel, or the menu if the panel cannot open.
@@ -1437,12 +1559,21 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
     } else if id == "tono" {
         let si = m.tono_item.is_checked().unwrap_or(false);
         m.ajustes.lock().unwrap().tono_estado = si;
+    } else if id == "actividad_barra" {
+        let si = m.actividad_item.is_checked().unwrap_or(false);
+        m.ajustes.lock().unwrap().actividad_en_barra = si;
+        poner_item_actividad(app, si);
     }
-    if id.starts_with("etiqueta:") || id.starts_with("paleta:") || id == "tono" {
+    if id.starts_with("etiqueta:")
+        || id.starts_with("paleta:")
+        || id == "tono"
+        || id == "actividad_barra"
+    {
         let actuales = m.ajustes.lock().unwrap().clone();
         if let Some(dir) = m.dir_ajustes.as_deref() {
             let _ = actuales.guardar(dir);
         }
+        poner_demanda_etiqueta(app);
         poner_puntos(&m.filas_categorias, &actuales.colores());
         if let (Some(uso), Some(pintor)) = (disk::read(), app.try_state::<Arc<Pintor>>()) {
             pintor.pintar(&uso);
@@ -2025,6 +2156,14 @@ pub fn run() {
                 true,
                 &como_menu(&atajo_items),
             )?;
+            let actividad_item = CheckMenuItem::with_id(
+                app,
+                "actividad_barra",
+                "Mostrar actividad en la barra",
+                true,
+                ajustes_iniciales.actividad_en_barra,
+                None::<&str>,
+            )?;
             let pausa_item = CheckMenuItem::with_id(
                 app,
                 "pausa",
@@ -2069,6 +2208,7 @@ pub fn run() {
                     &paleta_menu,
                     &intervalo_menu,
                     &pausa_item,
+                    &actividad_item,
                     &atajo_menu,
                     &menu_volumenes.ajustes_sub,
                     &historial_menu,
@@ -2238,6 +2378,7 @@ pub fn run() {
                 pausa_item,
                 atajo_items: atajo_items.clone(),
                 tono_item,
+                actividad_item: actividad_item.clone(),
             }));
             // After the tray exists: the shortcut opens the panel on it.
             let atajo = ajustes_iniciales.atajo;
@@ -2283,6 +2424,9 @@ pub fn run() {
             if let Some(uso) = lectura_inicial.as_ref() {
                 pintor.pintar(uso);
             }
+            app.manage(Arc::new(Mutex::new(item_actividad::Estado::default())));
+            poner_item_actividad(app.handle(), ajustes_iniciales.actividad_en_barra);
+            poner_demanda_etiqueta(app.handle());
             menu_nativo::aplicar(app.handle());
 
             // The category split, measured off the main thread: the first
@@ -2360,9 +2504,10 @@ pub fn run() {
                 let (mut evaluador, avisos_iniciales) =
                     reglas::Evaluador::al_arrancar(&cargadas.reglas, &entrada_inicial);
                 // Per-app writes are sampled only while a growth rule is on.
-                muestreo
-                    .crecimiento
-                    .store(!reglas::ventanas(evaluador.reglas()).is_empty(), Ordering::Relaxed);
+                muestreo.crecimiento.store(
+                    !reglas::ventanas(evaluador.reglas()).is_empty(),
+                    Ordering::Relaxed,
+                );
                 let mut escrituras = crecimiento::Escrituras::default();
                 // Free space over the longest growth window, for `caidas_gb`.
                 let mut lecturas_libre: std::collections::VecDeque<(u64, f64)> =
@@ -2377,10 +2522,11 @@ pub fn run() {
                 let dir_salud = dir_ajustes.clone();
                 let mut vigia_salud = avisos::VigiaSalud::nuevo(ajustes_iniciales.salud_avisada);
                 std::thread::spawn(move || {
-                    let notificar = |aviso: &reglas::Aviso,
-                                     culpable: &Option<String>,
-                                     swap: u64,
-                                     escritores: Option<String>| {
+                    let notificar =
+                        |aviso: &reglas::Aviso,
+                         culpable: &Option<String>,
+                         swap: u64,
+                         escritores: Option<String>| {
                             let swap_gb = gb(swap);
                             let swap = culpable
                                 .as_deref()
@@ -2424,6 +2570,7 @@ pub fn run() {
                             muestreo.ultimas.lock().unwrap().guardar(&m);
                             match m {
                                 Muestra::Swap(bytes) => {
+                                    repintar_si(&pintor, &muestreo, plantilla::usa_otras);
                                     historial.anotar(Metrica::Swap, "", bytes as f64);
                                     let texto = memoria::texto_swap(gb(bytes));
                                     let _ = swap_menu.set_text(&texto);
@@ -2458,6 +2605,8 @@ pub fn run() {
                                 }
                                 Muestra::Salud(None) => {}
                                 Muestra::Actividad(discos) => {
+                                    actualizar_item_actividad(&app_poller, &discos);
+                                    repintar_si(&pintor, &muestreo, plantilla::usa_actividad);
                                     let total = discos.iter().filter_map(|d| d.actual).fold(
                                         None,
                                         |acc: Option<(f64, f64)>, t| {
@@ -2471,6 +2620,7 @@ pub fn run() {
                                     }
                                 }
                                 Muestra::Memoria(t) => {
+                                    repintar_si(&pintor, &muestreo, plantilla::usa_otras);
                                     historial.anotar(Metrica::Memoria, "", t.desglose.usada as f64);
                                     if let Some(p) = t.presion {
                                         let nivel = match p {
@@ -2483,23 +2633,25 @@ pub fn run() {
                                 }
                                 Muestra::Cpu(t) => {
                                     historial.anotar(Metrica::Cpu, "", t.total);
+                                    repintar_si(&pintor, &muestreo, plantilla::usa_otras);
                                 }
                                 Muestra::UsoDisco(u) => {
                                     let ventana = reglas::ventanas(evaluador.reglas())
                                         .last()
                                         .map_or(0, |m| u64::from(*m) * 60);
                                     if ventana > 0 {
-                                        escrituras.anotar(arranque.elapsed().as_secs(), &u, ventana);
+                                        escrituras.anotar(
+                                            arranque.elapsed().as_secs(),
+                                            &u,
+                                            ventana,
+                                        );
                                     }
-                                    if let Some(i) =
-                                        app_poller.try_state::<Arc<iconos::Iconos>>()
-                                    {
+                                    if let Some(i) = app_poller.try_state::<Arc<iconos::Iconos>>() {
                                         let u = muestreo.ultimas.lock().unwrap().clone();
                                         poner_vista_procesos(&vista, &i, &u);
                                     }
                                 }
-                                Muestra::MemoriaApps(_)
-                                | Muestra::CpuApps(_) => {
+                                Muestra::MemoriaApps(_) | Muestra::CpuApps(_) => {
                                     if let Some(i) = app_poller.try_state::<Arc<iconos::Iconos>>() {
                                         let u = muestreo.ultimas.lock().unwrap().clone();
                                         poner_vista_procesos(&vista, &i, &u);
@@ -2550,7 +2702,8 @@ pub fn run() {
                                             eprintln!("reglas de aviso: {p}");
                                         }
                                         evaluador.recargar(&c.reglas);
-                                        let crece = !reglas::ventanas(evaluador.reglas()).is_empty();
+                                        let crece =
+                                            !reglas::ventanas(evaluador.reglas()).is_empty();
                                         muestreo.crecimiento.store(crece, Ordering::Relaxed);
                                         if !crece {
                                             escrituras.vaciar();

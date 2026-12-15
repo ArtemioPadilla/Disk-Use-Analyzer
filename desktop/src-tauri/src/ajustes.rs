@@ -140,6 +140,8 @@ pub struct Ajustes {
     /// The template of `Etiqueta::Personalizada` (see `plantilla`). None:
     /// never written, which shows as `$libre`.
     pub plantilla: Option<String>,
+    /// A second menu-bar item with the disk's read and write rates (B3).
+    pub actividad_en_barra: bool,
 }
 
 /// `#RGB`, `#RRGGBB`, with or without `#`.
@@ -277,6 +279,7 @@ impl Default for Ajustes {
             personalizados: None,
             tono_estado: false,
             plantilla: None,
+            actividad_en_barra: false,
         }
     }
 }
@@ -433,6 +436,7 @@ mod tests {
             personalizados: Some(PaletaId::Pastel.colores()),
             tono_estado: true,
             plantilla: Some("$libre\\n↓$lectura ↑$escritura".into()),
+            actividad_en_barra: true,
         };
         a.guardar(&d).unwrap();
         assert_eq!(Ajustes::cargar(&d), a);
