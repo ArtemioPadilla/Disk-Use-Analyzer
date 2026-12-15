@@ -208,7 +208,7 @@ mod ventana {
     }
 
     fn crear(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-        let w = WebviewWindowBuilder::new(app, ETIQUETA, WebviewUrl::App("panel.html".into()))
+        let w = WebviewWindowBuilder::new(app, ETIQUETA, WebviewUrl::App("index.html".into()))
             .title("Disk Use Analyzer")
             .inner_size(ANCHO, ALTO_INICIAL)
             .decorations(false)
