@@ -152,7 +152,7 @@ This is a **macOS Disk Usage Analyzer** - a powerful standalone Python tool for 
 │   │   └── lib/            # api.ts, events.ts, format.ts, categories.ts, limpieza.ts
 │   └── dist/               # Built static files (served by FastAPI)
 ├── desktop/                # macOS menu-bar app (Tauri 2 + Rust)
-│   └── src-tauri/src/      # disk.rs, estado.rs, analisis.rs, lib.rs
+│   └── src-tauri/src/      # lib.rs, muestreo.rs, panel.rs, reglas.rs… (see Menu-bar app)
 ├── tests/                  # Backend tests (PTY manager + terminal API)
 ├── static/                 # Legacy web static assets (fallback)
 ├── docs/                   # Documentation
@@ -242,20 +242,49 @@ The project has three interfaces: CLI, GUI, and Web.
 
 ### Menu-bar app (Tauri 2 + Rust)
 
-- **`desktop/src-tauri/src/`** — a macOS status-bar app showing live disk usage:
-  `disk.rs` (reads usage), `estado.rs` (classifies into ok/aviso/critico),
-  `analisis.rs` (runs the Python engine as a child process), `lib.rs` (tray, menu, poller),
-  `anillo.rs` (draws the live tray ring), `categorias.rs` (splits used space into
-  categories without triggering TCC prompts), `ajustes.rs` (label and palette
-  prefs), `avisos.rs` + `notificar.rs` (low-disk notifications), `memoria.rs`
-  (swap and the app holding it), `liberar.rs` (the category submenus and "Liberar lo seguro":
-  lists what `disk_analyzer.py --limpieza-rapida` offers, confirms with a native
-  dialog, runs it, notifies the measured savings — it never builds a deletion
-  command itself), `progreso.rs` (the status lines during a scan, from the
-  engine's `--progreso` file), `menu_nativo.rs` (what Tauri's menu API cannot do:
-  bold titles, readable info rows, aligned figures, category dots and the cleanup's
-  progress bar, written on the `NSMenu`; call `aplicar` after changing any menu text), `desglose.rs` (what
-  "Sistema y otros" is made of; read-only)
+- **`desktop/src-tauri/src/`** — a macOS status-bar app showing live disk usage,
+  with a webview panel anchored to the icon (left click) and the native menu (right click):
+  - Tray and menu: `lib.rs` (tray, menu, the consumer thread that handles every
+    reading), `anillo.rs` (draws the live ring), `barra.rs` (the status item's own
+    button: VoiceOver label, two-line title), `plantilla.rs` (the label template:
+    `$libre`, `$lectura`, `$cpu%`…), `item_actividad.rs` (optional second item with
+    disk rates), `menu_nativo.rs` (what Tauri's menu API cannot do: bold titles,
+    readable info rows, aligned figures, category dots and the cleanup's progress
+    bar, written on the `NSMenu`; call `aplicar` after changing any menu text),
+    `ajustes.rs` (prefs, export/import), `dialogo.rs` (an `NSAlert` with a text field),
+    `primera_vez.rs` (first-run welcome, Ajustes › Secciones)
+  - Readings: `muestreo.rs` (the `Lector` trait and the scheduler: each reader
+    runs at its own interval, faster only while something shows it — see
+    `Demanda`), `disk.rs`, `estado.rs` (ok/aviso/critico), `categorias.rs` (splits
+    used space into categories without triggering TCC prompts), `memoria.rs` (swap
+    and the app holding it), `volumenes.rs` + `volumenes_app.rs` (every mounted
+    volume, its submenu), `actividad.rs` (read/write rates per physical disk),
+    `procesos.rs` (who reads and writes, per app), `ram.rs`, `cpu.rs`, `smart.rs`
+    (NVMe health), `desglose.rs` (what "Sistema y otros" is made of; read-only)
+  - Memory of the past: `historial.rs` + `historial.sql` (SQLite, written by one
+    thread; the web's `/monitor` reads it read-only), `prediccion.rs` ("se llena en…")
+  - Alerts: `reglas.rs` (the alert rules, `reglas.json` in the app's config dir,
+    edited at `/settings#avisos`; defaults in `reglas-por-defecto.json`, which the
+    Python and web tests pin too), `crecimiento.rs` (who wrote the most when free
+    space falls fast), `avisos.rs` (disk-health notifications), `notificar.rs`
+    (`UNUserNotificationCenter`, and what a click opens)
+  - Cleanup and the engine: `analisis.rs` (runs the Python engine as a child
+    process), `liberar.rs` (the category submenus and "Liberar lo seguro": lists what
+    `disk_analyzer.py --limpieza-rapida` offers, confirms with a native dialog, runs
+    it, notifies the measured savings — it never builds a deletion command itself),
+    `progreso.rs` (the status lines during a scan), `servidor.rs` (the bundled web
+    server), `monitor.rs` (Activity Monitor on a given tab)
+  - The panel: `panel.rs` (the window), `estado_panel.rs` (`EstadoPanel`, all it
+    receives), `vista.rs` (what the menu offers right now), `iconos.rs` (app icons by
+    opaque id). Frontend in `web/src/panel/`, built to `web/dist-panel/`.
+- **Panel rules.** The webview never gets a path or a command, and never sends
+  one back. `EstadoPanel` carries names, figures and opaque tokens
+  (`vista::opaco` of a menu id); a token the panel sends is resolved by
+  `vista::resolver` against the ids the menu offers *right now* (`Vista::poner_grupo`),
+  and an action not offered there does not run. `estado_panel::rutas_o_comandos`, run in its tests, scans
+  every string of `EstadoPanel` for anything that reads as a path or a command.
+  Something not measured is `null`, never `0`; gaps in a series (the Mac slept)
+  stay gaps.
 - **Build:** `cd desktop && npm run tauri build -- --bundles app`
 - **Tests:** `cargo test --manifest-path desktop/src-tauri/Cargo.toml` (also run by `make test`)
 - **Bundled engine:** the `.app` ships its own trimmed CPython
