@@ -27,6 +27,7 @@ pub mod menu_nativo;
 pub mod muestreo;
 pub mod notificar;
 pub mod panel;
+pub mod prediccion;
 pub mod progreso;
 pub mod servidor;
 pub mod vista;
@@ -597,9 +598,96 @@ fn estado_actual(app: &tauri::AppHandle) -> Option<EstadoPanel> {
         version_app: &version,
         pausado: muestreo.pausado.load(Ordering::SeqCst),
         pestanas: vec![Pestana::Disco],
-        extras: estado_panel::Extras::default(),
+        extras: {
+            let leido = leer_historial(app);
+            estado_panel::Extras {
+                dias_hasta_lleno: leido.tendencia.map(|t| t.dias),
+                historial: leido.panel,
+                ..estado_panel::Extras::default()
+            }
+        },
     }))
 }
+
+/// What the history says, read at most once a minute: the panel asks on every
+/// update, and the trend moves on a scale of hours.
+#[derive(Default, Clone)]
+struct LecturaHistorial {
+    cuando: Option<std::time::Instant>,
+    panel: Option<estado_panel::HistorialPanel>,
+    tendencia: Option<prediccion::Tendencia>,
+}
+
+#[derive(Default)]
+struct CacheHistorial(Mutex<LecturaHistorial>);
+
+const VIDA_LECTURA_HISTORIAL: Duration = Duration::from_secs(60);
+
+fn leer_historial(app: &tauri::AppHandle) -> LecturaHistorial {
+    let Some(cache) = app.try_state::<Arc<CacheHistorial>>() else {
+        return LecturaHistorial::default();
+    };
+    {
+        let c = cache.0.lock().unwrap();
+        if c.cuando.is_some_and(|t| t.elapsed() < VIDA_LECTURA_HISTORIAL) {
+            return c.clone();
+        }
+    }
+    let total = app
+        .try_state::<Arc<Muestreo>>()
+        .and_then(|m| m.ultimas.lock().unwrap().disco.map(|d| d.total));
+    let leido = app
+        .try_state::<Arc<Historial>>()
+        .filter(|h| h.activo())
+        .and_then(|h| h.lector())
+        .map(|base| leer_base(&base, total.unwrap_or(0)))
+        .unwrap_or_default();
+    let leido = LecturaHistorial {
+        cuando: Some(std::time::Instant::now()),
+        ..leido
+    };
+    *cache.0.lock().unwrap() = leido.clone();
+    leido
+}
+
+fn leer_base(base: &historial::Base, total: u64) -> LecturaHistorial {
+    let ahora = historial::ahora();
+    let dia = ahora - 24 * 3600;
+    let tres_dias = ahora - 72 * 3600;
+    let serie = |m, desde| base.serie(m, "", desde, ahora + 1).unwrap_or_default();
+    let libre_72 = historial::agrupar(&serie(Metrica::Libre, tres_dias), historial::ANCHO_GRUESO);
+    let limpiezas = base.eventos("limpieza", tres_dias, ahora + 1).unwrap_or_default();
+    let tendencia = prediccion::tendencia(
+        &libre_72
+            .iter()
+            .filter_map(|p| Some((p.t, p.v?)))
+            .collect::<Vec<_>>(),
+        &limpiezas
+            .iter()
+            .filter_map(|e| Some((e.ts, u64::try_from(e.bytes?).ok()?)))
+            .collect::<Vec<_>>(),
+        ahora,
+        total,
+    );
+    let libre = serie(Metrica::Libre, dia);
+    let panel = (!libre.is_empty()).then(|| {
+        estado_panel::historial_panel(
+            &libre,
+            &serie(Metrica::Purgable, dia),
+            &limpiezas.into_iter().filter(|e| e.ts >= dia).collect::<Vec<_>>(),
+            tendencia.as_ref(),
+            Some(estado_panel::id_panel(ID_MONITOR)),
+        )
+    });
+    LecturaHistorial {
+        cuando: None,
+        panel,
+        tendencia,
+    }
+}
+
+/// Opens the analyzer on its history page.
+const ID_MONITOR: &str = "ir:/monitor";
 
 /// Sends the panel what changed, only while it is open: nobody reads it
 /// otherwise, and building it costs a copy of everything.
@@ -1174,8 +1262,11 @@ pub fn run() {
                 vec![&historial_item, &sep_historial];
             filas_historial.extend(como_menu(&dias_items));
             let sep_historial2 = PredefinedMenuItem::separator(app)?;
+            let ver_historial_item =
+                MenuItem::with_id(app, ID_MONITOR, "Ver historial…", true, None::<&str>)?;
             filas_historial.extend([
                 &sep_historial2 as &dyn IsMenuItem<tauri::Wry>,
+                &ver_historial_item,
                 &borrar_historial_item,
             ]);
             let historial_menu = Submenu::with_items(app, "Historial", true, &filas_historial)?;
@@ -1232,6 +1323,12 @@ pub fn run() {
             let hay_motor = motor.is_some();
             let manager = Arc::new(AnalisisManager::new(motor.clone()));
             let servidor = Arc::new(Servidor::new());
+            servidor.poner_historial(
+                dir_ajustes
+                    .as_ref()
+                    .map(|d| d.join(historial::FICHERO)),
+            );
+            app.manage(Arc::new(CacheHistorial::default()));
             // Managed state so the shutdown handler in `run()` below (which
             // runs outside `setup` and has no closure access to `manager`)
             // can still reach it to guarantee cleanup on any exit path, not
@@ -1307,7 +1404,12 @@ pub fn run() {
             vista.poner_grupo(
                 vista::grupo::PIE,
                 vista::GrupoVista {
-                    filas: vec![vista::accion("abrir", "Abrir analizador completo", true)],
+                    // The first enabled one is the panel's footer button; the
+                    // monitor is offered here so the history chart can open it.
+                    filas: vec![
+                        vista::accion("abrir", "Abrir analizador completo", true),
+                        vista::accion(ID_MONITOR, "Ver historial…", true),
+                    ],
                     ..vista::GrupoVista::default()
                 },
             );
@@ -1475,7 +1577,16 @@ pub fn run() {
                                         "",
                                         usage.purgeable as f64,
                                     );
-                                    let _ = libre_item.set_text(texto_libre(&usage));
+                                    let mut texto = texto_libre(&usage);
+                                    // The trend shows in the menu only when it is close.
+                                    if let Some(d) = leer_historial(&app_poller)
+                                        .tendencia
+                                        .map(|t| t.dias)
+                                        .filter(|d| *d <= prediccion::DIAS_PARA_EL_MENU)
+                                    {
+                                        texto = format!("{texto} · {}", prediccion::texto(d));
+                                    }
+                                    let _ = libre_item.set_text(texto);
                                     let reparto = *pintor.reparto.lock().unwrap();
                                     if reparto != Reparto::default() {
                                         for (c, item) in &filas_categorias {

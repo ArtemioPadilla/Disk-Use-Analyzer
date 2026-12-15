@@ -94,13 +94,21 @@ struct Instancia {
 
 pub struct Servidor {
     instancia: Mutex<Option<Instancia>>,
+    /// The menu-bar app's history file, passed as `--historial` so `/monitor`
+    /// can read it (read-only). Without it the endpoint answers 404.
+    historial: Mutex<Option<std::path::PathBuf>>,
 }
 
 impl Servidor {
     pub fn new() -> Self {
         Self {
             instancia: Mutex::new(None),
+            historial: Mutex::new(None),
         }
+    }
+
+    pub fn poner_historial(&self, ruta: Option<std::path::PathBuf>) {
+        *self.historial.lock().unwrap() = ruta;
     }
 
     /// Si el puerto lo ocupa el servidor que arrancamos nosotros.
@@ -181,8 +189,11 @@ impl Servidor {
             .arg("--host")
             .arg(HOST)
             .arg("--port")
-            .arg(puerto.to_string())
-            .env("DISK_ANALYZER_TOKEN", &token)
+            .arg(puerto.to_string());
+        if let Some(ruta) = self.historial.lock().unwrap().as_ref().filter(|r| r.is_file()) {
+            cmd.arg("--historial").arg(ruta);
+        }
+        cmd.env("DISK_ANALYZER_TOKEN", &token)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

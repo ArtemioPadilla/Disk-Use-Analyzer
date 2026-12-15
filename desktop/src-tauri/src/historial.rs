@@ -328,6 +328,40 @@ pub fn con_huecos(puntos: &[Punto], hueco: i64) -> Vec<Punto> {
     fuera
 }
 
+/// Regroups points into buckets of `ancho` seconds (mean of the means, the
+/// widest min and max). Only buckets with points come out.
+pub fn agrupar(puntos: &[Punto], ancho: i64) -> Vec<Punto> {
+    let mut fuera: Vec<(Punto, usize)> = Vec::new();
+    for p in puntos {
+        let Some(v) = p.v else { continue };
+        let t = inicio_cubo(p.t, ancho);
+        match fuera.last_mut() {
+            Some((q, n)) if q.t == t => {
+                q.v = Some(q.v.unwrap_or(0.0) + v);
+                q.minimo = q.minimo.min(p.minimo);
+                q.maximo = q.maximo.max(p.maximo);
+                *n += 1;
+            }
+            _ => fuera.push((
+                Punto {
+                    t,
+                    v: Some(v),
+                    minimo: p.minimo,
+                    maximo: p.maximo,
+                },
+                1,
+            )),
+        }
+    }
+    fuera
+        .into_iter()
+        .map(|(mut p, n)| {
+            p.v = p.v.map(|s| s / n as f64);
+            p
+        })
+        .collect()
+}
+
 /// Thins a series to at most `n` points by averaging neighbours, keeping
 /// gaps as gaps. The panel's chart has room for about a hundred.
 pub fn reducir(puntos: &[Punto], n: usize) -> Vec<Punto> {
@@ -680,6 +714,24 @@ mod tests {
         assert_eq!(h.len(), 4);
         assert_eq!(h[2].v, None, "the night is a gap");
         assert_eq!(h[3].v, Some(4.0));
+    }
+
+    #[test]
+    fn agrupar_en_cubos_de_diez_minutos() {
+        let p = |t: i64, v: f64| Punto {
+            t,
+            v: Some(v),
+            minimo: v,
+            maximo: v,
+        };
+        let s = vec![p(T0, 1.0), p(T0 + 60, 3.0), p(T0 + 600, 10.0)];
+        let g = agrupar(&s, ANCHO_GRUESO);
+        assert_eq!(g.len(), 2);
+        assert_eq!(
+            (g[0].t, g[0].v, g[0].minimo, g[0].maximo),
+            (T0, Some(2.0), 1.0, 3.0)
+        );
+        assert_eq!((g[1].t, g[1].v), (T0 + 600, Some(10.0)));
     }
 
     #[test]

@@ -559,6 +559,53 @@ pub fn construir(e: Entrada) -> EstadoPanel {
     }
 }
 
+/// The panel's "last 24 h" chart from the history: 10-minute points, a
+/// `null` wherever the Mac slept, the measured cleanups, and the projection
+/// line when there is a trend.
+pub fn historial_panel(
+    libre: &[crate::historial::Punto],
+    purgable: &[crate::historial::Punto],
+    limpiezas: &[crate::historial::Evento],
+    tendencia: Option<&crate::prediccion::Tendencia>,
+    ver: Option<String>,
+) -> HistorialPanel {
+    use crate::historial::{agrupar, con_huecos, ANCHO_GRUESO};
+    let serie = |p: &[crate::historial::Punto]| {
+        con_huecos(&agrupar(p, ANCHO_GRUESO), 2 * ANCHO_GRUESO)
+            .into_iter()
+            .map(|p| Punto { t: p.t, v: p.v })
+            .collect::<Vec<_>>()
+    };
+    /// How far ahead the dashed line goes.
+    const ADELANTE: i64 = 6 * 3600;
+    HistorialPanel {
+        libre: serie(libre),
+        purgable: serie(purgable),
+        limpiezas: limpiezas
+            .iter()
+            .filter_map(|e| {
+                Some(MarcaLimpieza {
+                    t: e.ts,
+                    bytes: u64::try_from(e.bytes?).ok()?,
+                })
+            })
+            .collect(),
+        proyeccion: tendencia.map(|t| {
+            vec![
+                Punto {
+                    t: t.desde.0,
+                    v: Some(t.desde.1),
+                },
+                Punto {
+                    t: t.desde.0 + ADELANTE,
+                    v: Some(t.proyectar(ADELANTE)),
+                },
+            ]
+        }),
+        ver,
+    }
+}
+
 /// Menu ids in sections built outside `construir` (volumes, apps) go through
 /// this too.
 pub fn id_panel(id: &str) -> String {
@@ -992,5 +1039,26 @@ mod tests {
         e.extras = extras();
         let rust = serde_json::to_value(construir(e)).unwrap();
         compatibles(&rust, &fixture, "estado").unwrap();
+    }
+
+    #[test]
+    fn el_historial_del_panel_ensena_el_reposo_como_hueco() {
+        use crate::historial::{Evento, Punto as P};
+        let p = |t: i64, v: f64| P { t, v: Some(v), minimo: v, maximo: v };
+        let t0 = 1_800_000_000;
+        // Two 10-minute buckets, eight hours asleep, one more.
+        let libre = vec![p(t0, 5.0), p(t0 + 60, 7.0), p(t0 + 600, 4.0), p(t0 + 8 * 3600, 3.0)];
+        let limpiezas = vec![
+            Evento { ts: t0 + 30, tipo: "limpieza".into(), bytes: Some(1000), detalle: None },
+            Evento { ts: t0 + 40, tipo: "limpieza".into(), bytes: None, detalle: None },
+        ];
+        let h = historial_panel(&libre, &[], &limpiezas, None, Some(id_panel("ir:/monitor")));
+        let vs: Vec<_> = h.libre.iter().map(|p| p.v).collect();
+        assert_eq!(vs, vec![Some(6.0), Some(4.0), None, Some(3.0)]);
+        assert_eq!(h.limpiezas, vec![MarcaLimpieza { t: t0 + 30, bytes: 1000 }]);
+        assert!(h.proyeccion.is_none());
+        let json = serde_json::to_value(&h).unwrap();
+        assert!(json["libre"][2]["v"].is_null(), "a gap travels as null, never 0");
+        assert!(rutas_o_comandos(&json).is_empty());
     }
 }
