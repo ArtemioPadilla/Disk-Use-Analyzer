@@ -24,13 +24,15 @@ pub enum PaletaId {
     /// Okabe-Ito: categories stay distinguishable with colour blindness.
     Accesible,
     Monocromo,
+    /// The user's own colours (`Ajustes::personalizados`).
+    Personalizada,
 }
 
 pub type Rgb = [u8; 3];
 
 /// Colours for one palette, one per category. Free space is always white
 /// (`anillo::BLANCO`).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Colores {
     pub docker: Rgb,
     pub caches: Rgb,
@@ -64,6 +66,7 @@ impl PaletaId {
             PaletaId::Pastel => "Pastel",
             PaletaId::Accesible => "Accesible (daltonismo)",
             PaletaId::Monocromo => "Monocromo",
+            PaletaId::Personalizada => "Personalizados",
         }
     }
 
@@ -87,6 +90,8 @@ impl PaletaId {
                 tuyo: [0xcc, 0x79, 0xa7],
                 resto: [0x99, 0x99, 0x99],
             },
+            // Without its colours (`Ajustes::colores` has them), the default.
+            PaletaId::Personalizada => PaletaId::Sistema.colores(),
             PaletaId::Monocromo => Colores {
                 docker: [0x5e, 0x65, 0x72],
                 caches: [0x7c, 0x83, 0x91],
@@ -125,6 +130,58 @@ pub struct Ajustes {
     pub atajo: Atajo,
     /// What `avisos::VigiaSalud` already notified.
     pub salud_avisada: SaludAvisada,
+    /// The colours of `PaletaId::Personalizada`.
+    pub personalizados: Option<Colores>,
+    /// Tint the free gap by state: white, amber when low, red when critical.
+    pub tono_estado: bool,
+}
+
+/// `#RGB`, `#RRGGBB`, with or without `#`.
+pub fn hex_a_rgb(texto: &str) -> Option<Rgb> {
+    let h = texto.trim().trim_start_matches('#');
+    if !h.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let canal = |s: &str| u8::from_str_radix(s, 16).ok();
+    match h.len() {
+        3 => {
+            let d: Vec<String> = h.chars().map(|c| format!("{c}{c}")).collect();
+            Some([canal(&d[0])?, canal(&d[1])?, canal(&d[2])?])
+        }
+        6 => Some([canal(&h[0..2])?, canal(&h[2..4])?, canal(&h[4..6])?]),
+        _ => None,
+    }
+}
+
+pub fn rgb_a_hex(c: Rgb) -> String {
+    format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
+}
+
+impl Colores {
+    /// "#docker #caches #tuyo #resto", as the dialog shows them.
+    pub fn a_texto(&self) -> String {
+        [self.docker, self.caches, self.tuyo, self.resto]
+            .map(rgb_a_hex)
+            .join(" ")
+    }
+
+    /// Four colours separated by spaces or commas, in that order.
+    pub fn de_texto(texto: &str) -> Option<Colores> {
+        let v: Vec<Rgb> = texto
+            .split(|c: char| c.is_whitespace() || c == ',')
+            .filter(|p| !p.is_empty())
+            .map(hex_a_rgb)
+            .collect::<Option<_>>()?;
+        match v[..] {
+            [docker, caches, tuyo, resto] => Some(Colores {
+                docker,
+                caches,
+                tuyo,
+                resto,
+            }),
+            _ => None,
+        }
+    }
 }
 
 /// The shortcuts offered for the panel. All end in D (for Disco); an unknown
@@ -181,6 +238,14 @@ impl Atajo {
 pub const INTERVALOS: [u64; 4] = [2, 5, 10, 30];
 
 impl Ajustes {
+    /// The colours in use: the palette's, or the user's own.
+    pub fn colores(&self) -> Colores {
+        match (self.paleta, self.personalizados) {
+            (PaletaId::Personalizada, Some(c)) => c,
+            (p, _) => p.colores(),
+        }
+    }
+
     /// The reading interval, falling back to 5 s for a value not offered (a
     /// hand-edited file must not make the app poll every millisecond).
     pub fn intervalo(&self) -> std::time::Duration {
@@ -203,6 +268,8 @@ impl Default for Ajustes {
             intervalo_s: 5,
             atajo: Atajo::Ninguno,
             salud_avisada: SaludAvisada::default(),
+            personalizados: None,
+            tono_estado: false,
         }
     }
 }
@@ -352,6 +419,8 @@ mod tests {
                 avisos: 0b101,
                 escalon_vida: Some(5),
             },
+            personalizados: Some(PaletaId::Pastel.colores()),
+            tono_estado: true,
         };
         a.guardar(&d).unwrap();
         assert_eq!(Ajustes::cargar(&d), a);
@@ -442,7 +511,7 @@ mod tests {
             dias_historial: 7,
             intervalo_s: 10,
             atajo: Atajo::CtrlOpcionD,
-            salud_avisada: SaludAvisada::default(),
+            ..Ajustes::default()
         };
         let otros = vec![(
             "reglas".to_string(),
@@ -482,5 +551,38 @@ mod tests {
         assert!(importar(r#"{"ajustes":{}}"#).is_err());
         assert!(importar(r#"[1,2]"#).is_err());
         assert!(importar(r#"{"version":1,"ajustes":{"paleta":"Fucsia"}}"#).is_err());
+    }
+
+    #[test]
+    fn hex_en_todas_sus_formas() {
+        assert_eq!(hex_a_rgb("#0a84ff"), Some([0x0a, 0x84, 0xff]));
+        assert_eq!(hex_a_rgb("0A84FF"), Some([0x0a, 0x84, 0xff]));
+        assert_eq!(hex_a_rgb("#f80"), Some([0xff, 0x88, 0x00]));
+        assert_eq!(hex_a_rgb(" abc "), Some([0xaa, 0xbb, 0xcc]));
+        for malo in ["", "#", "#12", "#12345", "#gggggg", "#+1+2+3", "#1234567"] {
+            assert_eq!(hex_a_rgb(malo), None, "{malo}");
+        }
+        assert_eq!(rgb_a_hex([0x0a, 0x84, 0xff]), "#0a84ff");
+    }
+
+    #[test]
+    fn los_colores_personalizados_van_y_vuelven_como_texto() {
+        let c = PaletaId::Accesible.colores();
+        assert_eq!(Colores::de_texto(&c.a_texto()), Some(c));
+        assert_eq!(Colores::de_texto("#fff, #000, #f00, #0f0").map(|c| c.caches), Some([0, 0, 0]));
+        assert_eq!(Colores::de_texto("#fff #000 #f00"), None, "four, not three");
+        assert_eq!(Colores::de_texto("#fff #000 #f00 rojo"), None);
+    }
+
+    #[test]
+    fn la_paleta_personalizada_usa_los_colores_guardados() {
+        let mut a = Ajustes::default();
+        let propios = Colores::de_texto("#111 #222 #333 #444").unwrap();
+        a.personalizados = Some(propios);
+        assert_eq!(a.colores(), PaletaId::Sistema.colores(), "chosen palette wins");
+        a.paleta = PaletaId::Personalizada;
+        assert_eq!(a.colores(), propios);
+        a.personalizados = None;
+        assert_eq!(a.colores(), PaletaId::Sistema.colores());
     }
 }

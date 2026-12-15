@@ -16,6 +16,7 @@ pub mod avisos;
 pub mod barra;
 pub mod categorias;
 pub mod desglose;
+pub mod dialogo;
 pub mod disk;
 pub mod estado;
 pub mod estado_panel;
@@ -347,7 +348,7 @@ fn iniciar_analisis(
 }
 
 fn icono_anillo(uso: &DiskUsage, reparto: &Reparto, ajustes: &Ajustes) -> Option<Image<'static>> {
-    let t = anillo::trozos(uso, reparto, &ajustes.paleta.colores());
+    let t = anillo::trozos(uso, reparto, &ajustes.colores());
     Image::from_bytes(&anillo::png(&t)?).ok()
 }
 
@@ -407,8 +408,14 @@ impl Pintor {
             Some(v) => (v, Reparto::default()),
             None => (uso, *self.reparto.lock().unwrap()),
         };
-        let mut trozos = anillo::trozos(uso, &reparto, &ajustes.paleta.colores());
+        let mut trozos = anillo::trozos(uso, &reparto, &ajustes.colores());
         let mut titulo = ajustes.texto(gb(uso.available), uso.percent);
+        if ajustes.tono_estado {
+            anillo::tenir_libre(
+                &mut trozos,
+                anillo::color_libre(estado::classify(*uso)),
+            );
+        }
         if self.pausado.load(Ordering::SeqCst) {
             trozos = anillo::atenuar(&trozos);
             titulo = if titulo.is_empty() {
@@ -539,6 +546,7 @@ struct Mando {
     intervalo_items: Vec<CheckMenuItem<tauri::Wry>>,
     pausa_item: CheckMenuItem<tauri::Wry>,
     atajo_items: Vec<CheckMenuItem<tauri::Wry>>,
+    tono_item: CheckMenuItem<tauri::Wry>,
 }
 
 /// The readers, what they last read, and what is on screen.
@@ -619,7 +627,7 @@ fn estado_actual(app: &tauri::AppHandle) -> Option<EstadoPanel> {
     let vista = app.try_state::<Arc<Vista>>()?;
     let pintor = app.try_state::<Arc<Pintor>>()?;
     let reparto = *pintor.reparto.lock().unwrap();
-    let colores = pintor.ajustes.lock().unwrap().paleta.colores();
+    let colores = pintor.ajustes.lock().unwrap().colores();
     let ultimas = muestreo.ultimas.lock().unwrap().clone();
     let foto = vista.foto();
     let version = app.package_info().version.to_string();
@@ -1130,13 +1138,50 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
     } else if let Some(i) = eleccion("paleta:").filter(|i| *i < PaletaId::TODAS.len()) {
         marcar_uno(&m.paleta_items, i);
         m.ajustes.lock().unwrap().paleta = PaletaId::TODAS[i];
+    } else if id == "paleta:personalizados" {
+        let actuales = *m.ajustes.lock().unwrap();
+        let antes = PaletaId::TODAS
+            .iter()
+            .position(|p| *p == actuales.paleta)
+            .unwrap_or(PaletaId::TODAS.len());
+        let pedido = dialogo::pedir_texto(
+            "Colores personalizados",
+            "Cuatro colores en hexadecimal, separados por espacios, en este orden: \
+             Docker, cachés, tus archivos, sistema y otros.",
+            &actuales.colores().a_texto(),
+        );
+        match pedido.as_deref().map(ajustes::Colores::de_texto) {
+            Some(Some(c)) => {
+                marcar_uno(&m.paleta_items, PaletaId::TODAS.len());
+                let mut a = m.ajustes.lock().unwrap();
+                a.personalizados = Some(c);
+                a.paleta = PaletaId::Personalizada;
+            }
+            Some(None) => {
+                marcar_uno(&m.paleta_items, antes);
+                app.dialog()
+                    .message("Escribe cuatro colores como #0a84ff, separados por espacios.")
+                    .title("Esos colores no se entienden")
+                    .kind(MessageDialogKind::Warning)
+                    .show(|_| {});
+                return;
+            }
+            // Cancelled: the tick macOS flipped goes back.
+            None => {
+                marcar_uno(&m.paleta_items, antes);
+                return;
+            }
+        }
+    } else if id == "tono" {
+        let si = m.tono_item.is_checked().unwrap_or(false);
+        m.ajustes.lock().unwrap().tono_estado = si;
     }
-    if id.starts_with("etiqueta:") || id.starts_with("paleta:") {
+    if id.starts_with("etiqueta:") || id.starts_with("paleta:") || id == "tono" {
         let actuales = *m.ajustes.lock().unwrap();
         if let Some(dir) = m.dir_ajustes.as_deref() {
             let _ = actuales.guardar(dir);
         }
-        poner_puntos(&m.filas_categorias, &actuales.paleta.colores());
+        poner_puntos(&m.filas_categorias, &actuales.colores());
         if let (Some(uso), Some(pintor)) = (disk::read(), app.try_state::<Arc<Pintor>>()) {
             pintor.pintar(&uso);
         }
@@ -1446,7 +1491,7 @@ pub fn run() {
                         format!("categoria:{}", c.nombre()),
                         format!("{}\t…", c.nombre()),
                         true,
-                        icono_punto(*c, &ajustes_iniciales.paleta.colores()),
+                        icono_punto(*c, &ajustes_iniciales.colores()),
                     )
                     .map(|m| (*c, m))
                 })
@@ -1559,13 +1604,34 @@ pub fn run() {
                     )
                 })
                 .collect::<tauri::Result<Vec<_>>>()?;
+            // The user's own colours: the last of the palette ticks.
+            let mut paleta_items = paleta_items;
+            paleta_items.push(CheckMenuItem::with_id(
+                app,
+                "paleta:personalizados",
+                "Personalizados…",
+                true,
+                ajustes_iniciales.paleta == PaletaId::Personalizada,
+                None::<&str>,
+            )?);
+            let tono_item = CheckMenuItem::with_id(
+                app,
+                "tono",
+                "Tono según estado",
+                true,
+                ajustes_iniciales.tono_estado,
+                None::<&str>,
+            )?;
+            let sep_paleta = PredefinedMenuItem::separator(app)?;
             let etiqueta_menu = Submenu::with_items(
                 app,
                 "Mostrar junto al icono",
                 true,
                 &como_menu(&etiqueta_items),
             )?;
-            let paleta_menu = Submenu::with_items(app, "Colores", true, &como_menu(&paleta_items))?;
+            let mut filas_paleta = como_menu(&paleta_items);
+            filas_paleta.extend([&sep_paleta as &dyn IsMenuItem<tauri::Wry>, &tono_item]);
+            let paleta_menu = Submenu::with_items(app, "Colores", true, &filas_paleta)?;
             let titulo_desarrollo = titulo("Desarrollo")?;
             let proyectos_menu = Submenu::new(app, "Proyectos\t…", true)?;
             let worktrees_menu = Submenu::new(app, "Worktrees\t…", true)?;
@@ -1878,6 +1944,7 @@ pub fn run() {
                 intervalo_items,
                 pausa_item,
                 atajo_items: atajo_items.clone(),
+                tono_item,
             }));
             // After the tray exists: the shortcut opens the panel on it.
             let atajo = ajustes_iniciales.atajo;

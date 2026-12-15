@@ -47,6 +47,23 @@ pub const LIBRE_MINIMO: f64 = 0.08;
 /// finer change is invisible, and rounding lets the caller skip redrawing
 /// when nothing visible changed. Down, so the free gap that takes up the
 /// remainder can never come out under its minimum.
+/// The free gap's colour by state, for «Tono según estado»: white while
+/// there is room, amber when low, red when critical.
+pub fn color_libre(estado: crate::estado::Estado) -> Rgb {
+    match estado {
+        crate::estado::Estado::Critico => [0xff, 0x45, 0x3a],
+        crate::estado::Estado::Aviso => [0xff, 0xb3, 0x40],
+        _ => BLANCO,
+    }
+}
+
+/// Tints the free gap, which is always the last slice.
+pub fn tenir_libre(trozos: &mut [Trozo], color: Rgb) {
+    if let Some(t) = trozos.last_mut().filter(|t| t.color == BLANCO) {
+        t.color = color;
+    }
+}
+
 /// Opacity factor of a paused ring: still readable, clearly not live.
 pub const FACTOR_PAUSA: f64 = 0.4;
 
@@ -623,5 +640,19 @@ mod tests {
         assert_eq!(a[0].alfa, 102);
         assert_eq!(a[1].alfa, (f64::from(ALFA_SIN_DESGLOSAR) * FACTOR_PAUSA).round() as u8);
         assert_eq!((a[0].fraccion, a[0].color), (0.5, [1, 2, 3]));
+    }
+
+    #[test]
+    fn el_tono_por_estado_solo_tine_el_hueco_libre() {
+        use crate::estado::Estado;
+        let c = PaletaId::Sistema.colores();
+        let gb = 1u64 << 30;
+        let uso = DiskUsage { total: 100 * gb, used: 97 * gb, available: 3 * gb, purgeable: 0, percent: 97.0 };
+        let mut t = trozos(&uso, &Reparto::default(), &c);
+        let antes = t.clone();
+        tenir_libre(&mut t, color_libre(Estado::Critico));
+        assert_eq!(t.last().unwrap().color, [0xff, 0x45, 0x3a]);
+        assert_eq!(t[..t.len() - 1], antes[..antes.len() - 1]);
+        assert_eq!(color_libre(Estado::Ok), BLANCO);
     }
 }
