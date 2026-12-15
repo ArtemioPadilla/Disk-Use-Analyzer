@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::tray::{TrayIcon, TrayIconBuilder};
-use tauri::Manager;
+use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use tauri::{Emitter, Manager};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
@@ -17,28 +17,28 @@ pub mod categorias;
 pub mod desglose;
 pub mod disk;
 pub mod estado;
+pub mod estado_panel;
+pub mod iconos;
 pub mod liberar;
 pub mod memoria;
 pub mod menu_nativo;
+pub mod muestreo;
 pub mod notificar;
+pub mod panel;
 pub mod progreso;
 pub mod servidor;
+pub mod vista;
 
 use ajustes::{Ajustes, Etiqueta, PaletaId};
 use analisis::AnalisisManager;
 use categorias::{Categoria, Reparto};
 use disk::DiskUsage;
+use estado_panel::EstadoPanel;
 use liberar::Liberador;
+use muestreo::{Demanda, Despertador, Lector, Muestra, Pestana, Planificador, Ultimas};
+use panel::Panel;
 use servidor::Servidor;
-
-/// Disk usage costs 0.7 µs to read (measured) -- 5s is plenty responsive
-/// without needing any justification for the cost.
-const POLL_INTERVAL: Duration = Duration::from_secs(5);
-
-/// How often, in poller ticks, the swap culprit is re-measured. Finding it
-/// runs `top`, which samples for about a second, so it is not done on every
-/// 5-second tick — once a minute is plenty for something that changes slowly.
-const TICKS_POR_CULPABLE: u32 = 12;
+use vista::Vista;
 
 /// How often the category split is re-measured. It runs `du` over the cache
 /// folders (and, with Full Disk Access, the user's folders), which takes
@@ -181,6 +181,9 @@ fn poner_swap(
 /// The rows a scan touches.
 #[derive(Clone)]
 struct FilasAnalisis {
+    app: tauri::AppHandle,
+    vista: Arc<Vista>,
+    hay_motor: bool,
     menu: Menu<tauri::Wry>,
     analizar: Submenu<tauri::Wry>,
     estado: MenuItem<tauri::Wry>,
@@ -192,6 +195,42 @@ struct FilasAnalisis {
 }
 
 impl FilasAnalisis {
+    /// Writes the scan's buttons for the panel: the same ones the menu has
+    /// enabled right now.
+    fn publicar(&self, corriendo: bool) {
+        let libre = self.hay_motor && !corriendo;
+        let mut filas = vec![
+            vista::accion("analizar:disco", "Disco completo", libre),
+            vista::accion("analizar:personal", "Carpeta personal", libre),
+            vista::accion("analizar:elegir", "Elegir carpeta…", libre),
+        ];
+        if corriendo {
+            filas.push(vista::accion("cancelar", "Cancelar análisis", true));
+        }
+        filas.push(vista::accion(
+            "ultimo_informe",
+            "Ver último resultado",
+            analisis::ruta_informe().exists(),
+        ));
+        self.vista.poner_grupo(
+            vista::grupo::ANALISIS,
+            vista::GrupoVista {
+                filas,
+                ..vista::GrupoVista::default()
+            },
+        );
+        let mut a = self.vista.foto().analisis;
+        a.analizando = corriendo;
+        self.vista.poner_analisis(a);
+        avisar_panel(&self.app);
+    }
+
+    /// The status line, in the menu and in the panel.
+    fn poner_estado(&self, texto: &str, detalle: Option<&str>) {
+        let _ = self.estado.set_text(texto);
+        self.vista.poner_estado_analisis(texto, detalle);
+    }
+
     fn empieza(&self) {
         let _ = self.analizar.set_enabled(false);
         let _ = self.cancelar.set_enabled(true);
@@ -201,6 +240,7 @@ impl FilasAnalisis {
             &self.cancelar_puesta,
             Some("Cancelar análisis"),
         );
+        self.publicar(true);
     }
 
     fn termina(&self) {
@@ -208,6 +248,7 @@ impl FilasAnalisis {
         poner_fila(&self.menu, &self.detalle, &self.detalle_puesta, None);
         poner_fila(&self.menu, &self.cancelar, &self.cancelar_puesta, None);
         let _ = self.informe.set_enabled(analisis::ruta_informe().exists());
+        self.publicar(false);
     }
 }
 
@@ -242,7 +283,7 @@ fn iniciar_analisis(
     let inicio = manager.start(ruta, move |resultado| {
         let mut fin = terminado_fin.lock().unwrap();
         *fin = true;
-        let _ = filas_fin.estado.set_text(resultado.resumen());
+        filas_fin.poner_estado(&resultado.resumen(), None);
         filas_fin.termina();
         drop(fin);
         menu_nativo::aplicar(&app_fin);
@@ -259,9 +300,10 @@ fn iniciar_analisis(
             let poner = move |estado: &str, cuentas: Option<&str>| {
                 let fin = terminado.lock().unwrap();
                 if !*fin {
-                    let _ = filas.estado.set_text(estado);
+                    filas.poner_estado(estado, cuentas);
                     poner_fila(&filas.menu, &filas.detalle, &filas.detalle_puesta, cuentas);
                     menu_nativo::aplicar(&app);
+                    avisar_panel(&app);
                 }
                 !*fin
             };
@@ -285,7 +327,7 @@ fn iniciar_analisis(
                 p.parar();
             }
             filas.termina();
-            let _ = filas.estado.set_text(format!("No se pudo iniciar: {e}"));
+            filas.poner_estado(&format!("No se pudo iniciar: {e}"), None);
             menu_nativo::aplicar(app);
         }
     }
@@ -434,6 +476,405 @@ fn marcar_uno(items: &[CheckMenuItem<tauri::Wry>], elegido: usize) {
     }
 }
 
+/// What `despachar` needs to run a menu id.
+struct Mando {
+    etiqueta_items: Vec<CheckMenuItem<tauri::Wry>>,
+    paleta_items: Vec<CheckMenuItem<tauri::Wry>>,
+    ajustes: Arc<Mutex<Ajustes>>,
+    dir_ajustes: Option<std::path::PathBuf>,
+    filas_categorias: FilasCategorias,
+    arranque_item: CheckMenuItem<tauri::Wry>,
+    manager: Arc<AnalisisManager>,
+    servidor: Arc<Servidor>,
+    motor_web: Option<analisis::Motor>,
+    abrir_item: MenuItem<tauri::Wry>,
+    filas_analisis: FilasAnalisis,
+    liberador: Arc<Liberador>,
+    empaquetada: bool,
+}
+
+/// The readers, what they last read, and what is on screen.
+pub struct Muestreo {
+    pub ultimas: Arc<Mutex<Ultimas>>,
+    pub pausado: Arc<AtomicBool>,
+    pub demanda: Arc<Mutex<Demanda>>,
+    pub despertador: Despertador,
+    /// The disk and swap interval (B1 makes it a setting).
+    pub intervalo: Arc<Mutex<Duration>>,
+    planificador: Mutex<Option<Planificador>>,
+}
+
+fn culpables_del_swap() -> Option<muestreo::Culpables> {
+    memoria::medir_culpables(APPS_DE_SWAP)
+}
+
+impl Muestreo {
+    fn nuevo() -> Self {
+        let pausado = Arc::new(AtomicBool::new(false));
+        let demanda = Arc::new(Mutex::new(Demanda::default()));
+        let intervalo = Arc::new(Mutex::new(muestreo::INTERVALO_DISCO));
+        let lectores: Vec<Box<dyn Lector>> = vec![
+            Box::new(muestreo::LectorDisco {
+                leer: disk::read,
+                intervalo: Arc::clone(&intervalo),
+            }),
+            Box::new(muestreo::LectorSwap {
+                leer: memoria::swap_usado,
+                intervalo: Arc::clone(&intervalo),
+            }),
+            Box::new(muestreo::LectorCulpables {
+                swap: memoria::swap_usado,
+                medir: culpables_del_swap,
+                umbral: (memoria::UMBRAL_SWAP_GB * (1u64 << 30) as f64) as u64,
+                sin_nombre: false,
+                intervalo_rapido: Arc::clone(&intervalo),
+            }),
+        ];
+        let planificador =
+            Planificador::nuevo(lectores, Arc::clone(&pausado), Arc::clone(&demanda));
+        Muestreo {
+            ultimas: Arc::new(Mutex::new(Ultimas::default())),
+            pausado,
+            demanda,
+            despertador: planificador.despertador(),
+            intervalo,
+            planificador: Mutex::new(Some(planificador)),
+        }
+    }
+
+    fn arrancar(&self, salida: mpsc::Sender<Muestra>) {
+        if let Some(p) = self.planificador.lock().unwrap().take() {
+            p.arrancar(salida);
+        }
+    }
+}
+
+/// The swap submenu, for the panel.
+fn poner_vista_swap(vista: &Vista, texto: &str, filas: &[liberar::Fila]) {
+    vista.poner_grupo(
+        vista::grupo::SWAP,
+        vista::GrupoVista {
+            titulo: texto.to_string(),
+            resumen: None,
+            filas: liberar::a_vista(filas, &[]),
+        },
+    );
+}
+
+/// Everything the panel shows, right now.
+fn estado_actual(app: &tauri::AppHandle) -> Option<EstadoPanel> {
+    let muestreo = app.try_state::<Arc<Muestreo>>()?;
+    let vista = app.try_state::<Arc<Vista>>()?;
+    let pintor = app.try_state::<Arc<Pintor>>()?;
+    let reparto = *pintor.reparto.lock().unwrap();
+    let colores = pintor.ajustes.lock().unwrap().paleta.colores();
+    let ultimas = muestreo.ultimas.lock().unwrap().clone();
+    let foto = vista.foto();
+    let version = app.package_info().version.to_string();
+    Some(estado_panel::construir(estado_panel::Entrada {
+        ultimas: &ultimas,
+        reparto: &reparto,
+        reparto_medido: reparto != Reparto::default(),
+        colores: &colores,
+        foto: &foto,
+        version_app: &version,
+        pausado: muestreo.pausado.load(Ordering::SeqCst),
+        pestanas: vec![Pestana::Disco],
+        extras: estado_panel::Extras::default(),
+    }))
+}
+
+/// Sends the panel what changed, only while it is open: nobody reads it
+/// otherwise, and building it costs a copy of everything.
+pub fn avisar_panel(app: &tauri::AppHandle) {
+    let abierto = app.try_state::<Arc<Panel>>().is_some_and(|p| p.visible());
+    if !abierto {
+        return;
+    }
+    if let Some(e) = estado_actual(app) {
+        let _ = app.emit_to(panel::ETIQUETA, "panel:estado", e);
+    }
+}
+
+/// A left click on the icon: the panel, or the menu if the panel cannot open.
+fn clic_izquierdo(tray: &TrayIcon, rect: &tauri::Rect) {
+    #[cfg(target_os = "macos")]
+    {
+        let app = tray.app_handle();
+        let escala = app
+            .primary_monitor()
+            .ok()
+            .flatten()
+            .map(|m| m.scale_factor())
+            .unwrap_or(2.0);
+        if panel::alternar(app, Some(panel::caja_de(rect, escala))) {
+            return;
+        }
+    }
+    let _ = rect;
+    abrir_menu_nativo(tray);
+}
+
+fn abrir_menu_nativo(tray: &TrayIcon) {
+    let _ = tray.with_inner_tray_icon(|t| t.show_menu());
+}
+
+// ---------------------------------------------------------------------------
+// The panel's commands. Only these, and the `panel:estado` event, are what its
+// webview may use (`capabilities/panel.json`).
+
+#[tauri::command]
+fn estado_panel(app: tauri::AppHandle) -> Result<EstadoPanel, String> {
+    estado_actual(&app).ok_or_else(|| "La app aún está arrancando".to_string())
+}
+
+/// A button of the panel. `id` is the token the panel got; it runs only if it
+/// stands for a menu id the menu offers right now.
+#[tauri::command]
+fn accion(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    let vista = app
+        .try_state::<Arc<Vista>>()
+        .ok_or_else(|| "La app aún está arrancando".to_string())?;
+    let Some(real) = vista::resolver(&vista.foto(), &id) else {
+        eprintln!("El panel pidió una acción que el menú no ofrece ahora: {id}");
+        return Err("Esa acción ya no está disponible".into());
+    };
+    let a = app.clone();
+    app.run_on_main_thread(move || despachar(&a, &real))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn icono_app(app: tauri::AppHandle, id: String) -> Option<String> {
+    app.try_state::<Arc<iconos::Iconos>>()?.data_url(&id)
+}
+
+#[tauri::command]
+fn pedir_alto(app: tauri::AppHandle, px: f64) {
+    #[cfg(target_os = "macos")]
+    panel::ajustar_alto(&app, px);
+    let _ = (app, px);
+}
+
+#[tauri::command]
+fn pestana(app: tauri::AppHandle, pestana: Pestana) {
+    if let Some(p) = app.try_state::<Arc<Panel>>() {
+        p.pestana(pestana);
+        p.despertador.despertar();
+    }
+}
+
+#[tauri::command]
+fn cerrar_panel(app: tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    panel::ocultar(&app);
+    let _ = app;
+}
+
+#[tauri::command]
+fn abrir_menu(app: tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    panel::ocultar(&app);
+    if let Some(tray) = app.tray_by_id(menu_nativo::ID_BANDEJA) {
+        abrir_menu_nativo(&tray);
+    }
+}
+
+/// Runs a menu id: the one place the menu's clicks and the panel's buttons go.
+/// The panel only reaches here with an id `vista` says is offered right now.
+pub fn despachar(app: &tauri::AppHandle, id: &str) {
+    let Some(m) = app.try_state::<Arc<Mando>>() else {
+        return;
+    };
+    let m = Arc::clone(&m);
+    let empaquetada = m.empaquetada;
+    let eleccion = |prefijo: &str| {
+        id.strip_prefix(prefijo)
+            .and_then(|n| n.parse::<usize>().ok())
+    };
+    if let Some(i) = eleccion("etiqueta:").filter(|i| *i < Etiqueta::TODAS.len()) {
+        marcar_uno(&m.etiqueta_items, i);
+        m.ajustes.lock().unwrap().etiqueta = Etiqueta::TODAS[i];
+    } else if let Some(i) = eleccion("paleta:").filter(|i| *i < PaletaId::TODAS.len()) {
+        marcar_uno(&m.paleta_items, i);
+        m.ajustes.lock().unwrap().paleta = PaletaId::TODAS[i];
+    }
+    if id.starts_with("etiqueta:") || id.starts_with("paleta:") {
+        let actuales = *m.ajustes.lock().unwrap();
+        if let Some(dir) = m.dir_ajustes.as_deref() {
+            let _ = actuales.guardar(dir);
+        }
+        poner_puntos(&m.filas_categorias, &actuales.paleta.colores());
+        if let (Some(uso), Some(pintor)) = (disk::read(), app.try_state::<Arc<Pintor>>()) {
+            pintor.pintar(&uso);
+        }
+        return;
+    }
+    if id == "arranque" {
+        // macOS already flipped the tick; apply whatever
+        // it now shows, then re-read the real state so the
+        // tick never lies if the change failed.
+        let auto = app.autolaunch();
+        let quiere = m.arranque_item.is_checked().unwrap_or(false);
+        let _ = if quiere {
+            auto.enable()
+        } else {
+            auto.disable()
+        };
+        let _ = m
+            .arranque_item
+            .set_checked(auto.is_enabled().unwrap_or(false));
+    } else if id == "quit" {
+        // El servidor web también: lo arrancamos nosotros,
+        // así que no debe sobrevivirnos ocupando su puerto.
+        m.servidor.kill_blocking();
+        // Block briefly (bounded by KILL_REAP_TIMEOUT)
+        // so the scan's process group is confirmed dead
+        // before the app actually tears down -- "no
+        // orphans on quit" has to hold regardless of
+        // whether RunEvent::ExitRequested also fires.
+        m.manager.kill_blocking();
+        app.exit(0);
+    } else if let Some(que) = id.strip_prefix(liberar::PREFIJO) {
+        let Some(pintor) = app.try_state::<Arc<Pintor>>() else {
+            return;
+        };
+        let (al_empezar, al_avanzar, al_terminar) = (
+            Arc::clone(&pintor),
+            Arc::clone(&pintor),
+            Arc::clone(&pintor),
+        );
+        m.liberador.pedir(
+            que,
+            move || al_empezar.animar(),
+            move |fraccion| {
+                al_avanzar.llenar(fraccion);
+                // The commands ended: what they freed is
+                // known to Docker and to `du` right now.
+                if fraccion.is_none() {
+                    let _ = al_avanzar.remedir.try_send(());
+                }
+            },
+            move |hecho| {
+                al_terminar.parar();
+                // Docker's image has finished shrinking, and
+                // what is not Docker comes out of its size.
+                if hecho.docker {
+                    let _ = al_terminar.remedir.try_send(());
+                }
+                let (titulo, cuerpo) = liberar::aviso_final(hecho);
+                notificar::enviar(empaquetada, &titulo, &cuerpo);
+                if let Some(uso) = disk::read() {
+                    al_terminar.pintar(&uso);
+                }
+            },
+        );
+    } else if let Some(que) = id.strip_prefix(liberar::PREFIJO_EXTERNO) {
+        let home = std::env::var("HOME").unwrap_or_default();
+        if let Some(destino) = liberar::externo_de(que, &home) {
+            let _ = if destino.starts_with('/') {
+                tauri_plugin_opener::open_path(destino, None::<&str>)
+            } else {
+                tauri_plugin_opener::open_url(destino, None::<&str>)
+            };
+        }
+    } else if id == "abrir" || id.starts_with(liberar::PREFIJO_ANALIZADOR) {
+        let pagina = id
+            .strip_prefix(liberar::PREFIJO_ANALIZADOR)
+            .unwrap_or("/")
+            .to_string();
+        // Arrancar FastAPI lleva varios segundos, así que
+        // el ítem lo dice en vez de parecer que el clic no
+        // hizo nada.
+        let volver = m.abrir_item.clone();
+        let _ = m.abrir_item.set_text("Arrancando el analizador…");
+        let _ = m.abrir_item.set_enabled(false);
+        m.servidor.abrir(m.motor_web.as_ref(), move |resultado| {
+            let _ = volver.set_enabled(true);
+            match resultado {
+                Ok(url) => {
+                    let _ = volver.set_text("Abrir analizador completo");
+                    let _ =
+                        tauri_plugin_opener::open_url(liberar::url_en(&url, &pagina), None::<&str>);
+                }
+                Err(e) => {
+                    let _ = volver.set_text(format!("No se pudo abrir: {e}"));
+                }
+            }
+        });
+    } else if let Some(que) = id.strip_prefix(liberar::PREFIJO_VER_APP) {
+        if let Some(ruta) = m.liberador.ruta_de_app(que) {
+            let _ = tauri_plugin_opener::reveal_item_in_dir(ruta);
+        }
+    } else if let Some(que) = id.strip_prefix(liberar::PREFIJO_CERRAR) {
+        let que = que.to_string();
+        app.dialog()
+            .message(
+                "Se cierra como si eligieras Salir: te preguntará si quieres \
+                     guardar lo que tengas abierto.\n\nEl swap puede tardar en \
+                     bajar. Si no baja, solo se libera al reiniciar.",
+            )
+            .title(format!("¿Cerrar {que}?"))
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                "Cerrar".into(),
+                "Cancelar".into(),
+            ))
+            .show(move |acepta| {
+                if acepta && !memoria::cerrar(&que) {
+                    notificar::enviar(
+                        empaquetada,
+                        &format!("No se pudo cerrar {que}"),
+                        "Puede que ya estuviera cerrada.",
+                    );
+                }
+            });
+    } else if id == "cancelar" {
+        if m.manager.cancel() {
+            let _ = m.filas_analisis.cancelar.set_text("Cancelando…");
+            let _ = m.filas_analisis.cancelar.set_enabled(false);
+        }
+    } else if id == "ultimo_informe" {
+        let _ = tauri_plugin_opener::open_path(analisis::ruta_informe(), None::<&str>);
+    } else if id == "analizar:disco" {
+        iniciar_analisis(
+            app,
+            &m.manager,
+            &m.filas_analisis,
+            &m.liberador,
+            std::path::Path::new(analisis::RUTA_DISCO),
+            "disco completo",
+        );
+    } else if id == "analizar:personal" {
+        let home = std::env::var("HOME").unwrap_or_default();
+        iniciar_analisis(
+            app,
+            &m.manager,
+            &m.filas_analisis,
+            &m.liberador,
+            std::path::Path::new(&home),
+            "carpeta personal",
+        );
+    } else if id == "analizar:elegir" {
+        let (app, manager, filas, liberador) = (
+            app.clone(),
+            Arc::clone(&m.manager),
+            m.filas_analisis.clone(),
+            Arc::clone(&m.liberador),
+        );
+        app.clone().dialog().file().pick_folder(move |carpeta| {
+            let Some(ruta) = carpeta.and_then(|c| c.into_path().ok()) else {
+                return;
+            };
+            let nombre = ruta
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| ruta.to_string_lossy().into_owned());
+            iniciar_analisis(&app, &manager, &filas, &liberador, &ruta, &nombre);
+        });
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -443,7 +884,17 @@ pub fn run() {
             MacosLauncher::LaunchAgent,
             None,
         ))
+        .invoke_handler(tauri::generate_handler![
+            estado_panel,
+            accion,
+            icono_app,
+            pedir_alto,
+            pestana,
+            cerrar_panel,
+            abrir_menu
+        ])
         .setup(|app| {
+            app.manage(Arc::new(iconos::Iconos::default()));
             // A menu bar app must not appear in the Dock or Cmd+Tab.
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -669,14 +1120,19 @@ pub fn run() {
             // just the "quit" menu item.
             app.manage(Arc::clone(&manager));
             app.manage(Arc::clone(&servidor));
+            let vista = Arc::new(Vista::default());
+            app.manage(Arc::clone(&vista));
             let liberador = Liberador::new(
                 app.handle().clone(),
                 filas_categorias.clone(),
                 seguro_item,
-                proyectos_menu,
-                worktrees_menu,
-                ambientes_menu,
+                liberar::Desarrollo {
+                    proyectos: proyectos_menu,
+                    worktrees: worktrees_menu,
+                    ambientes: ambientes_menu,
+                },
                 motor.clone(),
+                Arc::clone(&vista),
             );
 
             // Decirlo desde el arranque, no solo al pulsar: sin motor, el
@@ -695,9 +1151,10 @@ pub fn run() {
                     .set_text("Sin acceso total al disco: el análisis saldrá incompleto");
             }
 
+            // Left click opens the panel; the menu stays on right click.
             let mut tray_builder = TrayIconBuilder::with_id(menu_nativo::ID_BANDEJA)
                 .menu(&menu)
-                .show_menu_on_left_click(true);
+                .show_menu_on_left_click(false);
             let icono_inicial = lectura_inicial
                 .as_ref()
                 .and_then(|u| icono_anillo(u, &Reparto::default(), &ajustes_iniciales));
@@ -712,230 +1169,60 @@ pub fn run() {
                 }
             }
 
-            let tray = {
-                let manager = Arc::clone(&manager);
-                let servidor = Arc::clone(&servidor);
-                let motor_web = motor.clone();
-                let abrir_item = abrir_item.clone();
-                let arranque_item = arranque_item.clone();
-                let filas_analisis = FilasAnalisis {
-                    menu: menu.clone(),
-                    analizar: analizar_menu.clone(),
-                    estado: estado_analisis_item.clone(),
-                    detalle: detalle_item.clone(),
-                    detalle_puesta: Arc::new(AtomicBool::new(false)),
-                    cancelar: cancelar_item.clone(),
-                    cancelar_puesta: Arc::new(AtomicBool::new(false)),
-                    informe: informe_item.clone(),
-                };
-                let ajustes = Arc::clone(&ajustes);
-                let dir_ajustes = dir_ajustes.clone();
-                let liberador = Arc::clone(&liberador);
-                let filas_categorias = filas_categorias.clone();
-                tray_builder
-                    .on_menu_event(move |app, event| {
-                        let id = event.id().as_ref();
-                        let eleccion = |prefijo: &str| {
-                            id.strip_prefix(prefijo)
-                                .and_then(|n| n.parse::<usize>().ok())
-                        };
-                        if let Some(i) =
-                            eleccion("etiqueta:").filter(|i| *i < Etiqueta::TODAS.len())
-                        {
-                            marcar_uno(&etiqueta_items, i);
-                            ajustes.lock().unwrap().etiqueta = Etiqueta::TODAS[i];
-                        } else if let Some(i) =
-                            eleccion("paleta:").filter(|i| *i < PaletaId::TODAS.len())
-                        {
-                            marcar_uno(&paleta_items, i);
-                            ajustes.lock().unwrap().paleta = PaletaId::TODAS[i];
-                        }
-                        if id.starts_with("etiqueta:") || id.starts_with("paleta:") {
-                            let actuales = *ajustes.lock().unwrap();
-                            if let Some(dir) = dir_ajustes.as_deref() {
-                                let _ = actuales.guardar(dir);
-                            }
-                            poner_puntos(&filas_categorias, &actuales.paleta.colores());
-                            if let (Some(uso), Some(pintor)) =
-                                (disk::read(), app.try_state::<Arc<Pintor>>())
-                            {
-                                pintor.pintar(&uso);
-                            }
-                            return;
-                        }
-                        if event.id() == "arranque" {
-                            // macOS already flipped the tick; apply whatever
-                            // it now shows, then re-read the real state so the
-                            // tick never lies if the change failed.
-                            let auto = app.autolaunch();
-                            let quiere = arranque_item.is_checked().unwrap_or(false);
-                            let _ = if quiere {
-                                auto.enable()
-                            } else {
-                                auto.disable()
-                            };
-                            let _ = arranque_item.set_checked(auto.is_enabled().unwrap_or(false));
-                        } else if event.id() == "quit" {
-                            // El servidor web también: lo arrancamos nosotros,
-                            // así que no debe sobrevivirnos ocupando su puerto.
-                            servidor.kill_blocking();
-                            // Block briefly (bounded by KILL_REAP_TIMEOUT)
-                            // so the scan's process group is confirmed dead
-                            // before the app actually tears down -- "no
-                            // orphans on quit" has to hold regardless of
-                            // whether RunEvent::ExitRequested also fires.
-                            manager.kill_blocking();
-                            app.exit(0);
-                        } else if let Some(que) = id.strip_prefix(liberar::PREFIJO) {
-                            let Some(pintor) = app.try_state::<Arc<Pintor>>() else {
-                                return;
-                            };
-                            let (al_empezar, al_avanzar, al_terminar) = (
-                                Arc::clone(&pintor),
-                                Arc::clone(&pintor),
-                                Arc::clone(&pintor),
-                            );
-                            liberador.pedir(
-                                que,
-                                move || al_empezar.animar(),
-                                move |fraccion| {
-                                    al_avanzar.llenar(fraccion);
-                                    // The commands ended: what they freed is
-                                    // known to Docker and to `du` right now.
-                                    if fraccion.is_none() {
-                                        let _ = al_avanzar.remedir.try_send(());
-                                    }
-                                },
-                                move |hecho| {
-                                    al_terminar.parar();
-                                    // Docker's image has finished shrinking, and
-                                    // what is not Docker comes out of its size.
-                                    if hecho.docker {
-                                        let _ = al_terminar.remedir.try_send(());
-                                    }
-                                    let (titulo, cuerpo) = liberar::aviso_final(hecho);
-                                    notificar::enviar(empaquetada, &titulo, &cuerpo);
-                                    if let Some(uso) = disk::read() {
-                                        al_terminar.pintar(&uso);
-                                    }
-                                },
-                            );
-                        } else if let Some(que) = id.strip_prefix(liberar::PREFIJO_EXTERNO) {
-                            let home = std::env::var("HOME").unwrap_or_default();
-                            if let Some(destino) = liberar::externo_de(que, &home) {
-                                let _ = if destino.starts_with('/') {
-                                    tauri_plugin_opener::open_path(destino, None::<&str>)
-                                } else {
-                                    tauri_plugin_opener::open_url(destino, None::<&str>)
-                                };
-                            }
-                        } else if event.id() == "abrir"
-                            || id.starts_with(liberar::PREFIJO_ANALIZADOR)
-                        {
-                            let pagina = id
-                                .strip_prefix(liberar::PREFIJO_ANALIZADOR)
-                                .unwrap_or("/")
-                                .to_string();
-                            // Arrancar FastAPI lleva varios segundos, así que
-                            // el ítem lo dice en vez de parecer que el clic no
-                            // hizo nada.
-                            let volver = abrir_item.clone();
-                            let _ = abrir_item.set_text("Arrancando el analizador…");
-                            let _ = abrir_item.set_enabled(false);
-                            servidor.abrir(motor_web.as_ref(), move |resultado| {
-                                let _ = volver.set_enabled(true);
-                                match resultado {
-                                    Ok(url) => {
-                                        let _ = volver.set_text("Abrir analizador completo");
-                                        let _ = tauri_plugin_opener::open_url(
-                                            liberar::url_en(&url, &pagina),
-                                            None::<&str>,
-                                        );
-                                    }
-                                    Err(e) => {
-                                        let _ = volver.set_text(format!("No se pudo abrir: {e}"));
-                                    }
-                                }
-                            });
-                        } else if let Some(que) = id.strip_prefix(liberar::PREFIJO_VER_APP) {
-                            if let Some(ruta) = liberador.ruta_de_app(que) {
-                                let _ = tauri_plugin_opener::reveal_item_in_dir(ruta);
-                            }
-                        } else if let Some(que) = id.strip_prefix(liberar::PREFIJO_CERRAR) {
-                            let que = que.to_string();
-                            app.dialog()
-                                .message(
-                                    "Se cierra como si eligieras Salir: te preguntará si quieres \
-                                     guardar lo que tengas abierto.\n\nEl swap puede tardar en \
-                                     bajar. Si no baja, solo se libera al reiniciar.",
-                                )
-                                .title(format!("¿Cerrar {que}?"))
-                                .kind(MessageDialogKind::Warning)
-                                .buttons(MessageDialogButtons::OkCancelCustom(
-                                    "Cerrar".into(),
-                                    "Cancelar".into(),
-                                ))
-                                .show(move |acepta| {
-                                    if acepta && !memoria::cerrar(&que) {
-                                        notificar::enviar(
-                                            empaquetada,
-                                            &format!("No se pudo cerrar {que}"),
-                                            "Puede que ya estuviera cerrada.",
-                                        );
-                                    }
-                                });
-                        } else if event.id() == "cancelar" {
-                            if manager.cancel() {
-                                let _ = filas_analisis.cancelar.set_text("Cancelando…");
-                                let _ = filas_analisis.cancelar.set_enabled(false);
-                            }
-                        } else if event.id() == "ultimo_informe" {
-                            let _ = tauri_plugin_opener::open_path(
-                                analisis::ruta_informe(),
-                                None::<&str>,
-                            );
-                        } else if event.id() == "analizar:disco" {
-                            iniciar_analisis(
-                                app,
-                                &manager,
-                                &filas_analisis,
-                                &liberador,
-                                std::path::Path::new(analisis::RUTA_DISCO),
-                                "disco completo",
-                            );
-                        } else if event.id() == "analizar:personal" {
-                            let home = std::env::var("HOME").unwrap_or_default();
-                            iniciar_analisis(
-                                app,
-                                &manager,
-                                &filas_analisis,
-                                &liberador,
-                                std::path::Path::new(&home),
-                                "carpeta personal",
-                            );
-                        } else if event.id() == "analizar:elegir" {
-                            let (app, manager, filas, liberador) = (
-                                app.clone(),
-                                Arc::clone(&manager),
-                                filas_analisis.clone(),
-                                Arc::clone(&liberador),
-                            );
-                            app.clone().dialog().file().pick_folder(move |carpeta| {
-                                let Some(ruta) = carpeta.and_then(|c| c.into_path().ok()) else {
-                                    return;
-                                };
-                                let nombre = ruta
-                                    .file_name()
-                                    .map(|n| n.to_string_lossy().into_owned())
-                                    .unwrap_or_else(|| ruta.to_string_lossy().into_owned());
-                                iniciar_analisis(
-                                    &app, &manager, &filas, &liberador, &ruta, &nombre,
-                                );
-                            });
-                        }
-                    })
-                    .build(app)?
+            let filas_analisis = FilasAnalisis {
+                app: app.handle().clone(),
+                vista: Arc::clone(&vista),
+                hay_motor,
+                menu: menu.clone(),
+                analizar: analizar_menu.clone(),
+                estado: estado_analisis_item.clone(),
+                detalle: detalle_item.clone(),
+                detalle_puesta: Arc::new(AtomicBool::new(false)),
+                cancelar: cancelar_item.clone(),
+                cancelar_puesta: Arc::new(AtomicBool::new(false)),
+                informe: informe_item.clone(),
             };
+            filas_analisis.publicar(false);
+            let _ = estado_analisis_item
+                .text()
+                .map(|t| vista.poner_estado_analisis(&t, None));
+            vista.poner_grupo(
+                vista::grupo::PIE,
+                vista::GrupoVista {
+                    filas: vec![vista::accion("abrir", "Abrir analizador completo", true)],
+                    ..vista::GrupoVista::default()
+                },
+            );
+            app.manage(Arc::new(Mando {
+                etiqueta_items,
+                paleta_items,
+                ajustes: Arc::clone(&ajustes),
+                dir_ajustes: dir_ajustes.clone(),
+                filas_categorias: filas_categorias.clone(),
+                arranque_item: arranque_item.clone(),
+                manager: Arc::clone(&manager),
+                servidor: Arc::clone(&servidor),
+                motor_web: motor.clone(),
+                abrir_item: abrir_item.clone(),
+                filas_analisis,
+                liberador: Arc::clone(&liberador),
+                empaquetada,
+            }));
+
+            let tray = tray_builder
+                .on_menu_event(|app, event| despachar(app, event.id().as_ref()))
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        rect,
+                        ..
+                    } = event
+                    {
+                        clic_izquierdo(tray, &rect);
+                    }
+                })
+                .build(app)?;
 
             let (pide_remedir, pedidos_remedir) = mpsc::sync_channel(1);
             let pintor = Arc::new(Pintor {
@@ -991,69 +1278,89 @@ pub fn run() {
                 });
             }
 
-            // Background poller: refresh the texts and the ring every tick;
-            // `Pintor` only touches the tray when something visible changed.
+            // Readers on a scheduler, and one consumer that keeps the latest of
+            // each and refreshes the menu, the ring, the alerts and the panel.
+            let muestreo = Arc::new(Muestreo::nuevo());
+            app.manage(Arc::clone(&muestreo));
+            let panel = Arc::new(Panel::new(
+                Arc::clone(&muestreo.demanda),
+                muestreo.despertador.clone(),
+            ));
+            app.manage(Arc::clone(&panel));
+            #[cfg(target_os = "macos")]
+            panel::vigilar(app.handle().clone());
             {
+                let (tx, rx) = mpsc::channel();
+                muestreo.arrancar(tx);
                 let pintor = Arc::clone(&pintor);
                 let libre_item = libre_item.clone();
                 let filas_categorias = filas_categorias.clone();
                 let app_poller = app.handle().clone();
                 let swap_menu = swap_menu.clone();
+                let vista = Arc::clone(&vista);
+                let muestreo = Arc::clone(&muestreo);
                 let mut filas_swap = liberar::filas_swap(&[]);
                 let libre_inicial = lectura_inicial.map(|u| gb(u.available)).unwrap_or(f64::MAX);
                 let (mut vigia, aviso_inicial) = avisos::Vigia::al_arrancar(libre_inicial);
                 let mut culpable: Option<String> = None;
-                let mut tick: u32 = 0;
                 std::thread::spawn(move || {
-                    let notificar = |aviso: &avisos::Aviso, culpable: &Option<String>| {
-                        let swap_gb = memoria::swap_usado().map(gb).unwrap_or(0.0);
-                        let swap = culpable
-                            .as_deref()
-                            .filter(|_| swap_gb >= memoria::UMBRAL_SWAP_GB)
-                            .map(|app| (swap_gb, app));
-                        let (titulo, cuerpo) = avisos::texto(aviso, swap);
-                        notificar::enviar(empaquetada, &titulo, &cuerpo);
-                    };
+                    let notificar =
+                        |aviso: &avisos::Aviso, culpable: &Option<String>, swap: u64| {
+                            let swap_gb = gb(swap);
+                            let swap = culpable
+                                .as_deref()
+                                .filter(|_| swap_gb >= memoria::UMBRAL_SWAP_GB)
+                                .map(|app| (swap_gb, app));
+                            let (titulo, cuerpo) = avisos::texto(aviso, swap);
+                            notificar::enviar(empaquetada, &titulo, &cuerpo);
+                        };
                     if let Some(aviso) = aviso_inicial {
                         culpable = memoria::medir_culpables(0).and_then(|(app, _)| app);
-                        notificar(&aviso, &culpable);
+                        notificar(&aviso, &culpable, memoria::swap_usado().unwrap_or(0));
                     }
-                    loop {
-                        std::thread::sleep(POLL_INTERVAL);
-                        tick = tick.wrapping_add(1);
-                        let swap_gb = memoria::swap_usado().map(gb).unwrap_or(0.0);
-                        if swap_gb >= memoria::UMBRAL_SWAP_GB {
-                            if culpable.is_none() || tick.is_multiple_of(TICKS_POR_CULPABLE) {
-                                let (app, cerrables) =
-                                    memoria::medir_culpables(APPS_DE_SWAP).unwrap_or_default();
-                                culpable = app;
-                                poner_swap(&app_poller, &swap_menu, &mut filas_swap, &cerrables);
-                            }
-                        } else {
-                            culpable = None;
-                            poner_swap(&app_poller, &swap_menu, &mut filas_swap, &[]);
-                        }
-                        let _ = swap_menu.set_text(memoria::texto_swap(swap_gb));
-                        match disk::read() {
-                            Some(usage) => {
-                                let _ = libre_item.set_text(texto_libre(&usage));
-                                let reparto = *pintor.reparto.lock().unwrap();
-                                if reparto != Reparto::default() {
-                                    for (c, item) in &filas_categorias {
-                                        let _ =
-                                            item.set_text(categorias::fila(*c, &usage, &reparto));
+                    // Several readers come due together: handle all that is
+                    // waiting, then touch the menu once.
+                    while let Ok(primera) = rx.recv() {
+                        let mut lote = vec![primera];
+                        lote.extend(rx.try_iter());
+                        for m in lote {
+                            muestreo.ultimas.lock().unwrap().guardar(&m);
+                            match m {
+                                Muestra::Swap(bytes) => {
+                                    let texto = memoria::texto_swap(gb(bytes));
+                                    let _ = swap_menu.set_text(&texto);
+                                    poner_vista_swap(&vista, &texto, &filas_swap);
+                                }
+                                Muestra::Culpables((app, cerrables)) => {
+                                    culpable = app;
+                                    poner_swap(
+                                        &app_poller,
+                                        &swap_menu,
+                                        &mut filas_swap,
+                                        &cerrables,
+                                    );
+                                    let texto = swap_menu.text().unwrap_or_default();
+                                    poner_vista_swap(&vista, &texto, &filas_swap);
+                                }
+                                Muestra::Disco(usage) => {
+                                    let _ = libre_item.set_text(texto_libre(&usage));
+                                    let reparto = *pintor.reparto.lock().unwrap();
+                                    if reparto != Reparto::default() {
+                                        for (c, item) in &filas_categorias {
+                                            let _ = item
+                                                .set_text(categorias::fila(*c, &usage, &reparto));
+                                        }
                                     }
+                                    if let Some(aviso) = vigia.observar(gb(usage.available)) {
+                                        let swap = muestreo.ultimas.lock().unwrap().swap;
+                                        notificar(&aviso, &culpable, swap.unwrap_or(0));
+                                    }
+                                    pintor.pintar(&usage);
                                 }
-                                if let Some(aviso) = vigia.observar(gb(usage.available)) {
-                                    notificar(&aviso, &culpable);
-                                }
-                                pintor.pintar(&usage);
-                            }
-                            None => {
-                                let _ = libre_item.set_text("Libre: no disponible");
                             }
                         }
                         menu_nativo::aplicar(&app_poller);
+                        avisar_panel(&app_poller);
                     }
                 });
             }

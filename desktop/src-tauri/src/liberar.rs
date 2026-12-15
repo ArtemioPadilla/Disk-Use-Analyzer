@@ -25,6 +25,7 @@ use crate::analisis::Motor;
 use crate::categorias::{tamano, Categoria};
 use crate::disk;
 use crate::menu_nativo;
+use crate::vista::{self, AccionVista, FilaVista, GrupoVista, LimpiezaEnCurso, Vista};
 
 /// Prefix of the menu ids that run a cleanup.
 pub const PREFIJO: &str = "liberar:";
@@ -570,6 +571,33 @@ pub fn filas_swap(cerrables: &[(String, u64)]) -> Vec<Fila> {
     out
 }
 
+/// The same rows for the panel: each action keeps its menu id, and a cleanup
+/// carries its size and consequence from the engine's list.
+pub fn a_vista(filas: &[Fila], lista: &[Limpieza]) -> Vec<FilaVista> {
+    filas
+        .iter()
+        .map(|f| match f {
+            Fila::Texto(t) => FilaVista::Texto(t.clone()),
+            Fila::Separador => FilaVista::Separador,
+            Fila::Accion { id, texto } => {
+                let (titulo, detalle) = vista::partir_texto(texto);
+                let limpieza = id
+                    .strip_prefix(PREFIJO)
+                    .and_then(|que| lista.iter().find(|l| l.id == que));
+                FilaVista::Accion(AccionVista {
+                    id: id.clone(),
+                    titulo,
+                    detalle,
+                    bytes: limpieza.map(|l| l.space),
+                    consecuencia: limpieza.map(|l| l.consecuencia.clone()),
+                    admin: limpieza.is_some_and(|l| l.requiere_admin),
+                    habilitada: true,
+                })
+            }
+        })
+        .collect()
+}
+
 /// Replaces what a submenu shows.
 pub fn poner_filas(app: &AppHandle, submenu: &Submenu<Wry>, filas: &[Fila]) {
     if let Ok(viejos) = submenu.items() {
@@ -1084,6 +1112,13 @@ fn fila_o_espera(medida: bool, nombre: &str, fila: String) -> String {
     }
 }
 
+/// The Development section's submenus.
+pub struct Desarrollo {
+    pub proyectos: Submenu<Wry>,
+    pub worktrees: Submenu<Wry>,
+    pub ambientes: Submenu<Wry>,
+}
+
 /// The cleanups' place in the menu and their current list.
 pub struct Liberador {
     app: AppHandle,
@@ -1093,6 +1128,8 @@ pub struct Liberador {
     worktrees: Submenu<Wry>,
     ambientes: Submenu<Wry>,
     motor: Option<Motor>,
+    /// What the panel shows and may ask for: the same rows as the menu.
+    vista: Arc<Vista>,
     lista: Mutex<Vec<Limpieza>>,
     /// What comes from the slower measures: projects and the like.
     desarrollo: Mutex<Vec<Limpieza>>,
@@ -1112,11 +1149,15 @@ impl Liberador {
         app: AppHandle,
         categorias: Vec<(Categoria, Submenu<Wry>)>,
         fila_seguro: MenuItem<Wry>,
-        proyectos: Submenu<Wry>,
-        worktrees: Submenu<Wry>,
-        ambientes: Submenu<Wry>,
+        desarrollo: Desarrollo,
         motor: Option<Motor>,
+        vista: Arc<Vista>,
     ) -> Arc<Self> {
+        let Desarrollo {
+            proyectos,
+            worktrees,
+            ambientes,
+        } = desarrollo;
         let l = Arc::new(Liberador {
             app,
             categorias,
@@ -1125,6 +1166,7 @@ impl Liberador {
             worktrees,
             ambientes,
             motor,
+            vista,
             lista: Mutex::new(Vec::new()),
             desarrollo: Mutex::new(Vec::new()),
             desglose: Mutex::new(Vec::new()),
@@ -1160,15 +1202,31 @@ impl Liberador {
                 }
             }
             poner_filas(&self.app, submenu, &todas);
+            self.vista.poner_grupo(
+                clave(*c),
+                GrupoVista {
+                    titulo: c.nombre().to_string(),
+                    resumen: None,
+                    filas: a_vista(&todas, &con_desarrollo),
+                },
+            );
         }
         let (texto, activa) = match aviso {
             Some(a) => (a.to_string(), false),
             None => fila_seguro(lista),
         };
-        let _ = self.fila_seguro.set_text(texto);
+        let _ = self.fila_seguro.set_text(&texto);
         let _ = self.fila_seguro.set_enabled(activa);
+        self.vista.poner_grupo(
+            vista::grupo::SEGURO,
+            GrupoVista {
+                filas: vec![vista::accion(&format!("{PREFIJO}{TODO}"), &texto, activa)],
+                ..GrupoVista::default()
+            },
+        );
         self.poner_desarrollo(aviso);
         menu_nativo::aplicar(&self.app);
+        crate::avisar_panel(&self.app);
     }
 
     /// Where an app of the list lives, to show it in Finder. Only what the
@@ -1186,6 +1244,7 @@ impl Liberador {
     /// measure, so it arrives on its own, whenever it is ready; not during a
     /// cleanup, or before the caches are known, when the next measure will show it.
     pub fn poner_desglose(&self, filas: Vec<String>) {
+        self.vista.poner_desglose(filas.clone());
         *self.desglose.lock().unwrap() = filas;
         if self.caches_medidas.load(Ordering::SeqCst) && !self.ocupado.load(Ordering::SeqCst) {
             let lista = self.lista.lock().unwrap().clone();
@@ -1199,36 +1258,39 @@ impl Liberador {
         let medido = |modo: &str| medidos.contains(&modo);
         let espera = |modo: &str| aviso.or((!medido(modo)).then_some(MIDIENDO));
 
-        let _ = self.proyectos.set_text(fila_o_espera(
-            medido("--proyectos"),
-            "Proyectos",
-            fila_proyectos(&lista),
-        ));
-        poner_filas(
-            &self.app,
-            &self.proyectos,
-            &filas_proyectos(&lista, espera("--proyectos")),
-        );
-        let _ = self.worktrees.set_text(fila_o_espera(
-            medido("--worktrees"),
-            "Worktrees",
-            fila_worktrees(&lista),
-        ));
-        poner_filas(
-            &self.app,
-            &self.worktrees,
-            &filas_worktrees(&lista, espera("--worktrees")),
-        );
-        let _ = self.ambientes.set_text(fila_o_espera(
-            medido("--ambientes"),
-            "Ambientes",
-            fila_ambientes(&lista),
-        ));
-        poner_filas(
-            &self.app,
-            &self.ambientes,
-            &filas_ambientes(&lista, espera("--ambientes")),
-        );
+        let secciones = [
+            (
+                &self.proyectos,
+                vista::grupo::PROYECTOS,
+                fila_o_espera(medido("--proyectos"), "Proyectos", fila_proyectos(&lista)),
+                filas_proyectos(&lista, espera("--proyectos")),
+            ),
+            (
+                &self.worktrees,
+                vista::grupo::WORKTREES,
+                fila_o_espera(medido("--worktrees"), "Worktrees", fila_worktrees(&lista)),
+                filas_worktrees(&lista, espera("--worktrees")),
+            ),
+            (
+                &self.ambientes,
+                vista::grupo::AMBIENTES,
+                fila_o_espera(medido("--ambientes"), "Ambientes", fila_ambientes(&lista)),
+                filas_ambientes(&lista, espera("--ambientes")),
+            ),
+        ];
+        for (submenu, grupo, fila, filas) in secciones {
+            let _ = submenu.set_text(&fila);
+            poner_filas(&self.app, submenu, &filas);
+            let (titulo, resumen) = vista::partir_texto(&fila);
+            self.vista.poner_grupo(
+                grupo,
+                GrupoVista {
+                    titulo,
+                    resumen: resumen.filter(|r| r != "…"),
+                    filas: a_vista(&filas, &lista),
+                },
+            );
+        }
     }
 
     /// Re-measures and rebuilds the menu. Blocking: call it off the main
@@ -1342,6 +1404,11 @@ impl Liberador {
                         let texto = avance.texto();
                         let fraccion = avance.fraccion();
                         let _ = yo.fila_seguro.set_text(&texto);
+                        yo.vista.poner_limpieza(Some(LimpiezaEnCurso {
+                            texto: texto.clone(),
+                            fraccion: Some(fraccion),
+                        }));
+                        crate::avisar_panel(&yo.app);
                         menu_nativo::aplicar_con_barra(
                             &yo.app,
                             &texto,
@@ -1360,6 +1427,7 @@ impl Liberador {
                     if hecho.docker_antes.is_some() {
                         // Nothing is being deleted any more: the menu goes back
                         // to work while Docker takes its time.
+                        yo.vista.poner_limpieza(None);
                         yo.ocupado.store(false, Ordering::SeqCst);
                         // Measured again, not restored: the old list still
                         // offers what was just deleted.
@@ -1382,6 +1450,7 @@ impl Liberador {
                     }
                     // Before measuring again, which takes about ten seconds:
                     // the result is already known.
+                    yo.vista.poner_limpieza(None);
                     al_terminar(&hecho);
                     yo.poner(&[], Some("Midiendo lo que se puede liberar…"));
                     yo.ocupado.store(false, Ordering::SeqCst);

@@ -1,0 +1,996 @@
+//! What the panel shows, built from what the app already measured.
+//!
+//! `EstadoPanel` mirrors `web/src/panel/tipos.ts` field by field; a test
+//! compares the shape of an example against the frontend's fixture
+//! (`web/src/panel/fixtures/estado.json`), so neither side can change alone.
+//!
+//! Two rules hold here and are tested:
+//! - nothing carries a path or a shell command: the panel gets figures, texts
+//!   and opaque menu ids;
+//! - what could not be measured is `null`, never zero.
+
+use serde::Serialize;
+
+use crate::ajustes::{Colores, Rgb};
+use crate::categorias::{self, Categoria, Reparto};
+use crate::disk::DiskUsage;
+use crate::estado::{self, Estado};
+use crate::muestreo::{Pestana, Ultimas};
+use crate::vista::{self, AccionVista, FilaVista, Foto};
+
+pub const VERSION: u32 = 1;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Nivel {
+    Ok,
+    Aviso,
+    Critico,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AccionPanel {
+    pub id: String,
+    pub titulo: String,
+    pub detalle: Option<String>,
+    pub bytes: Option<u64>,
+    pub consecuencia: Option<String>,
+    pub admin: bool,
+    pub habilitada: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "tipo", rename_all = "lowercase")]
+pub enum FilaPanel {
+    Texto { texto: String },
+    Accion { accion: AccionPanel },
+    Separador,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CategoriaPanel {
+    pub id: &'static str,
+    pub nombre: &'static str,
+    pub bytes: Option<u64>,
+    pub color: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DiscoPanel {
+    pub total: u64,
+    pub libre: u64,
+    pub purgable: u64,
+    pub usado: u64,
+    pub porcentaje: f64,
+    pub estado: Nivel,
+    pub categorias: Vec<CategoriaPanel>,
+    pub dias_hasta_lleno: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GrupoPanel {
+    pub id: String,
+    pub titulo: String,
+    pub resumen: Option<String>,
+    pub color: Option<String>,
+    pub filas: Vec<FilaPanel>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Modo {
+    Inactivo,
+    Analizando,
+    Limpiando,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AnalisisPanel {
+    pub modo: Modo,
+    pub titulo: String,
+    pub detalle: Option<String>,
+    pub fraccion: Option<f64>,
+    pub acciones: Vec<AccionPanel>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SwapPanel {
+    pub bytes: Option<u64>,
+    pub texto: String,
+    pub filas: Vec<FilaPanel>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TipoVolumen {
+    Arranque,
+    Interno,
+    Externo,
+    Red,
+    Imagen,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct VolumenPanel {
+    pub id: String,
+    pub nombre: String,
+    pub tipo: TipoVolumen,
+    pub fs: String,
+    pub total: u64,
+    pub libre: u64,
+    pub cifrado: Option<bool>,
+    pub protocolo: Option<String>,
+    pub modelo: Option<String>,
+    pub disco: Option<String>,
+    pub sin_respuesta: bool,
+    pub acciones: Vec<AccionPanel>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Tasa {
+    pub lectura: f64,
+    pub escritura: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DiscoFisicoPanel {
+    pub id: String,
+    pub nombre: String,
+    pub volumenes: Vec<String>,
+    pub actual: Option<Tasa>,
+    pub serie: Vec<Option<Tasa>>,
+    pub leidos_total: u64,
+    pub escritos_total: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AppUso {
+    pub id: String,
+    pub nombre: String,
+    pub lectura: f64,
+    pub escritura: f64,
+    pub ver: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ActividadPanel {
+    pub actual: Option<Tasa>,
+    pub serie: Vec<Option<Tasa>>,
+    pub discos: Vec<DiscoFisicoPanel>,
+    pub apps: Option<Vec<AppUso>>,
+    pub apps_incompletas: bool,
+    pub monitor: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Veredicto {
+    Buena,
+    Desgastada,
+    Revisar,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SaludPanel {
+    pub disponible: bool,
+    pub nombre: Option<String>,
+    pub vida_restante: Option<u8>,
+    pub veredicto: Option<Veredicto>,
+    pub escrito: Option<u64>,
+    pub leido: Option<u64>,
+    pub temperatura_c: Option<i16>,
+    pub horas: Option<u64>,
+    pub ciclos: Option<u64>,
+    pub apagados_inesperados: Option<u64>,
+    pub errores_de_medio: Option<u64>,
+    pub repuesto: Option<u8>,
+    pub umbral_repuesto: Option<u8>,
+    pub avisos: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Punto {
+    pub t: i64,
+    pub v: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct MarcaLimpieza {
+    pub t: i64,
+    pub bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HistorialPanel {
+    pub libre: Vec<Punto>,
+    pub purgable: Vec<Punto>,
+    pub limpiezas: Vec<MarcaLimpieza>,
+    pub proyeccion: Option<Vec<Punto>>,
+    pub ver: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AppMemoria {
+    pub id: String,
+    pub nombre: String,
+    pub bytes: u64,
+    pub cerrar: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Presion {
+    Normal,
+    Aviso,
+    Critica,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HistorialMemoria {
+    pub memoria: Vec<Punto>,
+    pub swap: Vec<Punto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MemoriaPanel {
+    pub total: u64,
+    pub app: u64,
+    pub wired: u64,
+    pub comprimida: u64,
+    pub cache: u64,
+    pub libre: u64,
+    pub usada: u64,
+    pub presion: Option<Presion>,
+    pub swap: Option<u64>,
+    pub apps: Option<Vec<AppMemoria>>,
+    pub historial: Option<HistorialMemoria>,
+    pub monitor: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AppCpu {
+    pub id: String,
+    pub nombre: String,
+    pub porcentaje: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CpuPanel {
+    pub total: f64,
+    pub carga: [f64; 3],
+    pub nucleos: u32,
+    pub serie: Vec<Option<f64>>,
+    pub apps: Option<Vec<AppCpu>>,
+    pub historial: Option<Vec<Punto>>,
+    pub monitor: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PiePanel {
+    pub analizador: Option<String>,
+    pub avisos: Option<String>,
+    pub version: String,
+    pub actualizacion: Option<AccionPanel>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Actualizaciones {
+    pub activar: String,
+    pub desactivar: String,
+    pub activas: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Preset {
+    pub id: String,
+    pub titulo: String,
+    pub descripcion: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PrimeraVezPanel {
+    pub acceso_total: bool,
+    pub abrir_acceso_total: String,
+    pub notificaciones: String,
+    pub actualizaciones: Actualizaciones,
+    pub presets: Vec<Preset>,
+    pub terminar: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EstadoPanel {
+    pub version: u32,
+    pub idioma: &'static str,
+    pub pestanas: Vec<Pestana>,
+    pub pausado: bool,
+    pub disco: DiscoPanel,
+    pub grupos: Vec<GrupoPanel>,
+    pub liberar_seguro: Option<AccionPanel>,
+    pub desglose: Vec<String>,
+    pub swap: SwapPanel,
+    pub analisis: AnalisisPanel,
+    pub volumenes: Option<Vec<VolumenPanel>>,
+    pub actividad: Option<ActividadPanel>,
+    pub salud: Option<SaludPanel>,
+    pub historial: Option<HistorialPanel>,
+    pub memoria: Option<MemoriaPanel>,
+    pub cpu: Option<CpuPanel>,
+    pub pie: PiePanel,
+    pub primera_vez: Option<PrimeraVezPanel>,
+}
+
+/// The sections later stories add, measured elsewhere and passed in whole.
+#[derive(Debug, Clone, Default)]
+pub struct Extras {
+    pub dias_hasta_lleno: Option<f64>,
+    pub volumenes: Option<Vec<VolumenPanel>>,
+    pub actividad: Option<ActividadPanel>,
+    pub salud: Option<SaludPanel>,
+    pub historial: Option<HistorialPanel>,
+    pub memoria: Option<MemoriaPanel>,
+    pub cpu: Option<CpuPanel>,
+    pub primera_vez: Option<PrimeraVezPanel>,
+    pub actualizacion: Option<AccionPanel>,
+    /// Menu id of the analyzer's alert rules page (B4).
+    pub avisos: Option<String>,
+}
+
+/// Everything `construir` reads.
+pub struct Entrada<'a> {
+    pub ultimas: &'a Ultimas,
+    pub reparto: &'a Reparto,
+    pub reparto_medido: bool,
+    pub colores: &'a Colores,
+    pub foto: &'a Foto,
+    pub version_app: &'a str,
+    pub pausado: bool,
+    pub pestanas: Vec<Pestana>,
+    pub extras: Extras,
+}
+
+pub fn hex(c: Rgb) -> String {
+    format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
+}
+
+fn color_de(c: Categoria, colores: &Colores) -> Rgb {
+    match c {
+        Categoria::Docker => colores.docker,
+        Categoria::Caches => colores.caches,
+        Categoria::Tuyo => colores.tuyo,
+        Categoria::Resto => colores.resto,
+    }
+}
+
+pub fn clave(c: Categoria) -> &'static str {
+    match c {
+        Categoria::Docker => "docker",
+        Categoria::Caches => "caches",
+        Categoria::Tuyo => "tuyo",
+        Categoria::Resto => "resto",
+    }
+}
+
+fn accion_panel(a: &AccionVista) -> AccionPanel {
+    AccionPanel {
+        id: vista::opaco(&a.id),
+        titulo: a.titulo.clone(),
+        detalle: a.detalle.clone(),
+        bytes: a.bytes,
+        consecuencia: a.consecuencia.clone(),
+        admin: a.admin,
+        habilitada: a.habilitada,
+    }
+}
+
+fn filas_panel(filas: &[FilaVista]) -> Vec<FilaPanel> {
+    filas
+        .iter()
+        .map(|f| match f {
+            FilaVista::Texto(t) => FilaPanel::Texto { texto: t.clone() },
+            FilaVista::Accion(a) => FilaPanel::Accion {
+                accion: accion_panel(a),
+            },
+            FilaVista::Separador => FilaPanel::Separador,
+        })
+        .collect()
+}
+
+fn acciones_de(filas: &[FilaVista]) -> Vec<AccionPanel> {
+    filas
+        .iter()
+        .filter_map(|f| match f {
+            FilaVista::Accion(a) => Some(accion_panel(a)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn categorias_panel(e: &Entrada, uso: Option<&DiskUsage>) -> Vec<CategoriaPanel> {
+    Categoria::TODAS
+        .iter()
+        .map(|&c| {
+            let bytes = match (uso, e.reparto_medido) {
+                (Some(u), true) => match c {
+                    Categoria::Docker if e.reparto.docker.is_none() => None,
+                    Categoria::Tuyo if e.reparto.tuyo.is_none() => None,
+                    _ => Some(categorias::bytes_de(c, u, e.reparto)),
+                },
+                _ => None,
+            };
+            CategoriaPanel {
+                id: clave(c),
+                nombre: c.nombre(),
+                bytes,
+                color: hex(color_de(c, e.colores)),
+            }
+        })
+        .collect()
+}
+
+const ORDEN_GRUPOS: [&str; 7] = [
+    "docker",
+    "caches",
+    "tuyo",
+    "resto",
+    vista::grupo::PROYECTOS,
+    vista::grupo::WORKTREES,
+    vista::grupo::AMBIENTES,
+];
+
+pub fn construir(e: Entrada) -> EstadoPanel {
+    let uso = e.ultimas.disco.as_ref();
+    let disco = match uso {
+        Some(u) => DiscoPanel {
+            total: u.total,
+            libre: u.available,
+            purgable: u.purgeable,
+            usado: u.used,
+            porcentaje: u.percent,
+            estado: match estado::classify(*u) {
+                Estado::Ok => Nivel::Ok,
+                Estado::Aviso => Nivel::Aviso,
+                Estado::Critico => Nivel::Critico,
+            },
+            categorias: categorias_panel(&e, Some(u)),
+            dias_hasta_lleno: e.extras.dias_hasta_lleno,
+        },
+        None => DiscoPanel {
+            total: 0,
+            libre: 0,
+            purgable: 0,
+            usado: 0,
+            porcentaje: 0.0,
+            estado: Nivel::Ok,
+            categorias: categorias_panel(&e, None),
+            dias_hasta_lleno: None,
+        },
+    };
+    let grupos = ORDEN_GRUPOS
+        .iter()
+        .filter_map(|id| {
+            let g = e.foto.grupos.get(*id)?;
+            let color = Categoria::TODAS
+                .iter()
+                .find(|c| clave(**c) == *id)
+                .map(|c| hex(color_de(*c, e.colores)));
+            Some(GrupoPanel {
+                id: id.to_string(),
+                titulo: g.titulo.clone(),
+                resumen: g.resumen.clone(),
+                color,
+                filas: filas_panel(&g.filas),
+            })
+        })
+        .collect();
+    let liberar_seguro = e
+        .foto
+        .grupos
+        .get(vista::grupo::SEGURO)
+        .and_then(|g| acciones_de(&g.filas).into_iter().next())
+        .filter(|a| a.habilitada);
+    let swap_grupo = e.foto.grupos.get(vista::grupo::SWAP);
+    let swap = SwapPanel {
+        bytes: e.ultimas.swap,
+        texto: swap_grupo.map(|g| g.titulo.clone()).unwrap_or_default(),
+        filas: swap_grupo
+            .map(|g| filas_panel(&g.filas))
+            .unwrap_or_default(),
+    };
+    let modo = if e.foto.limpieza.is_some() {
+        Modo::Limpiando
+    } else if e.foto.analisis.analizando {
+        Modo::Analizando
+    } else {
+        Modo::Inactivo
+    };
+    let (titulo, detalle, fraccion) = match &e.foto.limpieza {
+        Some(l) => {
+            let (t, d) = vista::partir_texto(&l.texto);
+            (t, d, l.fraccion)
+        }
+        None => (
+            e.foto.analisis.titulo.clone(),
+            e.foto.analisis.detalle.clone(),
+            None,
+        ),
+    };
+    let analisis = AnalisisPanel {
+        modo,
+        titulo,
+        detalle,
+        fraccion,
+        acciones: e
+            .foto
+            .grupos
+            .get(vista::grupo::ANALISIS)
+            .map(|g| acciones_de(&g.filas))
+            .unwrap_or_default(),
+    };
+    let analizador = e
+        .foto
+        .grupos
+        .get(vista::grupo::PIE)
+        .and_then(|g| acciones_de(&g.filas).into_iter().find(|a| a.habilitada))
+        .map(|a| a.id);
+    EstadoPanel {
+        version: VERSION,
+        idioma: "es",
+        pestanas: e.pestanas,
+        pausado: e.pausado,
+        disco,
+        grupos,
+        liberar_seguro,
+        desglose: e.foto.desglose.clone(),
+        swap,
+        analisis,
+        volumenes: e.extras.volumenes,
+        actividad: e.extras.actividad,
+        salud: e.extras.salud,
+        historial: e.extras.historial,
+        memoria: e.extras.memoria,
+        cpu: e.extras.cpu,
+        pie: PiePanel {
+            analizador,
+            avisos: e.extras.avisos,
+            version: e.version_app.to_string(),
+            actualizacion: e.extras.actualizacion,
+        },
+        primera_vez: e.extras.primera_vez,
+    }
+}
+
+/// Menu ids in sections built outside `construir` (volumes, apps) go through
+/// this too.
+pub fn id_panel(id: &str) -> String {
+    vista::opaco(id)
+}
+
+/// Looks for anything that reads as a path or a shell command in every string
+/// of a serialized state. Returns the offending strings.
+pub fn rutas_o_comandos(v: &serde_json::Value) -> Vec<String> {
+    let mut malos = Vec::new();
+    fn recorrer(v: &serde_json::Value, malos: &mut Vec<String>) {
+        match v {
+            serde_json::Value::String(s) => {
+                let sospechoso = s.starts_with('/')
+                    || s.starts_with('~')
+                    || s.contains("/Users/")
+                    || s.contains("/Library/")
+                    || ["rm ", "find ", "docker ", "sudo ", "&&", "; ", "$("]
+                        .iter()
+                        .any(|p| s.contains(p));
+                if sospechoso {
+                    malos.push(s.clone());
+                }
+            }
+            serde_json::Value::Array(a) => a.iter().for_each(|x| recorrer(x, malos)),
+            serde_json::Value::Object(o) => o.values().for_each(|x| recorrer(x, malos)),
+            _ => {}
+        }
+    }
+    recorrer(v, &mut malos);
+    malos
+}
+
+#[cfg(test)]
+pub mod ejemplo {
+    //! A synthetic state with every section filled, for tests.
+    use super::*;
+
+    pub const GB: u64 = 1 << 30;
+
+    pub fn accion(id: &str, titulo: &str) -> AccionPanel {
+        AccionPanel {
+            id: id.into(),
+            titulo: titulo.into(),
+            detalle: Some("1 GB".into()),
+            bytes: Some(GB),
+            consecuencia: Some("regenera".into()),
+            admin: false,
+            habilitada: true,
+        }
+    }
+
+    fn serie() -> Vec<Punto> {
+        vec![Punto { t: 0, v: Some(1.0) }, Punto { t: 600, v: None }]
+    }
+
+    pub fn extras() -> Extras {
+        let tasa = Tasa {
+            lectura: 1.0,
+            escritura: 2.0,
+        };
+        Extras {
+            dias_hasta_lleno: Some(5.0),
+            volumenes: Some(vec![VolumenPanel {
+                id: "vol".into(),
+                nombre: "Externo".into(),
+                tipo: TipoVolumen::Externo,
+                fs: "apfs".into(),
+                total: 100 * GB,
+                libre: 50 * GB,
+                cifrado: Some(false),
+                protocolo: Some("USB".into()),
+                modelo: Some("Modelo".into()),
+                disco: Some("disco".into()),
+                sin_respuesta: false,
+                acciones: vec![accion("volumen:abrir:vol", "Abrir en Finder")],
+            }]),
+            actividad: Some(ActividadPanel {
+                actual: Some(tasa),
+                serie: vec![Some(tasa), None],
+                discos: vec![DiscoFisicoPanel {
+                    id: "disco".into(),
+                    nombre: "Disco".into(),
+                    volumenes: vec!["Externo".into()],
+                    actual: Some(tasa),
+                    serie: vec![Some(tasa), None],
+                    leidos_total: GB,
+                    escritos_total: GB,
+                }],
+                apps: Some(vec![AppUso {
+                    id: "app:1".into(),
+                    nombre: "Editor".into(),
+                    lectura: 1.0,
+                    escritura: 2.0,
+                    ver: Some("ver_proceso:1".into()),
+                }]),
+                apps_incompletas: true,
+                monitor: Some("externo:monitor:disco".into()),
+            }),
+            salud: Some(SaludPanel {
+                disponible: true,
+                nombre: Some("Interno".into()),
+                vida_restante: Some(90),
+                veredicto: Some(Veredicto::Buena),
+                escrito: Some(GB),
+                leido: Some(GB),
+                temperatura_c: Some(40),
+                horas: Some(10),
+                ciclos: Some(10),
+                apagados_inesperados: Some(0),
+                errores_de_medio: Some(0),
+                repuesto: Some(100),
+                umbral_repuesto: Some(10),
+                avisos: vec!["Aviso".into()],
+            }),
+            historial: Some(HistorialPanel {
+                libre: serie(),
+                purgable: serie(),
+                limpiezas: vec![MarcaLimpieza { t: 0, bytes: GB }],
+                proyeccion: Some(serie()),
+                ver: Some("ir:/monitor".into()),
+            }),
+            memoria: Some(MemoriaPanel {
+                total: 16 * GB,
+                app: GB,
+                wired: GB,
+                comprimida: GB,
+                cache: GB,
+                libre: GB,
+                usada: 3 * GB,
+                presion: Some(Presion::Normal),
+                swap: Some(GB),
+                apps: Some(vec![AppMemoria {
+                    id: "app:1".into(),
+                    nombre: "Editor".into(),
+                    bytes: GB,
+                    cerrar: Some("cerrar:Editor".into()),
+                }]),
+                historial: Some(HistorialMemoria {
+                    memoria: serie(),
+                    swap: serie(),
+                }),
+                monitor: Some("externo:monitor:memoria".into()),
+            }),
+            cpu: Some(CpuPanel {
+                total: 10.0,
+                carga: [1.0, 1.5, 2.0],
+                nucleos: 8,
+                serie: vec![Some(10.0), None],
+                apps: Some(vec![AppCpu {
+                    id: "app:1".into(),
+                    nombre: "Editor".into(),
+                    porcentaje: 12.0,
+                }]),
+                historial: Some(serie()),
+                monitor: Some("externo:monitor:cpu".into()),
+            }),
+            primera_vez: None,
+            actualizacion: Some(accion("actualizar:instalar", "Instalar")),
+            avisos: Some("ir:/settings#avisos".into()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ejemplo::*;
+    use super::*;
+    use crate::ajustes::PaletaId;
+    use crate::vista::{accion as fila_accion, AnalisisVista, GrupoVista, LimpiezaEnCurso};
+
+    fn uso() -> DiskUsage {
+        DiskUsage {
+            total: 500 * GB,
+            used: 400 * GB,
+            available: 100 * GB,
+            purgeable: 10 * GB,
+            percent: 80.0,
+        }
+    }
+
+    fn foto() -> Foto {
+        let mut f = Foto::default();
+        f.grupos.insert(
+            "caches".into(),
+            GrupoVista {
+                titulo: "Cachés".into(),
+                resumen: Some("10 GB".into()),
+                filas: vec![
+                    FilaVista::Texto("Vuelve sola".into()),
+                    FilaVista::Accion(AccionVista {
+                        id: "liberar:npm".into(),
+                        titulo: "npm".into(),
+                        detalle: Some("1 GB".into()),
+                        bytes: Some(GB),
+                        consecuencia: Some("regenera".into()),
+                        admin: false,
+                        habilitada: true,
+                    }),
+                    FilaVista::Separador,
+                ],
+            },
+        );
+        f.grupos.insert(
+            vista::grupo::SEGURO.into(),
+            GrupoVista {
+                filas: vec![fila_accion(
+                    "liberar:todo",
+                    "Liberar lo seguro…\t10 GB",
+                    true,
+                )],
+                ..GrupoVista::default()
+            },
+        );
+        f.grupos.insert(
+            vista::grupo::SWAP.into(),
+            GrupoVista {
+                titulo: "Swap\t1,0 GB".into(),
+                filas: vec![fila_accion("cerrar:Editor", "Cerrar Editor…\t1 GB", true)],
+                ..GrupoVista::default()
+            },
+        );
+        f.grupos.insert(
+            vista::grupo::ANALISIS.into(),
+            GrupoVista {
+                filas: vec![
+                    fila_accion("analizar:disco", "Disco completo", true),
+                    fila_accion("cancelar", "Cancelar análisis", false),
+                ],
+                ..GrupoVista::default()
+            },
+        );
+        f.grupos.insert(
+            vista::grupo::PIE.into(),
+            GrupoVista {
+                filas: vec![fila_accion("abrir", "Abrir analizador completo", true)],
+                ..GrupoVista::default()
+            },
+        );
+        f.analisis = AnalisisVista {
+            analizando: false,
+            titulo: "Sin análisis reciente".into(),
+            detalle: None,
+        };
+        f.desglose = vec!["Volúmenes del sistema\t10 GB".into()];
+        f
+    }
+
+    fn entrada<'a>(
+        ultimas: &'a Ultimas,
+        reparto: &'a Reparto,
+        colores: &'a Colores,
+        foto: &'a Foto,
+        medido: bool,
+    ) -> Entrada<'a> {
+        Entrada {
+            ultimas,
+            reparto,
+            reparto_medido: medido,
+            colores,
+            foto,
+            version_app: "0.0.0",
+            pausado: false,
+            pestanas: vec![Pestana::Disco, Pestana::Actividad],
+            extras: Extras::default(),
+        }
+    }
+
+    fn ultimas() -> Ultimas {
+        Ultimas {
+            disco: Some(uso()),
+            swap: Some(GB),
+            culpables: None,
+        }
+    }
+
+    #[test]
+    fn sin_acceso_total_docker_y_tus_archivos_son_null_nunca_cero() {
+        let (u, f, c) = (ultimas(), foto(), PaletaId::Sistema.colores());
+        let r = Reparto {
+            docker: None,
+            caches: 10 * GB,
+            tuyo: None,
+        };
+        let e = construir(entrada(&u, &r, &c, &f, true));
+        let bytes = |id: &str| {
+            e.disco
+                .categorias
+                .iter()
+                .find(|x| x.id == id)
+                .unwrap()
+                .bytes
+        };
+        assert_eq!(bytes("docker"), None);
+        assert_eq!(bytes("tuyo"), None);
+        assert_eq!(bytes("caches"), Some(10 * GB));
+        assert!(bytes("resto").unwrap() > 0);
+    }
+
+    #[test]
+    fn antes_de_medir_las_categorias_ninguna_cifra_es_cero() {
+        let (u, f, c) = (ultimas(), foto(), PaletaId::Sistema.colores());
+        let e = construir(entrada(&u, &Reparto::default(), &c, &f, false));
+        assert!(e.disco.categorias.iter().all(|x| x.bytes.is_none()));
+        assert_eq!(e.disco.libre, 100 * GB);
+    }
+
+    #[test]
+    fn durante_una_limpieza_el_modo_y_la_fraccion_salen_de_la_limpieza() {
+        let (u, mut f, c) = (ultimas(), foto(), PaletaId::Sistema.colores());
+        f.limpieza = Some(LimpiezaEnCurso {
+            texto: "Liberando npm…\t40 %".into(),
+            fraccion: Some(0.4),
+        });
+        let e = construir(entrada(&u, &Reparto::default(), &c, &f, false));
+        assert_eq!(e.analisis.modo, Modo::Limpiando);
+        assert_eq!(e.analisis.fraccion, Some(0.4));
+        assert_eq!(e.analisis.titulo, "Liberando npm");
+    }
+
+    #[test]
+    fn sin_nada_seguro_que_liberar_no_hay_boton() {
+        let (u, mut f, c) = (ultimas(), foto(), PaletaId::Sistema.colores());
+        f.grupos.insert(
+            vista::grupo::SEGURO.into(),
+            GrupoVista {
+                filas: vec![fila_accion(
+                    "liberar:todo",
+                    "Nada que liberar ahora mismo",
+                    false,
+                )],
+                ..GrupoVista::default()
+            },
+        );
+        let e = construir(entrada(&u, &Reparto::default(), &c, &f, false));
+        assert!(e.liberar_seguro.is_none());
+    }
+
+    #[test]
+    fn los_grupos_llevan_su_color_y_sus_filas_en_el_orden_del_menu() {
+        let (u, f, c) = (ultimas(), foto(), PaletaId::Sistema.colores());
+        let e = construir(entrada(&u, &Reparto::default(), &c, &f, false));
+        assert_eq!(e.grupos.len(), 1);
+        assert_eq!(e.grupos[0].id, "caches");
+        assert_eq!(e.grupos[0].color.as_deref(), Some("#ff9f0a"));
+        assert_eq!(e.grupos[0].filas.len(), 3);
+        assert_eq!(
+            e.liberar_seguro.as_ref().unwrap().id,
+            vista::opaco("liberar:todo")
+        );
+        assert_eq!(e.pie.analizador, Some(vista::opaco("abrir")));
+        assert_eq!(e.analisis.acciones.len(), 2);
+    }
+
+    #[test]
+    fn el_estado_serializado_no_lleva_rutas_ni_comandos() {
+        let (u, f, c, r) = (
+            ultimas(),
+            foto(),
+            PaletaId::Sistema.colores(),
+            Reparto::default(),
+        );
+        let mut e = entrada(&u, &r, &c, &f, false);
+        e.extras = extras();
+        let json = serde_json::to_value(construir(e)).unwrap();
+        assert_eq!(rutas_o_comandos(&json), Vec::<String>::new());
+    }
+
+    #[test]
+    fn el_detector_de_rutas_y_comandos_si_detecta() {
+        let v = serde_json::json!({"a": ["/Users/x", {"b": "rm -rf x"}], "c": "~/.npm"});
+        assert_eq!(rutas_o_comandos(&v).len(), 3);
+    }
+
+    /// Shape of a JSON value: keys and kinds, recursively. `null` on either side
+    /// matches anything (an `Option` that happens to be empty).
+    fn compatibles(a: &serde_json::Value, b: &serde_json::Value, ruta: &str) -> Result<(), String> {
+        use serde_json::Value as V;
+        match (a, b) {
+            (V::Null, _) | (_, V::Null) => Ok(()),
+            (V::Bool(_), V::Bool(_)) | (V::String(_), V::String(_)) => Ok(()),
+            (V::Number(_), V::Number(_)) => Ok(()),
+            (V::Object(x), V::Object(y)) => {
+                let kx: std::collections::BTreeSet<_> = x.keys().collect();
+                let ky: std::collections::BTreeSet<_> = y.keys().collect();
+                if kx != ky {
+                    return Err(format!(
+                        "{ruta}: claves distintas: solo en Rust {:?}, solo en el fixture {:?}",
+                        kx.difference(&ky).collect::<Vec<_>>(),
+                        ky.difference(&kx).collect::<Vec<_>>()
+                    ));
+                }
+                for k in kx {
+                    compatibles(&x[k], &y[k], &format!("{ruta}.{k}"))?;
+                }
+                Ok(())
+            }
+            (V::Array(x), V::Array(y)) => {
+                // Each element of one side must match some element of the
+                // other: arrays of tagged rows mix variants.
+                for (i, ex) in x.iter().enumerate() {
+                    if !y.is_empty() && !y.iter().any(|ey| compatibles(ex, ey, "").is_ok()) {
+                        return Err(format!(
+                            "{ruta}[{i}]: ningún elemento del fixture tiene esta forma: {ex}"
+                        ));
+                    }
+                }
+                Ok(())
+            }
+            _ => Err(format!("{ruta}: tipos distintos: {a} frente a {b}")),
+        }
+    }
+
+    #[test]
+    fn la_forma_del_estado_coincide_con_el_fixture_del_panel() {
+        let ruta = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../web/src/panel/fixtures/estado.json"
+        );
+        let fixture: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(ruta).expect("falta el fixture del panel"),
+        )
+        .unwrap();
+        let (u, f, c) = (ultimas(), foto(), PaletaId::Sistema.colores());
+        let r = Reparto {
+            docker: Some(GB),
+            caches: GB,
+            tuyo: Some(GB),
+        };
+        let mut e = entrada(&u, &r, &c, &f, true);
+        e.extras = extras();
+        let rust = serde_json::to_value(construir(e)).unwrap();
+        compatibles(&rust, &fixture, "estado").unwrap();
+    }
+}
