@@ -17,6 +17,7 @@ pub mod avisos;
 pub mod barra;
 pub mod categorias;
 pub mod cpu;
+pub mod crecimiento;
 pub mod desglose;
 pub mod dialogo;
 pub mod disk;
@@ -1799,6 +1800,24 @@ pub fn run() {
             // the system prompt would otherwise appear exactly when the user
             // is busiest, and the warning itself would be lost behind it.
             notificar::pedir_permiso(empaquetada);
+            {
+                // A growth alert (D9) opens the panel where the writers are.
+                let h = app.handle().clone();
+                notificar::al_pulsar(empaquetada, move |prefijo| {
+                    if prefijo != notificar::PREFIJO_ACTIVIDAD {
+                        return;
+                    }
+                    if let Some(p) = h.try_state::<Arc<Panel>>() {
+                        p.abrir_en(Some(Pestana::Actividad));
+                    }
+                    #[cfg(target_os = "macos")]
+                    if !panel::mostrar(&h) {
+                        if let Some(tray) = h.tray_by_id(menu_nativo::ID_BANDEJA) {
+                            abrir_menu_nativo(&tray);
+                        }
+                    }
+                });
+            }
             let arranque_item = CheckMenuItem::with_id(
                 app,
                 "arranque",
@@ -2317,6 +2336,11 @@ pub fn run() {
                 };
                 let (mut evaluador, avisos_iniciales) =
                     reglas::Evaluador::al_arrancar(&cargadas.reglas, &entrada_inicial);
+                // Per-app writes are sampled only while a growth rule is on.
+                muestreo
+                    .crecimiento
+                    .store(!reglas::ventanas(evaluador.reglas()).is_empty(), Ordering::Relaxed);
+                let mut escrituras = crecimiento::Escrituras::default();
                 // Free space over the longest growth window, for `caidas_gb`.
                 let mut lecturas_libre: std::collections::VecDeque<(u64, f64)> =
                     std::collections::VecDeque::new();
@@ -2330,14 +2354,19 @@ pub fn run() {
                 let dir_salud = dir_ajustes.clone();
                 let mut vigia_salud = avisos::VigiaSalud::nuevo(ajustes_iniciales.salud_avisada);
                 std::thread::spawn(move || {
-                    let notificar =
-                        |aviso: &reglas::Aviso, culpable: &Option<String>, swap: u64| {
+                    let notificar = |aviso: &reglas::Aviso,
+                                     culpable: &Option<String>,
+                                     swap: u64,
+                                     escritores: Option<String>| {
                             let swap_gb = gb(swap);
                             let swap = culpable
                                 .as_deref()
                                 .filter(|_| swap_gb >= memoria::UMBRAL_SWAP_GB)
                                 .map(|app| (swap_gb, app));
                             let (titulo, cuerpo) = reglas::texto(aviso, swap);
+                            let crece =
+                                matches!(aviso.metrica, reglas::Metrica::Crecimiento { .. });
+                            let cuerpo = escritores.unwrap_or(cuerpo);
                             match aviso.tipo {
                                 // Only a critical rule may interrupt (`validar`).
                                 reglas::TipoAviso::Dialogo if aviso.critica => {
@@ -2348,13 +2377,19 @@ pub fn run() {
                                         .kind(MessageDialogKind::Warning)
                                         .show(|_| {});
                                 }
+                                _ if crece => notificar::enviar_como(
+                                    empaquetada,
+                                    notificar::PREFIJO_ACTIVIDAD,
+                                    &titulo,
+                                    &cuerpo,
+                                ),
                                 _ => notificar::enviar(empaquetada, &titulo, &cuerpo),
                             }
                         };
                     if !avisos_iniciales.is_empty() {
                         culpable = memoria::medir_culpables(0).and_then(|(app, _)| app);
                         for aviso in &avisos_iniciales {
-                            notificar(aviso, &culpable, memoria::swap_usado().unwrap_or(0));
+                            notificar(aviso, &culpable, memoria::swap_usado().unwrap_or(0), None);
                         }
                     }
                     // Several readers come due together: handle all that is
@@ -2426,8 +2461,21 @@ pub fn run() {
                                 Muestra::Cpu(t) => {
                                     historial.anotar(Metrica::Cpu, "", t.total);
                                 }
-                                Muestra::UsoDisco(_)
-                                | Muestra::MemoriaApps(_)
+                                Muestra::UsoDisco(u) => {
+                                    let ventana = reglas::ventanas(evaluador.reglas())
+                                        .last()
+                                        .map_or(0, |m| u64::from(*m) * 60);
+                                    if ventana > 0 {
+                                        escrituras.anotar(arranque.elapsed().as_secs(), &u, ventana);
+                                    }
+                                    if let Some(i) =
+                                        app_poller.try_state::<Arc<iconos::Iconos>>()
+                                    {
+                                        let u = muestreo.ultimas.lock().unwrap().clone();
+                                        poner_vista_procesos(&vista, &i, &u);
+                                    }
+                                }
+                                Muestra::MemoriaApps(_)
                                 | Muestra::CpuApps(_) => {
                                     if let Some(i) = app_poller.try_state::<Arc<iconos::Iconos>>() {
                                         let u = muestreo.ultimas.lock().unwrap().clone();
@@ -2479,6 +2527,11 @@ pub fn run() {
                                             eprintln!("reglas de aviso: {p}");
                                         }
                                         evaluador.recargar(&c.reglas);
+                                        let crece = !reglas::ventanas(evaluador.reglas()).is_empty();
+                                        muestreo.crecimiento.store(crece, Ordering::Relaxed);
+                                        if !crece {
+                                            escrituras.vaciar();
+                                        }
                                     }
                                     let t = arranque.elapsed().as_secs();
                                     lecturas_libre.push_back((t, gb(usage.available)));
@@ -2517,7 +2570,16 @@ pub fn run() {
                                             Some(&aviso.regla),
                                         );
                                         let swap = muestreo.ultimas.lock().unwrap().swap;
-                                        notificar(aviso, &culpable, swap.unwrap_or(0));
+                                        let escritores = match aviso.metrica {
+                                            reglas::Metrica::Crecimiento { minutos } => {
+                                                crecimiento::texto(&escrituras.culpables(
+                                                    t.saturating_sub(u64::from(minutos) * 60),
+                                                    crecimiento::CULPABLES,
+                                                ))
+                                            }
+                                            _ => None,
+                                        };
+                                        notificar(aviso, &culpable, swap.unwrap_or(0), escritores);
                                     }
                                     pintor.pintar(&usage);
                                 }

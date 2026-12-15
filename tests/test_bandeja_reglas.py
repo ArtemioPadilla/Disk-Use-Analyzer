@@ -138,9 +138,10 @@ def test_put_escribe_de_forma_atomica_y_se_relee(client, dir_bandeja):
         "ningún temporal se queda atrás"
     escrito = json.loads((dir_bandeja / web.REGLAS_FICHERO).read_text(encoding="utf-8"))
     assert escrito["version"] == 1
-    externo = escrito["reglas"][2]
+    n = len(web.REGLAS_POR_DEFECTO["reglas"])
+    externo = escrito["reglas"][n]
     assert externo["umbral"] == 50.0 and isinstance(externo["umbral"], float)
-    assert escrito["reglas"][3]["volumen"] is None, "se normaliza como lo escribe Rust"
+    assert escrito["reglas"][n + 1]["volumen"] is None, "se normaliza como lo escribe Rust"
     leido = client.get(URL).json()
     assert leido["estado"] == "valido"
     assert leido["reglas"] == escrito["reglas"]

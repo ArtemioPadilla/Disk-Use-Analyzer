@@ -22,6 +22,21 @@
       "tipo": "notificacion",
       "critica": true,
       "activa": true
+    },
+    {
+      "id": "crecimiento-brusco",
+      "metrica": {
+        "crecimiento": {
+          "minutos": 10
+        }
+      },
+      "volumen": null,
+      "umbral": 5.0,
+      "histeresis": 4.0,
+      "durante_s": 0,
+      "tipo": "notificacion",
+      "critica": false,
+      "activa": true
     }
   ]
 }

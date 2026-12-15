@@ -206,6 +206,8 @@ pub struct UsoApps {
     pub apps: Vec<(AppDe, Tasa)>,
     /// Some processes could not be measured (other users', the system's).
     pub incompletas: bool,
+    /// Seconds between the two snapshots, so a rate gives back bytes (D9).
+    pub segundos: f64,
 }
 
 /// One measurement: the snapshot, the table to name its pids, and whether
@@ -302,6 +304,7 @@ pub fn uso_apps(a: &Instantanea, b: &Instantanea, tabla: &Tabla, incompletas: bo
         return UsoApps {
             apps: Vec::new(),
             incompletas,
+            segundos: 0.0,
         };
     }
     let mut apps: HashMap<i32, AppDe> = HashMap::new();
@@ -334,6 +337,7 @@ pub fn uso_apps(a: &Instantanea, b: &Instantanea, tabla: &Tabla, incompletas: bo
     UsoApps {
         apps: lista,
         incompletas,
+        segundos,
     }
 }
 

@@ -1458,6 +1458,9 @@ REGLAS_POR_DEFECTO: Dict[str, Any] = {
         {"id": "libre-critico", "metrica": "libre_gb_menor_que", "volumen": None,
          "umbral": 5.0, "histeresis": 2.0, "durante_s": 0, "tipo": "notificacion",
          "critica": True, "activa": True},
+        {"id": "crecimiento-brusco", "metrica": {"crecimiento": {"minutos": 10}},
+         "volumen": None, "umbral": 5.0, "histeresis": 4.0, "durante_s": 0,
+         "tipo": "notificacion", "critica": False, "activa": True},
     ],
 }
 

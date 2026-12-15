@@ -950,6 +950,7 @@ mod tests {
                 })
                 .collect(),
             incompletas: true,
+            segundos: 2.0,
         };
         let icono = |r: &std::path::Path| crate::iconos::id_de(r);
         let ver = |a: &AppDe| {

@@ -119,6 +119,19 @@ pub fn por_defecto() -> Vec<Regla> {
             critica: true,
             activa: true,
         },
+        // D9: a sudden fall, with who was writing. Re-arms once the fall over
+        // the window is back under 1 GB.
+        Regla {
+            id: "crecimiento-brusco".into(),
+            metrica: Metrica::Crecimiento { minutos: 10 },
+            volumen: None,
+            umbral: 5.0,
+            histeresis: 4.0,
+            durante_s: 0,
+            tipo: TipoAviso::Notificacion,
+            critica: false,
+            activa: true,
+        },
     ]
 }
 
@@ -1294,7 +1307,7 @@ mod tests {
             "solo la regla nueva, no repite la de 20 GB: {a:?}"
         );
         assert_eq!(a[0].regla, "por-encima");
-        assert_eq!(ev.reglas().len(), 3);
+        assert_eq!(ev.reglas().len(), por_defecto().len() + 1);
     }
 
     // --- File -------------------------------------------------------------
@@ -1491,7 +1504,10 @@ mod tests {
 
         reglas.push(regla("otra", Metrica::SwapGbMayorQue, 8.0));
         guardar(&d, &reglas).unwrap();
-        assert_eq!(r.si_cambio().expect("cambiado").reglas.len(), 3);
+        assert_eq!(
+            r.si_cambio().expect("cambiado").reglas.len(),
+            por_defecto().len() + 1
+        );
 
         std::fs::remove_file(d.join(FICHERO)).unwrap();
         let borrado = r.si_cambio().expect("borrado");

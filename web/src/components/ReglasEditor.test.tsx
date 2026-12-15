@@ -47,7 +47,7 @@ describe('ReglasEditor', () => {
     render(<ReglasEditor />);
     expect(await screen.findByRole('group', { name: 'Regla libre-bajo' })).toBeTruthy();
     const umbrales = screen.getAllByLabelText('Umbral') as HTMLInputElement[];
-    expect(umbrales.map(u => u.value)).toEqual(['20', '5']);
+    expect(umbrales.map(u => u.value)).toEqual(porDefecto.reglas.map(r => String(r.umbral)));
   });
 
   it('guarda lo editado con el esquema exacto y nada más', async () => {
@@ -83,7 +83,8 @@ describe('ReglasEditor', () => {
     render(<ReglasEditor />);
     await screen.findByRole('group', { name: 'Regla libre-bajo' });
     fireEvent.click(screen.getByText('Añadir regla'));
-    const nueva = screen.getByRole('group', { name: 'Regla regla-3' });
+    const id = `regla-${porDefecto.reglas.length + 1}`;
+    const nueva = screen.getByRole('group', { name: `Regla ${id}` });
     const dialogo = within(nueva).getByRole('option', { name: 'Diálogo' }) as HTMLOptionElement;
     expect(dialogo.disabled).toBe(true);
     fireEvent.click(within(nueva).getByLabelText(/Crítica/));
@@ -96,8 +97,8 @@ describe('ReglasEditor', () => {
     fireEvent.change(within(nueva).getByLabelText('Minutos'), { target: { value: '30' } });
     fireEvent.click(screen.getByText('Guardar avisos'));
     await screen.findByText(/Guardado/);
-    expect(puts[0].reglas[2]).toMatchObject({
-      id: 'regla-3', metrica: { crecimiento: { minutos: 30 } }, volumen: null, critica: false, tipo: 'notificacion',
+    expect(puts[0].reglas[porDefecto.reglas.length]).toMatchObject({
+      id, metrica: { crecimiento: { minutos: 30 } }, volumen: null, critica: false, tipo: 'notificacion',
     });
   });
 
