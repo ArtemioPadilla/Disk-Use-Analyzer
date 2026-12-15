@@ -40,7 +40,7 @@ to disable this on an isolated network.
 automatic deletion may touch. It is **stricter and different** from
 `is_protected_path`, which only says "this belongs to the OS".
 
-Every path that reaches a deletion must pass it. It is installed at the three
+Every path that reaches a deletion must pass it. It is installed at the four
 places that delete:
 
 - `analyzer/comandos.py` — `borrar_contenido`/`borrar_rutas` drop paths that
@@ -49,6 +49,14 @@ places that delete:
   `x' ; rm -rf victim ; '` came to execute arbitrary commands.
 - `disk_analyzer.py::clean_cache` — bulk permanent deletion from the CLI.
 - `disk_analyzer_web.py::_perform_cleanup_deletes` — bulk deletion from the API.
+- `agents_manager.py::run_agent` — the background agents. An agent carries no
+  command of its own: it names rule ids (`reglas`) of the engine's quick cleanup,
+  and runs only the commands `DiskAnalyzerCore.limpieza_rapida()` gives for them
+  right now: path deletions built and filtered by `analyzer/comandos.py`, or the
+  engine's fixed tool commands (`brew cleanup`, `npm cache clean`, `docker builder
+  prune`). Only `regenera` rules, never one that needs a password; a definition
+  with `commands`, or an id that is not a `regenera` rule, raises before anything
+  runs.
 
 `/api/files/delete` deliberately still uses `is_protected_path`: it is a
 single file the user picked, and on macOS it moves to the Finder trash.
