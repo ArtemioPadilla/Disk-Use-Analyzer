@@ -10,6 +10,7 @@ use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 pub mod actividad;
+pub mod actualizar;
 pub mod ajustes;
 pub mod analisis;
 pub mod anillo;
@@ -810,10 +811,18 @@ fn estado_actual(app: &tauri::AppHandle) -> Option<EstadoPanel> {
     let vista = app.try_state::<Arc<Vista>>()?;
     let pintor = app.try_state::<Arc<Pintor>>()?;
     let reparto = *pintor.reparto.lock().unwrap();
-    let (colores, secciones, primera_vez_hecha) = {
+    let (colores, secciones, primera_vez_hecha, actualizar_auto) = {
         let a = pintor.ajustes.lock().unwrap();
-        (a.colores(), a.secciones, a.primera_vez_hecha)
+        (
+            a.colores(),
+            a.secciones,
+            a.primera_vez_hecha,
+            a.actualizar_auto,
+        )
     };
+    let actualizacion = app
+        .try_state::<Arc<actualizar::Actualizador>>()
+        .and_then(|a| actualizar::accion_panel(&a.estado()));
     let ultimas = muestreo.ultimas.lock().unwrap().clone();
     let mut foto = vista.foto();
     if !secciones.desarrollo {
@@ -884,9 +893,10 @@ fn estado_actual(app: &tauri::AppHandle) -> Option<EstadoPanel> {
                 volumenes,
                 salud: estado_panel::salud_de(&ultimas),
                 avisos: Some(estado_panel::id_panel(ID_REGLAS)),
-                primera_vez: (!primera_vez_hecha)
-                    .then(|| primera_vez::panel(analisis::hay_acceso_total_al_disco(), false)),
-                ..estado_panel::Extras::default()
+                primera_vez: (!primera_vez_hecha).then(|| {
+                    primera_vez::panel(analisis::hay_acceso_total_al_disco(), actualizar_auto)
+                }),
+                actualizacion,
             }
         },
     }))
@@ -1105,6 +1115,95 @@ fn repintar_si(pintor: &Pintor, muestreo: &Muestreo, usa: fn(&str) -> bool) {
 
 /// The Desarrollo rows of the menu. Tauri cannot hide a row, so turning the
 /// section off takes them out, and turning it on puts them back after `ancla`.
+/// The updater's rows (R2): Ajustes › Actualizaciones, and one row in the
+/// main menu while an update is available, where it can be seen.
+struct MenuActualizar {
+    menu: Menu<tauri::Wry>,
+    sub: Submenu<tauri::Wry>,
+    filas: Mutex<Vec<MenuItem<tauri::Wry>>>,
+    aviso: MenuItem<tauri::Wry>,
+    aviso_puesto: AtomicBool,
+    /// The main menu row the aviso goes before.
+    ancla: tauri::menu::MenuId,
+    auto_item: CheckMenuItem<tauri::Wry>,
+}
+
+/// Rebuilds the update rows, the panel's group and its footer from the
+/// updater's state. Main thread only.
+fn refrescar_actualizar(app: &tauri::AppHandle) {
+    let (Some(act), Some(m)) = (
+        app.try_state::<Arc<actualizar::Actualizador>>(),
+        app.try_state::<Arc<MenuActualizar>>(),
+    ) else {
+        return;
+    };
+    let e = act.estado();
+    {
+        let mut filas = m.filas.lock().unwrap();
+        for f in filas.drain(..) {
+            let _ = m.sub.remove(&f);
+        }
+        for (i, f) in actualizar::filas_menu(&e).into_iter().enumerate() {
+            if let Ok(item) = MenuItem::with_id(app, f.id, &f.texto, f.activa, None::<&str>) {
+                if m.sub.insert(&item, i).is_ok() {
+                    filas.push(item);
+                }
+            }
+        }
+    }
+    let _ = m.auto_item.set_enabled(e != actualizar::Estado::Apagado);
+    match actualizar::texto_aviso(&e) {
+        Some(t) => {
+            let _ = m.aviso.set_text(t);
+            if !m.aviso_puesto.load(Ordering::SeqCst) {
+                let pos = m
+                    .menu
+                    .items()
+                    .ok()
+                    .and_then(|v| v.iter().position(|k| k.id() == &m.ancla));
+                if let Some(pos) = pos {
+                    if m.menu.insert(&m.aviso, pos).is_ok() {
+                        m.aviso_puesto.store(true, Ordering::SeqCst);
+                    }
+                }
+            }
+        }
+        None => {
+            if m.aviso_puesto.swap(false, Ordering::SeqCst) {
+                let _ = m.menu.remove(&m.aviso);
+            }
+        }
+    }
+    if let Some(vista) = app.try_state::<Arc<Vista>>() {
+        vista.poner_grupo(
+            actualizar::GRUPO,
+            vista::GrupoVista {
+                filas: actualizar::filas_vista(&e),
+                ..vista::GrupoVista::default()
+            },
+        );
+    }
+    menu_nativo::aplicar(app);
+    avisar_panel(app);
+}
+
+/// The automatic check, from the menu's check box or the welcome: saved, and
+/// read by the schedule on its next tick.
+fn poner_actualizar_auto(m: &Mando, app: &tauri::AppHandle, si: bool) {
+    let a = {
+        let mut a = m.ajustes.lock().unwrap();
+        a.actualizar_auto = si;
+        a.clone()
+    };
+    if let Some(dir) = m.dir_ajustes.as_deref() {
+        let _ = a.guardar(dir);
+    }
+    if let Some(ma) = app.try_state::<Arc<MenuActualizar>>() {
+        let _ = ma.auto_item.set_checked(si);
+    }
+    avisar_panel(app);
+}
+
 struct BloqueDesarrollo {
     menu: Menu<tauri::Wry>,
     ancla: tauri::menu::MenuId,
@@ -1155,6 +1254,8 @@ fn primera_vez_menu(app: &tauri::AppHandle, m: &Arc<Mando>, id: &str) -> bool {
     };
     if id == primera_vez::ID_NOTIFICACIONES {
         notificar::pedir_permiso(m.empaquetada);
+    } else if id == primera_vez::ID_ACTUALIZAR_SI || id == primera_vez::ID_ACTUALIZAR_NO {
+        poner_actualizar_auto(m, app, id == primera_vez::ID_ACTUALIZAR_SI);
     } else if id == primera_vez::ID_TERMINAR {
         let a = {
             let mut a = m.ajustes.lock().unwrap();
@@ -1788,6 +1889,31 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
         let _ = m
             .arranque_item
             .set_checked(auto.is_enabled().unwrap_or(false));
+    } else if id == actualizar::ID_BUSCAR {
+        if let Some(a) = app.try_state::<Arc<actualizar::Actualizador>>() {
+            a.buscar(app, true);
+        }
+    } else if id == actualizar::ID_NOVEDADES {
+        if let Some(a) = app.try_state::<Arc<actualizar::Actualizador>>() {
+            a.ver_novedades();
+        }
+    } else if id == actualizar::ID_INSTALAR || id == actualizar::ID_AVISO {
+        if let Some(a) = app.try_state::<Arc<actualizar::Actualizador>>() {
+            let m = Arc::clone(&m);
+            // As on quit: nothing we started may outlive the restart.
+            a.instalar(app, move || {
+                m.manager.cancel();
+                m.servidor.kill_blocking();
+                m.manager.kill_blocking();
+            });
+        }
+    } else if id == actualizar::ID_AUTO {
+        // macOS has already toggled the check box.
+        let si = app
+            .try_state::<Arc<MenuActualizar>>()
+            .and_then(|ma| ma.auto_item.is_checked().ok())
+            .unwrap_or(true);
+        poner_actualizar_auto(&m, app, si);
     } else if id == "quit" {
         // El servidor web también: lo arrancamos nosotros,
         // así que no debe sobrevivirnos ocupando su puerto.
@@ -1959,6 +2085,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(actualizar::plugin())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _atajo, evento| {
@@ -2080,6 +2207,14 @@ pub fn run() {
                 .map(|e| es_app_empaquetada(&e))
                 .unwrap_or(false);
             let arranque_activo = empaquetada && configurar_arranque(app);
+            // Off (and never touching the network) without a public key in
+            // this build or outside a .app. Its changes come from any thread.
+            let actualizador =
+                actualizar::Actualizador::nuevo(app.handle(), empaquetada, |app, _| {
+                    let a = app.clone();
+                    let _ = app.run_on_main_thread(move || refrescar_actualizar(&a));
+                });
+            app.manage(Arc::clone(&actualizador));
             // Ask now, at startup, rather than on the first low-disk warning:
             // the system prompt would otherwise appear exactly when the user
             // is busiest, and the warning itself would be lost behind it.
@@ -2339,6 +2474,29 @@ pub fn run() {
                 None::<&str>,
             )?;
             let sep_ajustes = PredefinedMenuItem::separator(app)?;
+            // The state rows go above the separator (`refrescar_actualizar`).
+            let actualizar_auto_item = CheckMenuItem::with_id(
+                app,
+                actualizar::ID_AUTO,
+                "Buscar actualizaciones automáticamente",
+                actualizador.estado() != actualizar::Estado::Apagado,
+                ajustes_iniciales.actualizar_auto,
+                None::<&str>,
+            )?;
+            let sep_actualizar = PredefinedMenuItem::separator(app)?;
+            let actualizar_menu = Submenu::with_items(
+                app,
+                "Actualizaciones",
+                true,
+                &[&sep_actualizar, &actualizar_auto_item],
+            )?;
+            let aviso_actualizar = MenuItem::with_id(
+                app,
+                actualizar::ID_AVISO,
+                "Actualización disponible",
+                true,
+                None::<&str>,
+            )?;
             let menu_volumenes = Arc::new(volumenes_app::MenuVolumenes::new(
                 app.handle(),
                 dir_ajustes.clone(),
@@ -2360,6 +2518,7 @@ pub fn run() {
                     &historial_menu,
                     &reglas_item,
                     &arranque_item,
+                    &actualizar_menu,
                     &sep_ajustes,
                     &exportar_item,
                     &importar_item,
@@ -2416,6 +2575,15 @@ pub fn run() {
                 visible: AtomicBool::new(true),
             }));
             poner_desarrollo(app.handle(), ajustes_iniciales.secciones.desarrollo);
+            app.manage(Arc::new(MenuActualizar {
+                menu: menu.clone(),
+                sub: actualizar_menu,
+                filas: Mutex::new(Vec::new()),
+                aviso: aviso_actualizar,
+                aviso_puesto: AtomicBool::new(false),
+                ancla: sep4.id().clone(),
+                auto_item: actualizar_auto_item,
+            }));
 
             // El motor empaquetado dentro de la .app es el que hace que la
             // app sea autocontenida; si no está (modo desarrollo), se cae al
@@ -2540,6 +2708,11 @@ pub fn run() {
                 actividad_item: actividad_item.clone(),
                 secciones_items: secciones_items.clone(),
             }));
+            refrescar_actualizar(app.handle());
+            actualizador.programar(app.handle(), {
+                let a = Arc::clone(&ajustes);
+                move || a.lock().unwrap().actualizar_auto
+            });
             // After the tray exists: the shortcut opens the panel on it.
             let atajo = ajustes_iniciales.atajo;
             if let Err(e) = registrar_atajo(app.handle(), atajo) {

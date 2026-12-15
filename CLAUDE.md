@@ -273,7 +273,8 @@ The project has three interfaces: CLI, GUI, and Web.
     `disk_analyzer.py --limpieza-rapida` offers, confirms with a native dialog, runs
     it, notifies the measured savings — it never builds a deletion command itself),
     `progreso.rs` (the status lines during a scan), `servidor.rs` (the bundled web
-    server), `monitor.rs` (Activity Monitor on a given tab)
+    server), `monitor.rs` (Activity Monitor on a given tab), `actualizar.rs`
+    (updates: Ajustes › Actualizaciones, the panel's footer)
   - The panel: `panel.rs` (the window), `estado_panel.rs` (`EstadoPanel`, all it
     receives), `vista.rs` (what the menu offers right now), `iconos.rs` (app icons by
     opaque id). Frontend in `web/src/panel/`, built to `web/dist-panel/`.
@@ -302,9 +303,17 @@ The project has three interfaces: CLI, GUI, and Web.
   `venv-web/bin/python` when no bundled engine is found, which means a broken
   packaging looks fine on a dev machine — check with
   `ps -ax -o command | grep disk_analyzer.py` which interpreter actually runs.
-  And it is **unsigned** (arm64 only), so Gatekeeper blocks a double click
-  (right-click → Open) and the Full Disk Access grant breaks on every rebuild.
-  Both have runbook entries: `docs/runbooks/app-bandeja.md`.
+  And it is **not notarized**, so Gatekeeper blocks a double click
+  (right-click → Open). Without the self-signed "Disk Analyzer Dev"
+  certificate in the keychain, `empaquetar-release.sh` signs ad hoc and the
+  Full Disk Access grant breaks on every rebuild; with it, the grant survives.
+  Both have runbook entries: `docs/runbooks/app-bandeja.md`, which also covers
+  Intel builds (`--arch x86_64`), releases and the Homebrew cask.
+- **Updates** (`actualizar.rs`, `tauri-plugin-updater`): off unless
+  `tauri.conf.json` carries the public key and the app runs from a `.app`; off
+  means it never contacts GitHub. It only checks; installing always asks
+  first. `createUpdaterArtifacts` lives in `tauri.actualizador.conf.json`, used
+  only when the signing key is set, so a plain `tauri build` keeps working.
 - `analisis.rs` uses POSIX process groups and signals, so it **only compiles on Unix**.
 
 ### GUI (CustomTkinter, legacy)

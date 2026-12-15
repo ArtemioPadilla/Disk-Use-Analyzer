@@ -35,6 +35,8 @@ tauri-plugin-dialog = "2"
 rusqlite = { version = "0.44", features = ["bundled"] }
 # Pinned: 2.4+ needs tauri 2.13, a jump this app has not been checked on.
 tauri-plugin-global-shortcut = "=2.3.1"
+# R2. Pinned: 2.13+ needs tauri 2.12+, and this app stays on 2.11.
+tauri-plugin-updater = "=2.12.0"
 
 
 # D3, D5: disk counters and the boot disk's NVMe SMART log. Only what that needs; the NVMe SMART

@@ -148,6 +148,9 @@ pub struct Ajustes {
     /// app is already in use: no welcome then.
     #[serde(default = "verdadero")]
     pub primera_vez_hecha: bool,
+    /// Check GitHub for a new version once a day (R2). Only checks: an update
+    /// is never installed without a yes in a dialog.
+    pub actualizar_auto: bool,
 }
 
 fn verdadero() -> bool {
@@ -315,6 +318,7 @@ impl Default for Ajustes {
             actividad_en_barra: false,
             secciones: Secciones::default(),
             primera_vez_hecha: false,
+            actualizar_auto: true,
         }
     }
 }
@@ -477,6 +481,7 @@ mod tests {
                 ..Secciones::default()
             },
             primera_vez_hecha: true,
+            actualizar_auto: false,
         };
         a.guardar(&d).unwrap();
         assert_eq!(Ajustes::cargar(&d), a);
@@ -505,6 +510,15 @@ mod tests {
         assert_eq!(a.dias_historial, 30);
         assert_eq!(a.salud_avisada, SaludAvisada::default());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn la_busqueda_de_actualizaciones_viene_activada_y_se_puede_apagar() {
+        let viejo: Ajustes = serde_json::from_str(r#"{"etiqueta":"Gb"}"#).unwrap();
+        assert!(viejo.actualizar_auto, "un fichero de antes de R2");
+        let apagado: Ajustes = serde_json::from_str(r#"{"actualizar_auto":false}"#).unwrap();
+        assert!(!apagado.actualizar_auto);
+        assert_eq!(apagado.etiqueta, Etiqueta::Gb, "lo demás, por defecto");
     }
 
     #[test]
