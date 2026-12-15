@@ -1552,7 +1552,7 @@ Memoria y CPU, y para las secciones de Desarrollo del menú.
 
 ### B11: Inglés
 
-- [ ] **Issue:** #106
+- [x] **Issue:** #106
 - **PR:** (cuatro: B11a menú, B11b panel, B11c web, B11d motor)
 - **Depende de:** E8.e
 
@@ -1567,10 +1567,18 @@ Memoria y CPU, y para las secciones de Desarrollo del menú.
   `--idioma en|es`, con los textos en `analyzer/textos.py`. El CLI respeta `LANG`.
 - Cada PR lleva un test de paridad de claves. Se actualiza `CLAUDE.md` en B11a.
 
+**Desviación.** En B11a la clave no es un enum sino el propio texto en español, al
+estilo gettext (`t("Salir")`): el test de paridad recorre el código fuente y exige
+una entrada en inglés con los mismos `{}` para cada literal que pasa por `t`/`tf`.
+El idioma se elige una vez al arrancar y llega al panel en `EstadoPanel.idioma` y al
+motor como `--idioma`. Quedan en español los textos largos del motor (descripciones
+de recomendaciones, informe de consola y HTML), los agentes y los `detail` de error
+del servidor.
+
 **Hecho cuando**
 
 - [ ] Con el Mac en inglés, el menú, el panel, la web y el CLI salen enteros en
-  inglés.
+  inglés. Hecho en código y en las capturas del panel; falta verlo en un Mac real.
 
 ---
 
@@ -1578,7 +1586,7 @@ Memoria y CPU, y para las secciones de Desarrollo del menú.
 
 ### R1 = E5.1: Certificado autofirmado
 
-- [ ] **Issue:** #97
+- [x] **Issue:** #97
 - **PR:**
 
 Paso manual tuyo, documentado en el [runbook](../../runbooks/app-bandeja.md). El PR
@@ -1591,7 +1599,7 @@ comprobar que el Acceso total al disco sigue concedido.
 
 ### R2: Autoactualización
 
-- [ ] **Issue:** #98
+- [x] **Issue:** #98
 - **PR:**
 - **Depende de:** R1
 
@@ -1605,7 +1613,9 @@ comprobar que el Acceso total al disco sigue concedido.
   `https://github.com/ArtemioPadilla/Disk-Use-Analyzer/releases/latest/download/latest.json`.
 - Las actualizaciones se firman con una clave de Tauri (`tauri signer generate`), no
   con Apple. La clave privada no entra en el repo; la pública va en
-  `tauri.conf.json`. `bundle.createUpdaterArtifacts: true`.
+  `tauri.conf.json`. `bundle.createUpdaterArtifacts: true`, en
+  `tauri.actualizador.conf.json`, que `empaquetar-release.sh` añade solo con la clave
+  privada puesta: en `tauri.conf.json` rompería todo `tauri build` sin ella.
 - Comprueba al arrancar (con 60 s de retraso) y cada 24 h, solo si está activado.
   También desde el menú › «Buscar actualizaciones ahora».
 - Con versión nueva: un aviso en el pie del panel y una fila en el menú, «Actualización
@@ -1616,10 +1626,11 @@ comprobar que el Acceso total al disco sigue concedido.
 
 **Tareas**
 
-- [ ] Prueba pura: comparar versiones (`0.4.0` < `0.4.1` < `0.10.0`; sin
+- [x] Prueba pura: comparar versiones (`0.4.0` < `0.4.1` < `0.10.0`; sin
   prerreleases)
-- [ ] Plugin, comprobación, aviso en el panel y fila del menú
-- [ ] Runbook de release
+- [x] Plugin, comprobación, aviso en el panel y fila del menú (Ajustes ›
+  Actualizaciones, y una fila en el menú principal mientras hay versión nueva)
+- [x] Runbook de release
 - [ ] Probar en un Mac real de una versión a la siguiente, conservando el Acceso
   total al disco
 
@@ -1634,7 +1645,7 @@ comprobar que el Acceso total al disco sigue concedido.
 
 ### R3 = E5.3: Intel
 
-- [ ] **Issue:** #99
+- [x] **Issue:** #99
 - **PR:**
 
 **Diseño.** Dos `.zip`, uno por arquitectura. El motor Python no se une con `lipo`, y
@@ -1644,8 +1655,10 @@ prueba con Rosetta, o en un runner Intel si GitHub aún lo ofrece.
 
 **Tareas**
 
-- [ ] `preparar-motor.sh --arch` y prueba del motor x86_64 bajo Rosetta
-- [ ] Build x86_64 y artefacto en la release
+- [ ] `preparar-motor.sh --arch` y prueba del motor x86_64 bajo Rosetta (el script
+  está; la prueba bajo Rosetta necesita un Mac)
+- [ ] Build x86_64 y artefacto en la release (`empaquetar-release.sh --arch x86_64`
+  y `generar-latest-json.sh` están; falta la build en un Mac)
 - [ ] Revisar en Intel o con Rosetta: menú, panel, análisis y «Liberar lo seguro»
 
 **Hecho cuando**
@@ -1654,14 +1667,16 @@ prueba con Rosetta, o en un runner Intel si GitHub aún lo ofrece.
 
 ### R4: Homebrew
 
-- [ ] **Issue:** #100
+- [x] **Issue:** #100
 - **PR:**
 - **Depende de:** R3
 
 **Diseño.** Un tap propio (`ArtemioPadilla/homebrew-tap`, repositorio nuevo: lo creas
 tú) con `Casks/disk-use-analyzer.rb`: `on_arm` y `on_intel`, `sha256` y un `caveats`
 sobre el clic derecho → Abrir mientras no haya notarización. No se quita la
-cuarentena. El cask oficial espera a R5.
+cuarentena. El cask oficial espera a R5. La plantilla está en
+`packaging/homebrew/disk-use-analyzer.rb` y `desktop/tools/generar-cask.sh vX.Y.Z` la
+rellena; el repositorio del tap lo creas tú.
 
 **Hecho cuando**
 

@@ -29,7 +29,7 @@ Estados: ✅ hecho · 🔶 en parte · ⬜ pendiente · ❓ pendiente de una dec
 | [E5 · Distribución](#e5--distribución) | App autocontenida, releases firmados ad hoc | Certificado, notarización, Intel | Certificado autofirmado |
 | [E6 · Salud del repo](#e6--salud-del-repo-y-del-proceso) | CI en tres suites, Fase 0 | `main` sin proteger, Dependabot apagado | Proteger `main` |
 | [E7 · Exhaustividad](#e7--exhaustividad) | Limpiezas por categoría en el menú | Proyectos, worktrees, ambientes, desglose de "Sistema y otros" | E7.12 y E7.1 |
-| [E8 · Paridad con Stats e iStat Menus](#e8--paridad-con-stats-e-istat-menus) | Panel anclado al icono, volúmenes, E/S, quién escribe, SMART, historial, reglas, memoria, CPU, ajustes de la barra; P0.1 cerrado | Revisión en un Mac real; distribución (R1–R4) | Probarlo en un Mac real |
+| [E8 · Paridad con Stats e iStat Menus](#e8--paridad-con-stats-e-istat-menus) | Panel anclado al icono, volúmenes, E/S, quién escribe, SMART, historial, reglas, memoria, CPU, ajustes de la barra; P0.1 cerrado | Revisión en un Mac real; pasos manuales de R1, R2 y R4 | Probarlo en un Mac real |
 
 ## Orden recomendado
 
@@ -167,9 +167,9 @@ comentario de `puerto_libre` promete un reintento que nadie hace.
 | | Historia | Hecho cuando… | Plan |
 |---|---|---|---|
 | ✅ | App autocontenida y descargable | Releases v0.1.0 → v0.2.2 con `.zip` y sha256 | PR #12, #13 |
-| ⬜ | **E5.1** El permiso de disco sobrevive a las actualizaciones | Certificado autofirmado en el llavero y la firma lo usa (paso manual: [runbook](runbooks/app-bandeja.md)) | — |
+| 🔶 | **E5.1** El permiso de disco sobrevive a las actualizaciones | Certificado autofirmado en el llavero y la firma lo usa (paso manual: [runbook](runbooks/app-bandeja.md)) | [E8 R1](superpowers/plans/2026-12-10-e8-plan-detallado.md#r1--e51-certificado-autofirmado): `empaquetar-release.sh` firma con él si está en el llavero; falta crearlo y probar una actualización en un Mac |
 | ❓ | **E5.2** Firma con Developer ID y notarización | Decisión D4: cuenta de Apple, 99 $/año | — |
-| ⬜ | **E5.3** Build para Intel o universal | Un `.zip` que abre en un Mac Intel | — |
+| 🔶 | **E5.3** Build para Intel o universal | Un `.zip` que abre en un Mac Intel | [E8 R3](superpowers/plans/2026-12-10-e8-plan-detallado.md#r3--e53-intel): un `.zip` por arquitectura con `--arch x86_64`; falta construirlo y probarlo en Intel o con Rosetta |
 | ⬜ | **E5.4** Linux y Windows | Documentado en el spec con sus obstáculos; `analisis.rs` solo compila en Unix | — |
 
 ## E6 · Salud del repo y del proceso
@@ -206,9 +206,13 @@ convertir la app en un monitor general. Mapa comparativo:
 nombran reglas del motor, y `CLAUDE.md` lista los cuatro caminos que borran. El
 panel anclado al icono (E4.3), las secciones que le añaden volúmenes, actividad de
 lectura y escritura, quién escribe, SMART, historial, reglas, memoria y CPU, y los
-ajustes de la barra están implementados en la rama de E8 y probados sin un Mac:
-lo que queda es la revisión en un Mac real que pide cada historia del plan, y la
-distribución (R1–R4). Las decisiones E8.a–E8.e están en el plan.
+ajustes de la barra, la bienvenida, el inglés (B11) y la distribución (R1–R4:
+firma con el certificado del llavero, autoactualización, build Intel y cask de
+Homebrew) están implementados en la rama de E8 y probados sin un Mac. Lo que queda
+es la revisión en un Mac real que pide cada historia del plan y los pasos manuales
+de distribución del [runbook](runbooks/app-bandeja.md): crear el certificado, la
+clave de firma de actualizaciones y el repositorio del tap. Las decisiones
+E8.a–E8.e están en el plan.
 
 ## Decisiones abiertas
 
