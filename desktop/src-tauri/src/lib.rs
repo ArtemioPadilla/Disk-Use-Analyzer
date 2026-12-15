@@ -19,6 +19,7 @@ pub mod desglose;
 pub mod disk;
 pub mod estado;
 pub mod estado_panel;
+pub mod historial;
 pub mod iconos;
 pub mod liberar;
 pub mod memoria;
@@ -35,6 +36,7 @@ use analisis::AnalisisManager;
 use categorias::{Categoria, Reparto};
 use disk::DiskUsage;
 use estado_panel::EstadoPanel;
+use historial::{Historial, Metrica};
 use liberar::Liberador;
 use muestreo::{Demanda, Despertador, Lector, Muestra, Pestana, Planificador, Ultimas};
 use panel::Panel;
@@ -503,6 +505,9 @@ struct Mando {
     filas_analisis: FilasAnalisis,
     liberador: Arc<Liberador>,
     empaquetada: bool,
+    historial: Arc<Historial>,
+    historial_item: CheckMenuItem<tauri::Wry>,
+    dias_items: Vec<CheckMenuItem<tauri::Wry>>,
 }
 
 /// The readers, what they last read, and what is on screen.
@@ -692,6 +697,51 @@ fn abrir_menu(app: tauri::AppHandle) {
     }
 }
 
+/// Ajustes › Historial: record or not, how long to keep, and delete.
+fn historial_menu(app: &tauri::AppHandle, m: &Arc<Mando>, id: &str) {
+    let guardar = |a: Ajustes| {
+        if let Some(dir) = m.dir_ajustes.as_deref() {
+            let _ = a.guardar(dir);
+        }
+    };
+    if id == "historial:guardar" {
+        let si = m.historial_item.is_checked().unwrap_or(true);
+        m.historial.poner_activo(si);
+        let mut a = m.ajustes.lock().unwrap();
+        a.historial = si;
+        guardar(*a);
+    } else if let Some(i) = id
+        .strip_prefix("historial:dias:")
+        .and_then(|n| n.parse::<usize>().ok())
+        .filter(|i| *i < historial::DIAS_POSIBLES.len())
+    {
+        marcar_uno(&m.dias_items, i);
+        let dias = historial::DIAS_POSIBLES[i];
+        m.historial.poner_retencion(dias);
+        let mut a = m.ajustes.lock().unwrap();
+        a.dias_historial = dias;
+        guardar(*a);
+    } else if id == "historial:borrar" {
+        let historial = Arc::clone(&m.historial);
+        app.dialog()
+            .message(
+                "Se borran las cifras guardadas de espacio libre, swap y limpiezas. \
+                 La app sigue grabando a partir de ahora.",
+            )
+            .title("¿Borrar el historial?")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                "Borrar".into(),
+                "Cancelar".into(),
+            ))
+            .show(move |si| {
+                if si {
+                    historial.borrar();
+                }
+            });
+    }
+}
+
 /// Runs a menu id: the one place the menu's clicks and the panel's buttons go.
 /// The panel only reaches here with an id `vista` says is offered right now.
 pub fn despachar(app: &tauri::AppHandle, id: &str) {
@@ -720,6 +770,10 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
         if let (Some(uso), Some(pintor)) = (disk::read(), app.try_state::<Arc<Pintor>>()) {
             pintor.pintar(&uso);
         }
+        return;
+    }
+    if id.starts_with("historial:") {
+        historial_menu(app, &m, id);
         return;
     }
     if id == "arranque" {
@@ -756,6 +810,7 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
             Arc::clone(&pintor),
             Arc::clone(&pintor),
         );
+        let historial = Arc::clone(&m.historial);
         m.liberador.pedir(
             que,
             move || al_empezar.animar(),
@@ -773,6 +828,9 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
                 // what is not Docker comes out of its size.
                 if hecho.docker {
                     let _ = al_terminar.remedir.try_send(());
+                }
+                if hecho.liberado > 0 {
+                    historial.evento("limpieza", Some(hecho.liberado as i64), None);
                 }
                 let (titulo, cuerpo) = liberar::aviso_final(hecho);
                 notificar::enviar(empaquetada, &titulo, &cuerpo);
@@ -1073,11 +1131,59 @@ pub fn run() {
                 None::<&str>,
             )?;
 
+            let historial = Arc::new(match dir_ajustes.as_deref() {
+                Some(dir) => Historial::arrancar(
+                    dir,
+                    ajustes_iniciales.historial,
+                    ajustes_iniciales.dias_historial,
+                ),
+                None => Historial::apagado(),
+            });
+            app.manage(Arc::clone(&historial));
+            let historial_item = CheckMenuItem::with_id(
+                app,
+                "historial:guardar",
+                "Guardar historial",
+                true,
+                ajustes_iniciales.historial,
+                None::<&str>,
+            )?;
+            let dias_items = historial::DIAS_POSIBLES
+                .iter()
+                .enumerate()
+                .map(|(i, d)| {
+                    CheckMenuItem::with_id(
+                        app,
+                        format!("historial:dias:{i}"),
+                        format!("Conservar {d} días"),
+                        true,
+                        *d == ajustes_iniciales.dias_historial,
+                        None::<&str>,
+                    )
+                })
+                .collect::<tauri::Result<Vec<_>>>()?;
+            let borrar_historial_item = MenuItem::with_id(
+                app,
+                "historial:borrar",
+                "Borrar historial…",
+                true,
+                None::<&str>,
+            )?;
+            let sep_historial = PredefinedMenuItem::separator(app)?;
+            let mut filas_historial: Vec<&dyn IsMenuItem<tauri::Wry>> =
+                vec![&historial_item, &sep_historial];
+            filas_historial.extend(como_menu(&dias_items));
+            let sep_historial2 = PredefinedMenuItem::separator(app)?;
+            filas_historial.extend([
+                &sep_historial2 as &dyn IsMenuItem<tauri::Wry>,
+                &borrar_historial_item,
+            ]);
+            let historial_menu = Submenu::with_items(app, "Historial", true, &filas_historial)?;
             let ajustes_menu = Submenu::with_items(
                 app,
                 "Ajustes",
                 true,
-                &[&etiqueta_menu, &paleta_menu, &arranque_item],
+                &[&etiqueta_menu, &paleta_menu, &historial_menu, &arranque_item],
             )?;
 
             let mut filas_menu: Vec<&dyn IsMenuItem<tauri::Wry>> = vec![&titulo_disco, &libre_item];
@@ -1219,6 +1325,9 @@ pub fn run() {
                 filas_analisis,
                 liberador: Arc::clone(&liberador),
                 empaquetada,
+                historial: Arc::clone(&historial),
+                historial_item: historial_item.clone(),
+                dias_items,
             }));
 
             let tray = tray_builder
@@ -1316,6 +1425,9 @@ pub fn run() {
                 let libre_inicial = lectura_inicial.map(|u| gb(u.available)).unwrap_or(f64::MAX);
                 let (mut vigia, aviso_inicial) = avisos::Vigia::al_arrancar(libre_inicial);
                 let mut culpable: Option<String> = None;
+                let historial = Arc::clone(&historial);
+                let historial_item = historial_item.clone();
+                let mut historial_roto = false;
                 std::thread::spawn(move || {
                     let notificar =
                         |aviso: &avisos::Aviso, culpable: &Option<String>, swap: u64| {
@@ -1340,6 +1452,7 @@ pub fn run() {
                             muestreo.ultimas.lock().unwrap().guardar(&m);
                             match m {
                                 Muestra::Swap(bytes) => {
+                                    historial.anotar(Metrica::Swap, "", bytes as f64);
                                     let texto = memoria::texto_swap(gb(bytes));
                                     let _ = swap_menu.set_text(&texto);
                                     poner_vista_swap(&vista, &texto, &filas_swap);
@@ -1356,6 +1469,12 @@ pub fn run() {
                                     poner_vista_swap(&vista, &texto, &filas_swap);
                                 }
                                 Muestra::Disco(usage) => {
+                                    historial.anotar(Metrica::Libre, "", usage.available as f64);
+                                    historial.anotar(
+                                        Metrica::Purgable,
+                                        "",
+                                        usage.purgeable as f64,
+                                    );
                                     let _ = libre_item.set_text(texto_libre(&usage));
                                     let reparto = *pintor.reparto.lock().unwrap();
                                     if reparto != Reparto::default() {
@@ -1365,12 +1484,23 @@ pub fn run() {
                                         }
                                     }
                                     if let Some(aviso) = vigia.observar(gb(usage.available)) {
+                                        historial.evento(
+                                            "aviso",
+                                            Some(usage.available as i64),
+                                            None,
+                                        );
                                         let swap = muestreo.ultimas.lock().unwrap().swap;
                                         notificar(&aviso, &culpable, swap.unwrap_or(0));
                                     }
                                     pintor.pintar(&usage);
                                 }
                             }
+                        }
+                        if !historial_roto && historial.roto() {
+                            // Said once, where the setting is.
+                            historial_roto = true;
+                            let _ = historial_item.set_text("Guardar historial (no disponible)");
+                            let _ = historial_item.set_enabled(false);
                         }
                         menu_nativo::aplicar(&app_poller);
                         avisar_panel(&app_poller);

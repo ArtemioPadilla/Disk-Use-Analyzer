@@ -97,10 +97,17 @@ impl PaletaId {
     }
 }
 
+/// Missing fields take their default, so a settings file written by an
+/// older version still loads.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Ajustes {
     pub etiqueta: Etiqueta,
     pub paleta: PaletaId,
+    /// Record free space, swap… in `historial.sqlite`.
+    pub historial: bool,
+    /// How many days of history to keep: one of `historial::DIAS_POSIBLES`.
+    pub dias_historial: u32,
 }
 
 impl Default for Ajustes {
@@ -108,6 +115,8 @@ impl Default for Ajustes {
         Self {
             etiqueta: Etiqueta::Gb,
             paleta: PaletaId::Sistema,
+            historial: true,
+            dias_historial: 30,
         }
     }
 }
@@ -168,6 +177,8 @@ mod tests {
         let a = Ajustes {
             etiqueta: Etiqueta::Ambos,
             paleta: PaletaId::Accesible,
+            historial: false,
+            dias_historial: 90,
         };
         a.guardar(&d).unwrap();
         assert_eq!(Ajustes::cargar(&d), a);
@@ -181,6 +192,19 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join(FICHERO), "{esto no es json").unwrap();
         assert_eq!(Ajustes::cargar(&d), Ajustes::default(), "fichero roto");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn un_fichero_antiguo_sin_campos_nuevos_conserva_lo_que_tenia() {
+        let d = dir_temporal("antiguo");
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join(FICHERO), r#"{"etiqueta":"Ambos","paleta":"Pastel"}"#).unwrap();
+        let a = Ajustes::cargar(&d);
+        assert_eq!(a.etiqueta, Etiqueta::Ambos);
+        assert_eq!(a.paleta, PaletaId::Pastel);
+        assert!(a.historial);
+        assert_eq!(a.dias_historial, 30);
         let _ = std::fs::remove_dir_all(&d);
     }
 
