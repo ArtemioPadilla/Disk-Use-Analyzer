@@ -7,6 +7,7 @@ import { useState, useEffect, useRef } from 'react';
 import { api } from '../lib/api';
 import { withToken, notifyAuthInvalid } from '../lib/auth';
 import { on, emit } from '../lib/events';
+import { t } from '../lib/i18n';
 
 export default function AnalysisManager() {
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -53,7 +54,7 @@ export default function AnalysisManager() {
           started_at: new Date().toISOString(),
         });
       } catch (e: any) {
-        emit('analysis:error', { message: e.message || 'Failed to start analysis' });
+        emit('analysis:error', { message: e.message || t('analisis.noArranca') });
       }
     });
     return off;
@@ -86,7 +87,7 @@ export default function AnalysisManager() {
               emit('analysis:completed', r);
               setSessionId(null);
             }).catch(() => {
-              emit('analysis:error', { message: 'Failed to fetch results' });
+              emit('analysis:error', { message: t('analisis.sinResultados') });
               setSessionId(null);
             });
           }
@@ -118,7 +119,7 @@ export default function AnalysisManager() {
       }
       // Only warn if we still expected to be connected
       if (sessionIdRef.current === sessionId) {
-        emit('toast:show', { message: 'Connection lost. Reconnecting...', type: 'error' });
+        emit('toast:show', { message: t('analisis.conexionPerdida'), type: 'error' });
         // Try to reconnect after 2 seconds
         setTimeout(() => {
           if (sessionIdRef.current === sessionId) {

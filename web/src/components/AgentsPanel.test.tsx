@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import AgentsPanel from './AgentsPanel';
+import { ponerIdiomaNavegador } from '../test-setup';
 
 const agente = {
   id: 'cache_cleaner',
@@ -88,5 +89,24 @@ describe('AgentsPanel', () => {
     expect(await screen.findByText(/Respuesta inesperada/)).toBeTruthy();
     expect(confirmar).not.toHaveBeenCalled();
     expect(llamadas.some(u => u.includes('confirm=true'))).toBe(false);
+  });
+});
+
+describe('AgentsPanel in English', () => {
+  it('describes rules, costs and the confirmation in English', async () => {
+    ponerIdiomaNavegador('en-US');
+    servidor(simulacion);
+    const confirmar = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirmar);
+    render(<AgentsPanel />);
+    expect(await screen.findByText(/2 engine rules · comes back by itself/)).toBeTruthy();
+    expect(screen.getByText('Only reports: deletes nothing.')).toBeTruthy();
+    expect(screen.getByText('Background agents')).toBeTruthy();
+    fireEvent.click(screen.getAllByText('Run now')[0]);
+    await waitFor(() => expect(confirmar).toHaveBeenCalled());
+    const texto = (confirmar.mock.calls[0] as unknown as [string])[0];
+    expect(texto).toContain('Engine rules that will run:');
+    expect(texto).toContain('comes back by itself');
+    expect(texto).not.toContain('vuelve sola');
   });
 });

@@ -11,16 +11,20 @@ import AuthErrorBanner from '../components/AuthErrorBanner.tsx';
 import KeyboardShortcuts from '../components/KeyboardShortcuts.tsx';
 import RevisarLimpieza from '../components/RevisarLimpieza.tsx';
 import '../layouts/global.css';
+import { TEXTOS, type Clave } from '../lib/i18n';
 
-const { title, currentPath } = Astro.props;
+// `clave` names the page title in lib/i18n.ts. The page is rendered in
+// Spanish; the script below switches it to the browser's language.
+const { clave, currentPath } = Astro.props as { clave: Clave; currentPath: string };
+const titulo = TEXTOS.es['pagina.titulo'].replace('{titulo}', TEXTOS.es[clave]);
 ---
 
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-i18n-titulo={clave}>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>{title} — Disk Analyzer</title>
+    <title>{titulo}</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <!--
       Auth token bootstrap, inlined so it runs synchronously on first paint —
@@ -53,7 +57,7 @@ const { title, currentPath } = Astro.props;
     <div class="app-shell">
       <Sidebar currentPath={currentPath} />
       <div class="main-area">
-        <TopBar title={title} />
+        <TopBar clave={clave} />
         <ProgressBar client:load />
         <main class="page-content">
           <slot />
@@ -68,5 +72,10 @@ const { title, currentPath } = Astro.props;
     <AuthErrorBanner client:load />
     <KeyboardShortcuts client:load />
     <RevisarLimpieza client:load />
+    <script>
+      import { idioma, traducirPagina } from '../lib/i18n';
+      document.documentElement.lang = idioma();
+      traducirPagina();
+    </script>
   </body>
 </html>

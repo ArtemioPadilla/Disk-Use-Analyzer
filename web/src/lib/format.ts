@@ -1,3 +1,5 @@
+import { idioma, t } from './i18n';
+
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
 
 export function formatBytes(bytes: number): string {
@@ -8,11 +10,12 @@ export function formatBytes(bytes: number): string {
 }
 
 export function formatAge(days: number): string {
-  if (days < 1) return 'Today';
-  if (days < 7) return `${days}d`;
-  if (days < 30) return `${Math.floor(days / 7)}w`;
-  if (days < 365) return `${Math.floor(days / 30)}mo`;
-  return `${(days / 365).toFixed(1)}y`;
+  if (days < 1) return t('edad.hoy');
+  if (days < 7) return t('edad.dias', { n: days });
+  if (days < 30) return t('edad.semanas', { n: Math.floor(days / 7) });
+  if (days < 365) return t('edad.meses', { n: Math.floor(days / 30) });
+  const anos = (days / 365).toFixed(1);
+  return t('edad.anos', { n: idioma() === 'es' ? anos.replace('.', ',') : anos });
 }
 
 const PATH_DESCRIPTIONS: [RegExp, string][] = [

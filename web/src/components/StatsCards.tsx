@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { api, type SystemInfo, type SessionResults } from '../lib/api';
 import { formatBytes } from '../lib/format';
 import { on } from '../lib/events';
+import { idioma, t } from '../lib/i18n';
 
 export default function StatsCards() {
   const [sysInfo, setSysInfo] = useState<SystemInfo | null>(null);
@@ -29,20 +30,20 @@ export default function StatsCards() {
 
   const cards = [
     {
-      label: 'Total Disk Used',
+      label: t('stats.discoUsado'),
       value: disk ? formatBytes(disk.used) : '—',
-      sub: disk ? `of ${formatBytes(disk.total)} (${((disk.used / disk.total) * 100).toFixed(0)}%)` : '',
+      sub: disk ? t('stats.deTotal', { total: formatBytes(disk.total), pct: ((disk.used / disk.total) * 100).toFixed(0) }) : '',
     },
     {
-      label: 'Recoverable Space',
+      label: t('stats.recuperable'),
       value: summary ? formatBytes(summary.recoverable_space) : '—',
-      sub: summary ? `${summary.large_files_count} large files found` : 'Run analysis to see',
+      sub: summary ? t('stats.archivosGrandes', { n: summary.large_files_count }) : t('stats.haceFaltaAnalisis'),
       color: 'var(--success)',
     },
     {
-      label: 'Files Scanned',
-      value: summary ? summary.files_scanned.toLocaleString() : '—',
-      sub: summary ? `Cache: ${formatBytes(summary.cache_size)}` : '',
+      label: t('stats.analizados'),
+      value: summary ? summary.files_scanned.toLocaleString(idioma()) : '—',
+      sub: summary ? t('stats.cache', { cifra: formatBytes(summary.cache_size) }) : '',
     },
   ];
 
@@ -59,7 +60,7 @@ export default function StatsCards() {
                 color: 'var(--success)', fontSize: '0.85rem', fontWeight: 600,
                 animation: 'fadeSlideUp 0.5s ease',
               }}>
-                ↓ {formatBytes(delta.freed)} freed!
+                {t('stats.liberados', { cifra: formatBytes(delta.freed) })}
               </div>
             )}
           </div>

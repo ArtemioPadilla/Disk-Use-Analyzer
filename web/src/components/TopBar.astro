@@ -1,21 +1,26 @@
 ---
-const { title } = Astro.props;
+import { TEXTOS, type Clave } from '../lib/i18n';
+
+// `clave` names the page's title; the markup is Spanish until MainLayout's
+// script applies the browser's language.
+const { clave } = Astro.props as { clave: Clave };
+const es = TEXTOS.es;
 ---
 
 <header class="topbar">
-  <button class="hamburger btn btn-ghost" onclick="window.openSidebar?.()" aria-label="Menu"
+  <button class="hamburger btn btn-ghost" onclick="window.openSidebar?.()" aria-label={es['pagina.menu']} data-i18n-aria="pagina.menu"
     style="font-size: 1.2rem; padding: 0.3rem 0.5rem;">
     ☰
   </button>
-  <h1 class="topbar-title">{title}</h1>
+  <h1 class="topbar-title" data-i18n={clave}>{es[clave]}</h1>
   <div class="topbar-search">
-    <input type="text" id="globalSearch" placeholder="Search files..."
+    <input type="text" id="globalSearch" placeholder={es['archivos.buscar']} data-i18n-placeholder="archivos.buscar"
       class="search-input" />
   </div>
   <div class="topbar-actions">
-    <a href="/" class="btn btn-primary" id="newAnalysisBtn">+ New Analysis</a>
+    <a href="/" class="btn btn-primary" id="newAnalysisBtn" data-i18n="comun.nuevoAnalisis">{es['comun.nuevoAnalisis']}</a>
     <button class="btn btn-dark" id="terminalToggleBtn">⚡ Terminal</button>
-    <button class="btn btn-ghost" id="themeToggleBtn" aria-label="Toggle theme">🌙</button>
+    <button class="btn btn-ghost" id="themeToggleBtn" aria-label={es['pagina.tema']} data-i18n-aria="pagina.tema">🌙</button>
   </div>
 </header>
 

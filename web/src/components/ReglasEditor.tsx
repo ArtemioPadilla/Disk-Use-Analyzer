@@ -7,18 +7,20 @@ import {
   type ReglaAviso,
   type ReglasBandeja,
 } from '../lib/api';
+import { t, type Clave } from '../lib/i18n';
 
 // Edits the menu-bar app's alert rules (B4). The app rereads the file when it
 // changes, so a saved rule applies without restarting it. Rules only warn:
 // this editor has nothing to run and sends nothing but the rule fields.
 
-export const SIN_APP = 'Estos avisos los usa la app de la barra; ábrela desde ella.';
+export const sinApp = () => t('reglas.sinApp');
 
 type ClaveMetrica = MetricaSimple | 'crecimiento';
 
 interface InfoMetrica {
-  etiqueta: string;
-  unidad: string;
+  etiqueta: Clave;
+  /** Shown as is, except 'dias', which is translated. */
+  unidad: 'GB' | '%' | '' | 'dias';
   /** Threshold for a newly chosen metric. */
   umbral: number;
   histeresis: number;
@@ -26,13 +28,13 @@ interface InfoMetrica {
 }
 
 const METRICAS: Record<ClaveMetrica, InfoMetrica> = {
-  libre_gb_menor_que: { etiqueta: 'Espacio libre por debajo de', unidad: 'GB', umbral: 20, histeresis: 2, porVolumen: true },
-  usado_pct_mayor_que: { etiqueta: 'Disco usado por encima de', unidad: '%', umbral: 90, histeresis: 2, porVolumen: true },
-  swap_gb_mayor_que: { etiqueta: 'Swap por encima de', unidad: 'GB', umbral: 10, histeresis: 2, porVolumen: false },
-  presion_al_menos: { etiqueta: 'Presión de memoria al menos', unidad: '', umbral: 2, histeresis: 0, porVolumen: false },
-  salud_disco: { etiqueta: 'El disco informa de un problema', unidad: '', umbral: 0, histeresis: 0, porVolumen: false },
-  crecimiento: { etiqueta: 'El espacio libre cae más de', unidad: 'GB', umbral: 5, histeresis: 1, porVolumen: false },
-  lleno_en_dias_menor_que: { etiqueta: 'Se llena en menos de', unidad: 'días', umbral: 7, histeresis: 1, porVolumen: false },
+  libre_gb_menor_que: { etiqueta: 'reglas.m.libre', unidad: 'GB', umbral: 20, histeresis: 2, porVolumen: true },
+  usado_pct_mayor_que: { etiqueta: 'reglas.m.usado', unidad: '%', umbral: 90, histeresis: 2, porVolumen: true },
+  swap_gb_mayor_que: { etiqueta: 'reglas.m.swap', unidad: 'GB', umbral: 10, histeresis: 2, porVolumen: false },
+  presion_al_menos: { etiqueta: 'reglas.m.presion', unidad: '', umbral: 2, histeresis: 0, porVolumen: false },
+  salud_disco: { etiqueta: 'reglas.m.salud', unidad: '', umbral: 0, histeresis: 0, porVolumen: false },
+  crecimiento: { etiqueta: 'reglas.m.crecimiento', unidad: 'GB', umbral: 5, histeresis: 1, porVolumen: false },
+  lleno_en_dias_menor_que: { etiqueta: 'reglas.m.lleno', unidad: 'dias', umbral: 7, histeresis: 1, porVolumen: false },
 };
 
 function clave(m: MetricaRegla): ClaveMetrica {
@@ -77,8 +79,8 @@ export default function ReglasEditor() {
   if (error && datos === undefined) {
     return <p role="alert" style={{ color: 'var(--danger)', fontSize: '0.85rem' }}>{error}</p>;
   }
-  if (datos === undefined) return <p style={pista}>Cargando…</p>;
-  if (datos === null) return <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{SIN_APP}</p>;
+  if (datos === undefined) return <p style={pista}>{t('reglas.cargando')}</p>;
+  if (datos === null) return <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{sinApp()}</p>;
 
   const futura = datos.estado === 'version_futura';
 
@@ -124,26 +126,25 @@ export default function ReglasEditor() {
   return (
     <div>
       <p style={{ ...pista, marginBottom: '0.75rem' }}>
-        Solo avisan: ninguna regla borra ni ejecuta nada. La app aplica los cambios en
-        unos segundos, sin reiniciarla.
+        {t('reglas.soloAvisan')}
       </p>
       {datos.estado === 'corrupto' && (
         <p role="status" style={{ color: 'var(--warning)', fontSize: '0.85rem', marginBottom: '0.75rem' }}>
-          El fichero de reglas no se pudo leer y la app usa las de siempre. Guardar lo reemplaza.
+          {t('reglas.corrupto')}
         </p>
       )}
       {futura && (
         <p role="status" style={{ color: 'var(--warning)', fontSize: '0.85rem', marginBottom: '0.75rem' }}>
-          Las reglas son de una versión más nueva de la app: actualízala para editarlas.
+          {t('reglas.futura')}
         </p>
       )}
 
-      {reglas.length === 0 && <p style={pista}>Sin reglas: la app no avisará de nada.</p>}
+      {reglas.length === 0 && <p style={pista}>{t('reglas.sinReglas')}</p>}
 
       {reglas.map((r, i) => {
         const c = clave(r.metrica);
         const info = METRICAS[c];
-        const nombre = `Regla ${r.id}`;
+        const nombre = t('reglas.regla', { id: r.id });
         return (
           <fieldset
             key={i}
@@ -154,36 +155,36 @@ export default function ReglasEditor() {
             <div style={fila}>
               <label style={{ ...fila, fontWeight: 600 }}>
                 <input type="checkbox" checked={r.activa} onChange={e => cambiar(i, { activa: e.target.checked })} />
-                Activa
+                {t('reglas.activa')}
               </label>
               <code style={{ ...pista, marginLeft: 'auto' }}>{r.id}</code>
               <button type="button" className="btn btn-ghost" onClick={() => { setGuardado(false); setReglas(prev => prev.filter((_, j) => j !== i)); }}>
-                Quitar
+                {t('reglas.quitar')}
               </button>
             </div>
 
             <div style={fila}>
-              <select aria-label="Qué vigila" value={c} style={entrada} onChange={e => elegirMetrica(i, e.target.value as ClaveMetrica)}>
+              <select aria-label={t('reglas.queVigila')} value={c} style={entrada} onChange={e => elegirMetrica(i, e.target.value as ClaveMetrica)}>
                 {(Object.keys(METRICAS) as ClaveMetrica[]).map(k => (
-                  <option key={k} value={k}>{METRICAS[k].etiqueta}</option>
+                  <option key={k} value={k}>{t(METRICAS[k].etiqueta)}</option>
                 ))}
               </select>
               {c === 'presion_al_menos' ? (
-                <select aria-label="Umbral" value={r.umbral} style={entrada} onChange={e => cambiar(i, { umbral: Number(e.target.value) })}>
-                  <option value={1}>alta</option>
-                  <option value={2}>crítica</option>
+                <select aria-label={t('reglas.umbral')} value={r.umbral} style={entrada} onChange={e => cambiar(i, { umbral: Number(e.target.value) })}>
+                  <option value={1}>{t('reglas.alta')}</option>
+                  <option value={2}>{t('reglas.critica')}</option>
                 </select>
               ) : c !== 'salud_disco' && (
                 <>
-                  <input aria-label="Umbral" type="number" min={0} step="any" value={r.umbral} style={numero}
+                  <input aria-label={t('reglas.umbral')} type="number" min={0} step="any" value={r.umbral} style={numero}
                     onChange={e => cambiar(i, { umbral: Number(e.target.value) })} />
-                  <span style={pista}>{info.unidad}</span>
+                  <span style={pista}>{info.unidad === 'dias' ? t('reglas.dias') : info.unidad}</span>
                 </>
               )}
               {typeof r.metrica !== 'string' && (
                 <>
-                  <span style={pista}>en</span>
-                  <input aria-label="Minutos" type="number" min={1} max={1440} step={1} value={r.metrica.crecimiento.minutos} style={numero}
+                  <span style={pista}>{t('reglas.en')}</span>
+                  <input aria-label={t('reglas.minutos')} type="number" min={1} max={1440} step={1} value={r.metrica.crecimiento.minutos} style={numero}
                     onChange={e => cambiar(i, { metrica: { crecimiento: { minutos: Math.round(Number(e.target.value)) } } })} />
                   <span style={pista}>min</span>
                 </>
@@ -193,8 +194,8 @@ export default function ReglasEditor() {
             {info.porVolumen && (
               <div style={fila}>
                 <label style={fila}>
-                  <span style={pista}>Volumen</span>
-                  <input aria-label="Volumen" type="text" value={r.volumen ?? ''} placeholder="Disco principal" style={{ ...entrada, flex: 1 }}
+                  <span style={pista}>{t('reglas.volumen')}</span>
+                  <input aria-label={t('reglas.volumen')} type="text" value={r.volumen ?? ''} placeholder={t('reglas.discoPrincipal')} style={{ ...entrada, flex: 1 }}
                     onChange={e => cambiar(i, { volumen: e.target.value.trim() === '' ? null : e.target.value })} />
                 </label>
               </div>
@@ -203,14 +204,14 @@ export default function ReglasEditor() {
             <div style={fila}>
               {c !== 'salud_disco' && (
                 <label style={fila}>
-                  <span style={pista}>Margen para volver a avisar</span>
-                  <input aria-label="Histéresis" type="number" min={0} step="any" value={r.histeresis} style={numero}
+                  <span style={pista}>{t('reglas.margen')}</span>
+                  <input aria-label={t('reglas.histeresis')} type="number" min={0} step="any" value={r.histeresis} style={numero}
                     onChange={e => cambiar(i, { histeresis: Number(e.target.value) })} />
                 </label>
               )}
               <label style={fila}>
-                <span style={pista}>Durante</span>
-                <input aria-label="Segundos" type="number" min={0} max={86400} step={1} value={r.durante_s} style={numero}
+                <span style={pista}>{t('reglas.durante')}</span>
+                <input aria-label={t('reglas.segundos')} type="number" min={0} max={86400} step={1} value={r.durante_s} style={numero}
                   onChange={e => cambiar(i, { durante_s: Math.max(0, Math.round(Number(e.target.value))) })} />
                 <span style={pista}>s</span>
               </label>
@@ -223,12 +224,12 @@ export default function ReglasEditor() {
                     ? { critica: true }
                     // A dialog is only for critical rules.
                     : { critica: false, tipo: 'notificacion' })} />
-                Crítica (avisa también al arrancar)
+                {t('reglas.esCritica')}
               </label>
-              <select aria-label="Cómo avisa" value={r.tipo} style={entrada}
+              <select aria-label={t('reglas.comoAvisa')} value={r.tipo} style={entrada}
                 onChange={e => cambiar(i, { tipo: e.target.value as ReglaAviso['tipo'] })}>
-                <option value="notificacion">Notificación</option>
-                <option value="dialogo" disabled={!r.critica}>Diálogo</option>
+                <option value="notificacion">{t('reglas.notificacion')}</option>
+                <option value="dialogo" disabled={!r.critica}>{t('reglas.dialogo')}</option>
               </select>
             </div>
           </fieldset>
@@ -236,11 +237,11 @@ export default function ReglasEditor() {
       })}
 
       <div style={{ ...fila, marginTop: '0.5rem' }}>
-        <button type="button" className="btn btn-ghost" onClick={anadir} disabled={futura}>Añadir regla</button>
+        <button type="button" className="btn btn-ghost" onClick={anadir} disabled={futura}>{t('reglas.anadir')}</button>
         <button type="button" className="btn btn-primary" onClick={guardar} disabled={futura || guardando}>
-          {guardando ? 'Guardando…' : 'Guardar avisos'}
+          {guardando ? t('reglas.guardando') : t('reglas.guardar')}
         </button>
-        {guardado && <span role="status" style={{ color: 'var(--success)', fontSize: '0.85rem' }}>Guardado. La app lo aplica en unos segundos.</span>}
+        {guardado && <span role="status" style={{ color: 'var(--success)', fontSize: '0.85rem' }}>{t('reglas.guardado')}</span>}
       </div>
       {error && <p role="alert" style={{ color: 'var(--danger)', fontSize: '0.85rem', marginTop: '0.5rem' }}>{error}</p>}
     </div>

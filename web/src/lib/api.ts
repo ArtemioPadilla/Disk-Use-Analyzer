@@ -1,6 +1,10 @@
 import { authHeaders, notifyAuthInvalid } from './auth';
+import { idioma, t } from './i18n';
 
 const BASE = '/api';
+
+/** Sent with every request: the server writes rule titles in this language. */
+const cabecerasIdioma = () => ({ 'Accept-Language': idioma() });
 
 /**
  * Fired when the server can't be reached at all — the fetch itself rejects
@@ -176,13 +180,18 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   try {
     res = await fetch(`${BASE}${path}`, {
       ...options,
-      headers: { 'Content-Type': 'application/json', ...authHeaders(), ...(options?.headers ?? {}) },
+      headers: {
+        'Content-Type': 'application/json',
+        ...cabecerasIdioma(),
+        ...authHeaders(),
+        ...(options?.headers ?? {}),
+      },
     });
   } catch (e) {
     // `fetch` only rejects when the request never got a reply: server down,
     // DNS, connection refused. Anything with a status code lands below.
     notifyServerDown();
-    throw new Error(`No se pudo conectar con el servidor: ${(e as Error).message}`);
+    throw new Error(t('api.sinConexion', { error: (e as Error).message }));
   }
   if (res.status === 401) {
     // Stale/invalid token — most commonly because the server was restarted
@@ -190,7 +199,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     // sessionStorage. Surface this distinctly instead of letting it look
     // like a generic failure (e.g. "empty dashboard, no explanation").
     notifyAuthInvalid();
-    throw new Error(`API 401: invalid or expired token`);
+    throw new Error(t('api.tokenInvalido'));
   }
   if (!res.ok) {
     const body = await res.text();
@@ -219,14 +228,16 @@ function filenameFromContentDisposition(header: string | null): string | null {
  * trigger a normal browser download via a temporary object URL.
  */
 export async function downloadExport(id: string, format: 'json' | 'csv' | 'html'): Promise<void> {
-  const res = await fetch(`${BASE}/export/${id}/${format}`, { headers: authHeaders() });
+  const res = await fetch(`${BASE}/export/${id}/${format}`, {
+    headers: { ...cabecerasIdioma(), ...authHeaders() },
+  });
   if (res.status === 401) {
     notifyAuthInvalid();
-    throw new Error('Export failed (401): invalid or expired token');
+    throw new Error(t('api.exportarToken'));
   }
   if (!res.ok) {
     const body = await res.text().catch(() => '');
-    throw new Error(`Export failed (${res.status}): ${body || res.statusText}`);
+    throw new Error(t('api.exportarFallo', { estado: res.status, detalle: body || res.statusText }));
   }
   const blob = await res.blob();
   const fallbackPrefix = format === 'html' ? 'disk_report' : 'disk_analysis';
@@ -348,15 +359,15 @@ async function pedirBandeja(options?: RequestInit): Promise<Response | null> {
   try {
     res = await fetch(`${BASE}/bandeja/reglas`, {
       ...options,
-      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      headers: { 'Content-Type': 'application/json', ...cabecerasIdioma(), ...authHeaders() },
     });
   } catch (e) {
     notifyServerDown();
-    throw new Error(`No se pudo conectar con el servidor: ${(e as Error).message}`);
+    throw new Error(t('api.sinConexion', { error: (e as Error).message }));
   }
   if (res.status === 401) {
     notifyAuthInvalid();
-    throw new Error('Token no válido o caducado');
+    throw new Error(t('api.tokenBandeja'));
   }
   if (res.status === 404) return null;
   if (!res.ok) {
@@ -380,6 +391,6 @@ export async function putReglasBandeja(reglas: ReglaAviso[]): Promise<ReglasBand
     method: 'PUT',
     body: JSON.stringify({ version: 1, reglas }),
   });
-  if (!res) throw new Error('Estos avisos los usa la app de la barra; ábrela desde ella.');
+  if (!res) throw new Error(t('reglas.sinApp'));
   return res.json();
 }

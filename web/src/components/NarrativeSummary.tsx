@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { on } from '../lib/events';
 import { formatBytes } from '../lib/format';
+import { idioma, t } from '../lib/i18n';
 import type { SessionResults } from '../lib/api';
 
 export default function NarrativeSummary() {
@@ -56,19 +57,19 @@ export default function NarrativeSummary() {
     }}>
       <div style={{ fontSize: '1.1rem', fontWeight: 600, marginBottom: '0.5rem' }}>
         {style.icon} {usedPct
-          ? `Your disk is ${usedPct}% full.`
-          : `${formatBytes(summary.total_size)} analyzed.`
+          ? t('narrativa.lleno', { pct: usedPct })
+          : t('narrativa.analizado', { cifra: formatBytes(summary.total_size) })
         }
         {summary.recoverable_space > 0 && (
-          <span> {formatBytes(summary.recoverable_space)} can be recovered.</span>
+          <span>{t('narrativa.recuperable', { cifra: formatBytes(summary.recoverable_space) })}</span>
         )}
       </div>
 
       {topItems.length > 0 && (
         <div style={{ fontSize: '0.9rem', opacity: 0.95 }}>
-          Biggest offenders: {topItems.map((item, i) => (
+          {t('narrativa.culpables')}{topItems.map((item, i) => (
             <span key={i}>
-              {i > 0 && (i === topItems.length - 1 ? ', and ' : ', ')}
+              {i > 0 && (i === topItems.length - 1 ? t('narrativa.y') : ', ')}
               <strong>{item.name}</strong> ({formatBytes(item.size)})
             </span>
           ))}.
@@ -77,9 +78,9 @@ export default function NarrativeSummary() {
 
       {summary.files_scanned > 0 && (
         <div style={{ fontSize: '0.75rem', opacity: 0.7, marginTop: '0.4rem' }}>
-          {summary.files_scanned.toLocaleString()} files scanned
-          {summary.cache_size > 0 && ` · ${formatBytes(summary.cache_size)} in caches`}
-          {summary.docker_space > 0 && ` · ${formatBytes(summary.docker_space)} Docker`}
+          {t('narrativa.archivos', { n: summary.files_scanned.toLocaleString(idioma()) })}
+          {summary.cache_size > 0 && t('narrativa.enCaches', { cifra: formatBytes(summary.cache_size) })}
+          {summary.docker_space > 0 && t('narrativa.docker', { cifra: formatBytes(summary.docker_space) })}
         </div>
       )}
     </div>

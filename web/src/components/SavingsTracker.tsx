@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { on } from '../lib/events';
 import { formatBytes } from '../lib/format';
+import { t } from '../lib/i18n';
 
 interface SavingsData {
   lifetime: number;
@@ -73,20 +74,20 @@ export default function SavingsTracker() {
     <div className="card" style={{ marginBottom: '0.75rem' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
         <span style={{ fontSize: '1.2rem' }}>🏆</span>
-        <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>Space Savings</span>
+        <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>{t('ahorro.titulo')}</span>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.5rem', textAlign: 'center' }}>
         <div style={{ background: 'var(--page-bg)', borderRadius: '8px', padding: '0.5rem' }}>
           <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--success)' }}>{formatBytes(savings.lifetime)}</div>
-          <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>Lifetime</div>
+          <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{t('ahorro.total')}</div>
         </div>
         <div style={{ background: 'var(--page-bg)', borderRadius: '8px', padding: '0.5rem' }}>
           <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--primary)' }}>{formatBytes(savings.thisMonth)}</div>
-          <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>This month</div>
+          <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{t('ahorro.mes')}</div>
         </div>
         <div style={{ background: 'var(--page-bg)', borderRadius: '8px', padding: '0.5rem' }}>
           <div style={{ fontSize: '1.1rem', fontWeight: 700 }}>{savings.cleanupCount}</div>
-          <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>Cleanups</div>
+          <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{t('ahorro.limpiezas')}</div>
         </div>
       </div>
     </div>

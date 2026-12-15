@@ -7,6 +7,7 @@ import {
   type RangoMonitor,
   type SerieMonitor,
 } from '../lib/api';
+import { t } from '../lib/i18n';
 import { formatBytes } from '../lib/format';
 
 /**
@@ -19,15 +20,9 @@ import { formatBytes } from '../lib/format';
  * "disk full", and bridging would draw a ramp across a night nobody measured.
  */
 
-export const MENSAJE_SIN_HISTORIAL = 'El historial lo graba la app de la barra. Ábrelo desde ella.';
-const MENSAJE_AUN_VACIO =
-  'Todavía no hay historial grabado. La app de la barra empieza a grabarlo en cuanto se abre.';
+export const mensajeSinHistorial = () => t('monitor.sinHistorial');
 
-const RANGOS: { id: RangoMonitor; label: string }[] = [
-  { id: '24h', label: '24 h' },
-  { id: '7d', label: '7 días' },
-  { id: '30d', label: '30 días' },
-];
+const RANGOS: RangoMonitor[] = ['24h', '7d', '30d'];
 
 const METRICAS: MetricaMonitor[] = ['libre', 'purgable', 'swap', 'lectura', 'escritura'];
 
@@ -109,20 +104,20 @@ export function trazasEspacio(libre: PuntoMonitor[], purgable: PuntoMonitor[], t
   return [
     ...rellenos,
     {
-      type: 'scatter', mode: 'lines', name: 'Libre',
+      type: 'scatter', mode: 'lines', name: t('monitor.libre'),
       x: ts.map(fecha),
       y: abajo,
       text: abajo.map((v) => (v === null ? '' : formatBytes(v))),
-      hovertemplate: 'Libre: %{text}<extra></extra>',
+      hovertemplate: `${t('monitor.libre')}: %{text}<extra></extra>`,
       line: { color: c.azul, width: 2 },
       connectgaps: false,
     },
     {
-      type: 'scatter', mode: 'lines', name: 'Purgable',
+      type: 'scatter', mode: 'lines', name: t('monitor.purgable'),
       x: ts.map(fecha),
       y: arriba,
       text: purgableReal.map((v) => (v === null ? '' : formatBytes(v))),
-      hovertemplate: 'Purgable: %{text}<extra></extra>',
+      hovertemplate: `${t('monitor.purgable')}: %{text}<extra></extra>`,
       line: { color: c.naranja, width: 2 },
       connectgaps: false,
     },
@@ -142,12 +137,15 @@ function linea(nombre: string, puntos: PuntoMonitor[], color: string, formato: (
 }
 
 export function trazasSwap(swap: PuntoMonitor[], tema: Tema = 'light') {
-  return [linea('Swap', swap, COLORES[tema].azul, formatBytes)];
+  return [linea(t('monitor.swap'), swap, COLORES[tema].azul, formatBytes)];
 }
 
 export function trazasES(lectura: PuntoMonitor[], escritura: PuntoMonitor[], tema: Tema = 'light') {
   const c = COLORES[tema];
-  return [linea('Lectura', lectura, c.azul, tasa), linea('Escritura', escritura, c.rojo, tasa)];
+  return [
+    linea(t('monitor.lectura'), lectura, c.azul, tasa),
+    linea(t('monitor.escritura'), escritura, c.rojo, tasa),
+  ];
 }
 
 /** One dashed vertical line per measured cleanup, labelled with what it freed. */
@@ -161,7 +159,7 @@ export function marcasLimpieza(limpiezas: SerieMonitor['limpiezas'], tema: Tema 
     })),
     annotations: limpiezas.map((l) => ({
       x: fecha(l.t), xref: 'x', y: 1, yref: 'paper', yanchor: 'bottom',
-      text: l.bytes ? `Limpieza · ${formatBytes(l.bytes)}` : 'Limpieza',
+      text: l.bytes ? t('monitor.limpiezaCifra', { cifra: formatBytes(l.bytes) }) : t('monitor.limpieza'),
       showarrow: false, font: { size: 10, color: c.texto },
     })),
   };
@@ -172,8 +170,12 @@ const conDatos = (...ps: (PuntoMonitor[] | undefined)[]) =>
 
 function resumen(puntos: PuntoMonitor[] | undefined, formato: (v: number) => string): string {
   const vs = (puntos ?? []).map((p) => p.v).filter((v): v is number => v !== null);
-  if (vs.length === 0) return 'sin datos';
-  return `ahora ${formato(vs[vs.length - 1])} · mín ${formato(Math.min(...vs))} · máx ${formato(Math.max(...vs))}`;
+  if (vs.length === 0) return t('monitor.sinDatos');
+  return t('monitor.resumen', {
+    ahora: formato(vs[vs.length - 1]),
+    min: formato(Math.min(...vs)),
+    max: formato(Math.max(...vs)),
+  });
 }
 
 // One import shared by the three charts, loaded on first use.
@@ -242,7 +244,7 @@ function Grafica({ titulo, trazas, layoutExtra, formatoY, vacio, descripcion, te
         {descripcion}
       </div>
       {vacio
-        ? <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', padding: '1rem 0' }}>Sin datos en este rango.</div>
+        ? <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', padding: '1rem 0' }}>{t('monitor.sinDatosRango')}</div>
         : <div ref={ref} data-testid={`grafica-${titulo}`} />}
     </section>
   );
@@ -276,9 +278,10 @@ export default function MonitorCharts() {
         if (!vivo) return;
         setSeries(null);
         if (e instanceof ApiError && e.status === 404) {
-          setError(e.detail?.startsWith('Todavía') ? MENSAJE_AUN_VACIO : MENSAJE_SIN_HISTORIAL);
+          // The server's 404 detail is Spanish; only its first word is read.
+          setError(e.detail?.startsWith('Todavía') ? t('monitor.aunVacio') : mensajeSinHistorial());
         } else {
-          setError(`No se pudo cargar el historial: ${(e as Error).message}`);
+          setError(t('monitor.noCargo', { error: (e as Error).message }));
         }
       })
       .finally(() => vivo && setCargando(false));
@@ -288,16 +291,16 @@ export default function MonitorCharts() {
   }, [rango]);
 
   const selector = (
-    <div role="group" aria-label="Rango" style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem' }}>
+    <div role="group" aria-label={t('monitor.rango')} style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem' }}>
       {RANGOS.map((r) => (
         <button
-          key={r.id}
+          key={r}
           type="button"
-          className={`btn ${r.id === rango ? 'btn-primary' : 'btn-ghost'}`}
-          aria-pressed={r.id === rango}
-          onClick={() => setRango(r.id)}
+          className={`btn ${r === rango ? 'btn-primary' : 'btn-ghost'}`}
+          aria-pressed={r === rango}
+          onClick={() => setRango(r)}
         >
-          {r.label}
+          {t(`monitor.${r}`)}
         </button>
       ))}
     </div>
@@ -316,7 +319,7 @@ export default function MonitorCharts() {
     return (
       <div>
         {selector}
-        <div className="card" style={{ color: 'var(--text-muted)' }}>{cargando ? 'Cargando historial…' : ''}</div>
+        <div className="card" style={{ color: 'var(--text-muted)' }}>{cargando ? t('monitor.cargando') : ''}</div>
       </div>
     );
   }
@@ -329,8 +332,11 @@ export default function MonitorCharts() {
     <div>
       {selector}
       <Grafica
-        titulo="Espacio libre"
-        descripcion={`Libre: ${resumen(p('libre'), formatBytes)}. Purgable encima: ${resumen(p('purgable'), formatBytes)}. Los huecos son ratos sin medir (el Mac dormía).`}
+        titulo={t('monitor.espacioLibre')}
+        descripcion={t('monitor.descEspacio', {
+          libre: resumen(p('libre'), formatBytes),
+          purgable: resumen(p('purgable'), formatBytes),
+        })}
         trazas={trazasEspacio(p('libre'), p('purgable'), tema)}
         layoutExtra={marcas}
         formatoY={formatBytes}
@@ -338,8 +344,8 @@ export default function MonitorCharts() {
         tema={tema}
       />
       <Grafica
-        titulo="Swap"
-        descripcion={`Swap en uso: ${resumen(p('swap'), formatBytes)}.`}
+        titulo={t('monitor.swap')}
+        descripcion={t('monitor.descSwap', { swap: resumen(p('swap'), formatBytes) })}
         trazas={trazasSwap(p('swap'), tema)}
         layoutExtra={marcas}
         formatoY={formatBytes}
@@ -347,8 +353,11 @@ export default function MonitorCharts() {
         tema={tema}
       />
       <Grafica
-        titulo="Lectura y escritura"
-        descripcion={`Lectura: ${resumen(p('lectura'), tasa)}. Escritura: ${resumen(p('escritura'), tasa)}.`}
+        titulo={t('monitor.lecturaEscritura')}
+        descripcion={t('monitor.descES', {
+          lectura: resumen(p('lectura'), tasa),
+          escritura: resumen(p('escritura'), tasa),
+        })}
         trazas={trazasES(p('lectura'), p('escritura'), tema)}
         layoutExtra={marcas}
         formatoY={tasa}

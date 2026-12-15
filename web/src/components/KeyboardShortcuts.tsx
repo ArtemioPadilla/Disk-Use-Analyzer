@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { emit } from '../lib/events';
+import { t } from '../lib/i18n';
 
 export default function KeyboardShortcuts() {
   const [showHelp, setShowHelp] = useState(false);
@@ -38,11 +39,11 @@ export default function KeyboardShortcuts() {
   if (!showHelp) return null;
 
   const shortcuts = [
-    { keys: '1-5', desc: 'Navigate pages' },
-    { keys: 'Ctrl+N', desc: 'New analysis' },
-    { keys: 'Ctrl+T', desc: 'Toggle terminal' },
-    { keys: 'Ctrl+K', desc: 'Focus search' },
-    { keys: '?', desc: 'Toggle this help' },
+    { keys: '1-5', desc: t('atajos.paginas') },
+    { keys: 'Ctrl+N', desc: t('atajos.nuevo') },
+    { keys: 'Ctrl+T', desc: t('atajos.terminal') },
+    { keys: 'Ctrl+K', desc: t('atajos.buscar') },
+    { keys: '?', desc: t('atajos.ayuda') },
   ];
 
   return (
@@ -51,7 +52,7 @@ export default function KeyboardShortcuts() {
       display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10001,
     }} onClick={() => setShowHelp(false)}>
       <div className="card" style={{ width: 320 }} onClick={e => e.stopPropagation()}>
-        <h3 style={{ marginBottom: '0.75rem' }}>Keyboard Shortcuts</h3>
+        <h3 style={{ marginBottom: '0.75rem' }}>{t('atajos.titulo')}</h3>
         {shortcuts.map(s => (
           <div key={s.keys} style={{
             display: 'flex', justifyContent: 'space-between', padding: '0.4rem 0',
@@ -65,7 +66,7 @@ export default function KeyboardShortcuts() {
           </div>
         ))}
         <div style={{ marginTop: '0.75rem', fontSize: '0.75rem', color: 'var(--text-muted)', textAlign: 'center' }}>
-          Press ? to close
+          {t('atajos.cerrar')}
         </div>
       </div>
     </div>

@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
-import MonitorCharts, { MENSAJE_SIN_HISTORIAL, trazasEspacio } from './MonitorCharts';
+import MonitorCharts, { mensajeSinHistorial, trazasEspacio } from './MonitorCharts';
 import { api, ApiError, type PuntoMonitor, type SerieMonitor } from '../lib/api';
+import { ponerIdiomaNavegador } from '../test-setup';
 
 const plotly = vi.hoisted(() => ({ react: vi.fn(), newPlot: vi.fn(), purge: vi.fn() }));
 vi.mock('plotly.js-dist-min', () => ({ ...plotly, default: plotly }));
@@ -73,7 +74,7 @@ describe('MonitorCharts', () => {
       new ApiError(404, JSON.stringify({ detail: 'El historial lo graba la app de la barra' })),
     );
     render(<MonitorCharts />);
-    expect(await screen.findByText(MENSAJE_SIN_HISTORIAL)).toBeTruthy();
+    expect(await screen.findByText(mensajeSinHistorial())).toBeTruthy();
     expect(plotly.react).not.toHaveBeenCalled();
   });
 
@@ -81,7 +82,7 @@ describe('MonitorCharts', () => {
     getMonitorSerie.mockRejectedValue(new ApiError(503, '{"detail":"No se pudo leer el historial"}'));
     render(<MonitorCharts />);
     expect(await screen.findByText(/No se pudo cargar el historial/)).toBeTruthy();
-    expect(screen.queryByText(MENSAJE_SIN_HISTORIAL)).toBeNull();
+    expect(screen.queryByText(mensajeSinHistorial())).toBeNull();
   });
 });
 
@@ -98,5 +99,25 @@ describe('trazasEspacio', () => {
     const bandas = trazas.filter((t: any) => t.fill === 'tonexty');
     expect(bandas).toHaveLength(1);
     expect(bandas[0].y).toEqual([105]);
+  });
+});
+
+describe('MonitorCharts in English', () => {
+  it('names charts, traces and ranges in English', async () => {
+    ponerIdiomaNavegador('en-US');
+    getMonitorSerie.mockImplementation(async (m) => serie(m, m === 'purgable' ? 10 : 100));
+    render(<MonitorCharts />);
+    await waitFor(() => expect(plotly.react).toHaveBeenCalledTimes(3));
+    expect(screen.getByRole('region', { name: 'Free space' })).toBeTruthy();
+    expect(screen.getByText('7 days')).toBeTruthy();
+    const nombres = plotly.react.mock.calls.flatMap(([, t]) => t.map((x: any) => x.name)).filter(Boolean);
+    expect(nombres).toEqual(expect.arrayContaining(['Free', 'Purgeable', 'Swap', 'Read', 'Write']));
+  });
+
+  it('explains the missing history in English', async () => {
+    ponerIdiomaNavegador('en-US');
+    getMonitorSerie.mockRejectedValue(new ApiError(404, JSON.stringify({ detail: 'x' })));
+    render(<MonitorCharts />);
+    expect(await screen.findByText(/recorded by the menu-bar app/)).toBeTruthy();
   });
 });

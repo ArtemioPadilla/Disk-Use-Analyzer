@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { formatBytes } from '../lib/format';
 import { authHeaders, notifyAuthInvalid } from '../lib/auth';
 import type { Consecuencia } from '../lib/limpieza';
+import { t, idioma, type Clave } from '../lib/i18n';
 
 /** An agent never carries commands: it names rules of the engine's quick
  *  cleanup, and the backend resolves them (already through the deletion
@@ -41,16 +42,22 @@ interface RunOutcome {
 }
 
 /** What running a rule costs, in the words the confirmation uses. */
-const QUE_CUESTA: Record<Consecuencia, string> = {
-  regenera: 'vuelve sola',
-  redescarga: 'hay que volver a descargarla',
-  permanente: 'no se puede deshacer',
+const QUE_CUESTA: Record<Consecuencia, Clave> = {
+  regenera: 'agentes.cuesta.regenera',
+  redescarga: 'agentes.cuesta.redescarga',
+  permanente: 'agentes.cuesta.permanente',
 };
+const queCuesta = (c: Consecuencia): string =>
+  c in QUE_CUESTA ? t(QUE_CUESTA[c]) : c;
 
 const resumenReglas = (reglas: ReglaAgente[]) => {
-  if (reglas.length === 0) return 'Solo informa: no borra nada.';
-  const costes = [...new Set(reglas.map(r => QUE_CUESTA[r.consecuencia] ?? r.consecuencia))];
-  return `${reglas.length} ${reglas.length === 1 ? 'regla' : 'reglas'} del motor · ${costes.join(', ')}`;
+  if (reglas.length === 0) return t('agentes.soloInforma');
+  const costes = [...new Set(reglas.map(r => queCuesta(r.consecuencia)))];
+  return t('agentes.resumen', {
+    n: reglas.length,
+    reglas: t(reglas.length === 1 ? 'agentes.regla' : 'agentes.reglas'),
+    costes: costes.join(', '),
+  });
 };
 
 export default function AgentsPanel() {
@@ -87,14 +94,14 @@ export default function AgentsPanel() {
       if (!dryRes.ok) {
         // Fail closed: if we can't even confirm what this agent would do,
         // never fall through to the destructive confirm=true call.
-        setLastOutcome(prev => ({ ...prev, [id]: { dry_run: true, error: `No se pudo comprobar qué haría este agente (HTTP ${dryRes.status}). No se ejecuta.` } }));
+        setLastOutcome(prev => ({ ...prev, [id]: { dry_run: true, error: t('agentes.noComprobado', { estado: dryRes.status }) } }));
         return;
       }
       const dry = await dryRes.json();
       if (!Array.isArray(dry.would_run) || !Array.isArray(dry.reglas)) {
         // Fail closed: an unexpected response shape is treated the same as a
         // failed probe, NOT as "nothing to run, safe to skip the confirmation."
-        setLastOutcome(prev => ({ ...prev, [id]: { dry_run: true, error: 'Respuesta inesperada al comprobar este agente. No se ejecuta.' } }));
+        setLastOutcome(prev => ({ ...prev, [id]: { dry_run: true, error: t('agentes.respuestaRara') } }));
         return;
       }
       const reglas: ReglaResuelta[] = dry.reglas;
@@ -103,15 +110,15 @@ export default function AgentsPanel() {
       if (reglas.length === 0) {
         // Nothing the engine offers right now: there is nothing to confirm
         // and nothing to run.
-        setLastOutcome(prev => ({ ...prev, [id]: { dry_run: true, reglas, ausentes, mensaje: dry.mensaje ?? 'Nada que limpiar ahora.' } }));
+        setLastOutcome(prev => ({ ...prev, [id]: { dry_run: true, reglas, ausentes, mensaje: dry.mensaje ?? t('agentes.nadaQueLimpiar') } }));
         return;
       }
 
       const ok = window.confirm(
-        `¿Ejecutar "${agents.find(a => a.id === id)?.name ?? id}" de verdad?\n\n` +
-        `Reglas del motor que se ejecutarán:\n${reglas.map(r => `  • ${r.titulo} — ${QUE_CUESTA[r.consecuencia] ?? r.consecuencia}`).join('\n')}\n` +
-        (ausentes.length > 0 ? `\nSin nada que limpiar ahora (no se ejecutan): ${ausentes.join(', ')}\n` : '') +
-        `\n¿Continuar?`
+        `${t('agentes.confirmar', { nombre: agents.find(a => a.id === id)?.name ?? id })}\n\n` +
+        `${t('agentes.seEjecutaran')}\n${reglas.map(r => `  • ${r.titulo} — ${queCuesta(r.consecuencia)}`).join('\n')}\n` +
+        (ausentes.length > 0 ? `\n${t('agentes.sinNada', { ids: ausentes.join(', ') })}\n` : '') +
+        `\n${t('agentes.continuar')}`
       );
       if (!ok) return;
 
@@ -122,25 +129,24 @@ export default function AgentsPanel() {
       loadAgents();
     } catch (e) {
       console.error(e);
-      setLastOutcome(prev => ({ ...prev, [id]: { dry_run: false, error: 'La petición falló' } }));
+      setLastOutcome(prev => ({ ...prev, [id]: { dry_run: false, error: t('agentes.fallo') } }));
     } finally {
       setRunning(prev => { const n = new Set(prev); n.delete(id); return n; });
     }
   };
 
   const intervalLabel = (hours: number) => {
-    if (hours < 24) return `Cada ${hours} h`;
-    if (hours < 168) return `Cada ${Math.round(hours / 24)} d`;
-    return 'Semanal';
+    if (hours < 24) return t('agentes.cadaH', { n: hours });
+    if (hours < 168) return t('agentes.cadaD', { n: Math.round(hours / 24) });
+    return t('agentes.semanal');
   };
 
   return (
     <div style={{ maxWidth: 600 }}>
       <div className="card">
-        <h3 style={{ marginBottom: '0.25rem' }}>Agentes de fondo</h3>
+        <h3 style={{ marginBottom: '0.25rem' }}>{t('agentes.titulo')}</h3>
         <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '1rem' }}>
-          Ejecutan reglas de limpieza del motor, solo las que vuelven solas. Con el servidor activo
-          el calendario solo simula; borrar de verdad pide «Ejecutar ahora» y tu confirmación.
+          {t('agentes.ayuda')}
         </p>
 
         {agents.map(agent => (
@@ -176,14 +182,14 @@ export default function AgentsPanel() {
               <button className="btn btn-ghost" onClick={() => runNow(agent.id)}
                 disabled={running.has(agent.id)}
                 style={{ fontSize: '0.7rem', padding: '0.2rem 0.5rem' }}>
-                {running.has(agent.id) ? 'Ejecutando…' : 'Ejecutar ahora'}
+                {running.has(agent.id) ? t('agentes.ejecutando') : t('agentes.ejecutarAhora')}
               </button>
             </div>
             {agent.run_count > 0 && (
               <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.3rem', marginLeft: '52px' }}>
-                Última vez: {agent.last_run ? new Date(agent.last_run).toLocaleString() : 'nunca'}
-                {agent.last_freed > 0 && ` · Liberado: ${formatBytes(agent.last_freed)}`}
-                {agent.total_freed > 0 && ` · Total: ${formatBytes(agent.total_freed)}`}
+                {t('agentes.ultimaVez', { cuando: agent.last_run ? new Date(agent.last_run).toLocaleString(idioma()) : t('agentes.nunca') })}
+                {agent.last_freed > 0 && t('agentes.liberado', { cifra: formatBytes(agent.last_freed) })}
+                {agent.total_freed > 0 && t('agentes.total', { cifra: formatBytes(agent.total_freed) })}
               </div>
             )}
             {lastOutcome[agent.id] && (() => {
@@ -198,10 +204,10 @@ export default function AgentsPanel() {
                   {!outcome.error && !outcome.dry_run && outcome.results !== undefined && (
                     <span style={{ color: failed.length > 0 ? 'var(--danger)' : 'var(--success)' }}>
                       {outcome.results.length === 0
-                        ? (outcome.mensaje ?? 'Nada que ejecutar.')
+                        ? (outcome.mensaje ?? t('agentes.nadaQueEjecutar'))
                         : failed.length > 0
-                          ? `Terminó con ${failed.length} error(es): ${failed.map(r => `${r.regla ?? ''} ${r.error ?? ''}`.trim()).join('; ')}`
-                          : `Hecho — espacio libre medido: ${formatBytes(outcome.freed ?? 0)}.`}
+                          ? t('agentes.errores', { n: failed.length, detalle: failed.map(r => `${r.regla ?? ''} ${r.error ?? ''}`.trim()).join('; ') })
+                          : t('agentes.hecho', { cifra: formatBytes(outcome.freed ?? 0) })}
                     </span>
                   )}
                 </div>

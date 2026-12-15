@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { api } from '../lib/api';
 import { emit, on } from '../lib/events';
+import { t } from '../lib/i18n';
 
 const STORAGE_KEY = 'disk-analyzer-cleaned';
 
@@ -170,7 +171,7 @@ async function startJob(job: CleanupJob): Promise<void> {
   } catch (e: any) {
     const nextRunning = new Set(state.running);
     nextRunning.delete(job.command);
-    const motivo = e?.message ?? 'Could not start the cleanup command';
+    const motivo = e?.message ?? t('runner.noArranca');
     setState({ running: nextRunning, error: motivo });
     emit('cleanup:failed', { command: job.command, motivo });
     processing = false;
@@ -188,8 +189,8 @@ function giveUpOn(ptyId: string): void {
   watchdog = null;
   const nextRunning = new Set(state.running);
   nextRunning.delete(job.command);
-  setState({ running: nextRunning, error: `${job.label ?? job.command}: no response from the terminal` });
-  emit('cleanup:failed', { command: job.command, motivo: 'No response from the terminal' });
+  setState({ running: nextRunning, error: t('runner.sinRespuestaDe', { etiqueta: job.label ?? job.command }) });
+  emit('cleanup:failed', { command: job.command, motivo: t('runner.sinRespuesta') });
   processing = false;
   scheduleNext();
 }
@@ -232,8 +233,8 @@ async function finishActiveJob(ptyId: string, code: number | null): Promise<void
     }
     emit('cleanup:completed', { command: job.command, space: liberado, estimado: job.space });
   } else {
-    setState({ running: nextRunning, error: `${job.label ?? job.command} exited with code ${code}` });
-    emit('cleanup:failed', { command: job.command, motivo: `Exited with code ${code}` });
+    setState({ running: nextRunning, error: t('runner.salioConDe', { etiqueta: job.label ?? job.command, codigo: String(code) }) });
+    emit('cleanup:failed', { command: job.command, motivo: t('runner.salioCon', { codigo: String(code) }) });
   }
 
   processing = false;
