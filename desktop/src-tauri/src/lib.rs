@@ -35,6 +35,7 @@ pub mod notificar;
 pub mod panel;
 pub mod plantilla;
 pub mod prediccion;
+pub mod primera_vez;
 pub mod procesos;
 pub mod progreso;
 pub mod ram;
@@ -638,6 +639,7 @@ struct Mando {
     atajo_items: Vec<CheckMenuItem<tauri::Wry>>,
     tono_item: CheckMenuItem<tauri::Wry>,
     actividad_item: CheckMenuItem<tauri::Wry>,
+    secciones_items: Vec<CheckMenuItem<tauri::Wry>>,
 }
 
 /// The readers, what they last read, and what is on screen.
@@ -808,9 +810,21 @@ fn estado_actual(app: &tauri::AppHandle) -> Option<EstadoPanel> {
     let vista = app.try_state::<Arc<Vista>>()?;
     let pintor = app.try_state::<Arc<Pintor>>()?;
     let reparto = *pintor.reparto.lock().unwrap();
-    let colores = pintor.ajustes.lock().unwrap().colores();
+    let (colores, secciones, primera_vez_hecha) = {
+        let a = pintor.ajustes.lock().unwrap();
+        (a.colores(), a.secciones, a.primera_vez_hecha)
+    };
     let ultimas = muestreo.ultimas.lock().unwrap().clone();
-    let foto = vista.foto();
+    let mut foto = vista.foto();
+    if !secciones.desarrollo {
+        for g in [
+            vista::grupo::PROYECTOS,
+            vista::grupo::WORKTREES,
+            vista::grupo::AMBIENTES,
+        ] {
+            foto.grupos.remove(g);
+        }
+    }
     let version = app.package_info().version.to_string();
     Some(estado_panel::construir(estado_panel::Entrada {
         ultimas: &ultimas,
@@ -820,12 +834,7 @@ fn estado_actual(app: &tauri::AppHandle) -> Option<EstadoPanel> {
         foto: &foto,
         version_app: &version,
         pausado: muestreo.pausado.load(Ordering::SeqCst),
-        pestanas: vec![
-            Pestana::Disco,
-            Pestana::Actividad,
-            Pestana::Memoria,
-            Pestana::Cpu,
-        ],
+        pestanas: primera_vez::pestanas(&secciones),
         extras: {
             let leido = leer_historial(app);
             let volumenes = ultimas.volumenes.as_ref().map(|todos| {
@@ -875,6 +884,8 @@ fn estado_actual(app: &tauri::AppHandle) -> Option<EstadoPanel> {
                 volumenes,
                 salud: estado_panel::salud_de(&ultimas),
                 avisos: Some(estado_panel::id_panel(ID_REGLAS)),
+                primera_vez: (!primera_vez_hecha)
+                    .then(|| primera_vez::panel(analisis::hay_acceso_total_al_disco(), false)),
                 ..estado_panel::Extras::default()
             }
         },
@@ -1090,6 +1101,122 @@ fn repintar_si(pintor: &Pintor, muestreo: &Muestreo, usa: fn(&str) -> bool) {
     if let (true, Some(uso)) = (usa, disco) {
         pintor.pintar(&uso);
     }
+}
+
+/// The Desarrollo rows of the menu. Tauri cannot hide a row, so turning the
+/// section off takes them out, and turning it on puts them back after `ancla`.
+struct BloqueDesarrollo {
+    menu: Menu<tauri::Wry>,
+    ancla: tauri::menu::MenuId,
+    filas: Vec<tauri::menu::MenuItemKind<tauri::Wry>>,
+    visible: AtomicBool,
+}
+
+fn poner_desarrollo(app: &tauri::AppHandle, si: bool) {
+    let Some(b) = app.try_state::<Arc<BloqueDesarrollo>>() else {
+        return;
+    };
+    if b.visible.swap(si, Ordering::SeqCst) == si {
+        return;
+    }
+    if si {
+        let Some(pos) = b
+            .menu
+            .items()
+            .ok()
+            .and_then(|v| v.iter().position(|k| k.id() == &b.ancla))
+        else {
+            return;
+        };
+        for (i, fila) in b.filas.iter().enumerate() {
+            let _ = b.menu.insert(fila, pos + 1 + i);
+        }
+    } else {
+        for fila in &b.filas {
+            let _ = b.menu.remove(fila);
+        }
+    }
+    menu_nativo::aplicar(app);
+}
+
+/// The welcome's actions and Ajustes › Secciones. True when `id` was one.
+fn primera_vez_menu(app: &tauri::AppHandle, m: &Arc<Mando>, id: &str) -> bool {
+    let guardar = |a: &Ajustes| {
+        if let Some(dir) = m.dir_ajustes.as_deref() {
+            let _ = a.guardar(dir);
+        }
+    };
+    let aplicar = |s: ajustes::Secciones| {
+        for (item, (clave, _)) in m.secciones_items.iter().zip(primera_vez::SECCIONES) {
+            let _ = item.set_checked(primera_vez::seccion(&s, clave).unwrap_or(true));
+        }
+        poner_desarrollo(app, s.desarrollo);
+        avisar_panel(app);
+    };
+    if id == primera_vez::ID_NOTIFICACIONES {
+        notificar::pedir_permiso(m.empaquetada);
+    } else if id == primera_vez::ID_TERMINAR {
+        let a = {
+            let mut a = m.ajustes.lock().unwrap();
+            a.primera_vez_hecha = true;
+            a.clone()
+        };
+        guardar(&a);
+        poner_vista_primera_vez(app, false);
+        avisar_panel(app);
+    } else if let Some(s) = id
+        .strip_prefix(primera_vez::PREFIJO_PRESET)
+        .and_then(primera_vez::preset)
+    {
+        let a = {
+            let mut a = m.ajustes.lock().unwrap();
+            a.secciones = s;
+            a.clone()
+        };
+        guardar(&a);
+        aplicar(s);
+    } else if let Some(clave) = id.strip_prefix(primera_vez::PREFIJO_SECCION) {
+        let Some(item) = primera_vez::SECCIONES
+            .iter()
+            .position(|(c, _)| *c == clave)
+            .and_then(|i| m.secciones_items.get(i))
+        else {
+            return true;
+        };
+        let si = item.is_checked().unwrap_or(true);
+        let a = {
+            let mut a = m.ajustes.lock().unwrap();
+            primera_vez::poner_seccion(&mut a.secciones, clave, si);
+            a.clone()
+        };
+        guardar(&a);
+        aplicar(a.secciones);
+    } else {
+        return false;
+    }
+    true
+}
+
+/// Offers the welcome's ids to the panel while it is shown.
+fn poner_vista_primera_vez(app: &tauri::AppHandle, si: bool) {
+    let Some(vista) = app.try_state::<Arc<Vista>>() else {
+        return;
+    };
+    let filas = if si {
+        primera_vez::ids()
+            .into_iter()
+            .map(|(id, texto)| vista::accion(&id, texto, true))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    vista.poner_grupo(
+        vista::grupo::PRIMERA_VEZ,
+        vista::GrupoVista {
+            filas,
+            ..vista::GrupoVista::default()
+        },
+    );
 }
 
 /// A left click on the activity item: the panel on Actividad, anchored here.
@@ -1602,6 +1729,9 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
     }
     if let Some(que) = id.strip_prefix("ajustes:") {
         ajustes_fichero(app, &m, que);
+        return;
+    }
+    if primera_vez_menu(app, &m, id) {
         return;
     }
     if let Some(i) = eleccion("atajo:").filter(|i| *i < Atajo::TODOS.len()) {
@@ -2156,6 +2286,21 @@ pub fn run() {
                 true,
                 &como_menu(&atajo_items),
             )?;
+            let secciones_items = primera_vez::SECCIONES
+                .iter()
+                .map(|(clave, texto)| {
+                    CheckMenuItem::with_id(
+                        app,
+                        format!("{}{clave}", primera_vez::PREFIJO_SECCION),
+                        *texto,
+                        true,
+                        primera_vez::seccion(&ajustes_iniciales.secciones, clave).unwrap_or(true),
+                        None::<&str>,
+                    )
+                })
+                .collect::<tauri::Result<Vec<_>>>()?;
+            let secciones_menu =
+                Submenu::with_items(app, "Secciones", true, &como_menu(&secciones_items))?;
             let actividad_item = CheckMenuItem::with_id(
                 app,
                 "actividad_barra",
@@ -2209,6 +2354,7 @@ pub fn run() {
                     &intervalo_menu,
                     &pausa_item,
                     &actividad_item,
+                    &secciones_menu,
                     &atajo_menu,
                     &menu_volumenes.ajustes_sub,
                     &historial_menu,
@@ -2257,6 +2403,19 @@ pub fn run() {
                 &quit_item,
             ]);
             let menu = Menu::with_items(app, &filas_menu)?;
+            app.manage(Arc::new(BloqueDesarrollo {
+                menu: menu.clone(),
+                ancla: sep1.id().clone(),
+                filas: vec![
+                    titulo_desarrollo.kind(),
+                    proyectos_menu.kind(),
+                    worktrees_menu.kind(),
+                    ambientes_menu.kind(),
+                    sep5.kind(),
+                ],
+                visible: AtomicBool::new(true),
+            }));
+            poner_desarrollo(app.handle(), ajustes_iniciales.secciones.desarrollo);
 
             // El motor empaquetado dentro de la .app es el que hace que la
             // app sea autocontenida; si no está (modo desarrollo), se cae al
@@ -2379,6 +2538,7 @@ pub fn run() {
                 atajo_items: atajo_items.clone(),
                 tono_item,
                 actividad_item: actividad_item.clone(),
+                secciones_items: secciones_items.clone(),
             }));
             // After the tray exists: the shortcut opens the panel on it.
             let atajo = ajustes_iniciales.atajo;
@@ -2425,6 +2585,17 @@ pub fn run() {
                 pintor.pintar(uso);
             }
             app.manage(Arc::new(Mutex::new(item_actividad::Estado::default())));
+            if !ajustes_iniciales.primera_vez_hecha {
+                poner_vista_primera_vez(app.handle(), true);
+                // The panel anchors to the icon, which macOS places a moment
+                // after it is created.
+                let h = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(1500));
+                    let h2 = h.clone();
+                    let _ = h.run_on_main_thread(move || atajo_pulsado(&h2));
+                });
+            }
             poner_item_actividad(app.handle(), ajustes_iniciales.actividad_en_barra);
             poner_demanda_etiqueta(app.handle());
             menu_nativo::aplicar(app.handle());

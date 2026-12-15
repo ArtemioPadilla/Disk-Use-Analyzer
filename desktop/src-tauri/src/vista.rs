@@ -80,6 +80,8 @@ pub mod grupo {
     /// What the Actividad, Memoria and CPU tabs offer: show an app in
     /// Finder, close an app, open Activity Monitor on its tab.
     pub const PROCESOS: &str = "procesos";
+    /// The welcome's actions, while it is shown (B9).
+    pub const PRIMERA_VEZ: &str = "primera_vez";
 }
 
 impl Vista {

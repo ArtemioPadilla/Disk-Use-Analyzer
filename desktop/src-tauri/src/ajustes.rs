@@ -142,6 +142,39 @@ pub struct Ajustes {
     pub plantilla: Option<String>,
     /// A second menu-bar item with the disk's read and write rates (B3).
     pub actividad_en_barra: bool,
+    /// What the panel and the menu show (B9).
+    pub secciones: Secciones,
+    /// The welcome was finished. A settings file from before B9 means the
+    /// app is already in use: no welcome then.
+    #[serde(default = "verdadero")]
+    pub primera_vez_hecha: bool,
+}
+
+fn verdadero() -> bool {
+    true
+}
+
+/// The optional tabs and menu sections (B9). All on by default: that is
+/// what the app showed before they could be chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Secciones {
+    pub actividad: bool,
+    pub memoria: bool,
+    pub cpu: bool,
+    /// Proyectos, Worktrees and Ambientes, in the menu and the panel.
+    pub desarrollo: bool,
+}
+
+impl Default for Secciones {
+    fn default() -> Self {
+        Secciones {
+            actividad: true,
+            memoria: true,
+            cpu: true,
+            desarrollo: true,
+        }
+    }
 }
 
 /// `#RGB`, `#RRGGBB`, with or without `#`.
@@ -280,6 +313,8 @@ impl Default for Ajustes {
             tono_estado: false,
             plantilla: None,
             actividad_en_barra: false,
+            secciones: Secciones::default(),
+            primera_vez_hecha: false,
         }
     }
 }
@@ -437,6 +472,11 @@ mod tests {
             tono_estado: true,
             plantilla: Some("$libre\\n↓$lectura ↑$escritura".into()),
             actividad_en_barra: true,
+            secciones: Secciones {
+                cpu: false,
+                ..Secciones::default()
+            },
+            primera_vez_hecha: true,
         };
         a.guardar(&d).unwrap();
         assert_eq!(Ajustes::cargar(&d), a);

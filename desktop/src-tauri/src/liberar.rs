@@ -57,6 +57,8 @@ const EXTERNO_DESCARGAS: &str = "descargas";
 const EXTERNO_ALMACENAMIENTO: &str = "almacenamiento";
 const EXTERNO_MONITOR: &str = "monitor";
 const EXTERNO_DOCKER: &str = "docker";
+/// System Settings › Privacy › Full Disk Access (the welcome, B9).
+const EXTERNO_ACCESO_TOTAL: &str = "acceso_total";
 
 /// Prefix of the menu ids that show an app in Finder.
 pub const PREFIJO_VER_APP: &str = "ver_app:";
@@ -675,6 +677,9 @@ pub fn externo_de(id: &str, home: &str) -> Option<String> {
         EXTERNO_ALMACENAMIENTO => {
             Some("x-apple.systempreferences:com.apple.settings.Storage".to_string())
         }
+        EXTERNO_ACCESO_TOTAL => Some(
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles".to_string(),
+        ),
         _ => None,
     }
 }
