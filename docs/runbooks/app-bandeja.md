@@ -50,10 +50,10 @@ matar solo al proceso lanzado dejaría ese worker vivo ocupando el puerto.
 Si algo va mal, el propio ítem del menú lo dice ("No se pudo abrir: …") en vez
 de abrir una pestaña con un error de conexión, que es lo que hacía antes.
 
-Lo que sí le falta: **no está firmada ni notarizada** (decisión D4, sin cuenta de
+Lo que sí le falta: **no está notarizada** (decisión D4, sin cuenta de
 desarrollador de Apple). Gatekeeper la bloquea con doble clic; hay que abrirla la
-primera vez con clic derecho → **Abrir**. Y es **solo para Apple Silicon**
-(`arm64`); no hay build para Intel.
+primera vez con clic derecho → **Abrir**. Hay una build por arquitectura: Apple
+Silicon (`arm64`) e Intel (`x86_64`), en dos `.zip` (ver [Intel](#intel)).
 
 ### Construir el artefacto distribuible
 
@@ -61,8 +61,14 @@ Un solo comando hace las cuatro cosas —preparar el motor, compilar, firmar y
 comprimir— y deja el `.zip` en `desktop/dist/`:
 
 ```bash
-./desktop/tools/empaquetar-release.sh v0.1.0
+./desktop/tools/empaquetar-release.sh v0.1.0                 # Apple Silicon
+./desktop/tools/empaquetar-release.sh --arch x86_64 v0.1.0   # Intel
 ```
+
+Sin versión, toma la de `tauri.conf.json`. Si el certificado de [Firma](#firma)
+está en el llavero firma con él; si no, ad hoc. Con la clave del actualizador
+en el entorno deja además los artefactos de la autoactualización (ver
+[Publicar una versión](#publicar-una-versión)).
 
 **La firma ad hoc no es opcional.** Tauri deja el ejecutable con la firma del
 enlazador pero **no firma el bundle**: queda sin `_CodeSignature`, con
@@ -438,8 +444,48 @@ rm -f k.pem id.p12
 `security find-identity -p codesigning` lo lista como `CSSMERR_TP_NOT_TRUSTED`:
 es lo esperado en un autofirmado, y no impide firmar.
 
-`empaquetar-release.sh` lo usa solo si está en el llavero; si no, firma ad hoc
-y avisa de que el permiso se perderá en cada build.
+### Cómo lo usa la build
+
+`empaquetar-release.sh` lo busca con `security find-identity -p codesigning`
+(sin `-v`, que esconde los autofirmados). Otro nombre: `FIRMA_IDENTIDAD="…"`.
+
+- **Con el certificado**, firma de dentro hacia fuera: primero los binarios del
+  motor (el intérprete y sus `.so`) en `resources/engine/`, y luego exporta
+  `APPLE_SIGNING_IDENTITY` para que Tauri firme el ejecutable y el bundle con
+  la misma identidad al construirlo. Así el `.app` que Tauri comprime para el
+  actualizador ya es el definitivo: el `.zip` y la actualización llevan la
+  misma app, con la misma firma. `bundle.macOS.hardenedRuntime` está a `false`
+  en `tauri.conf.json`, por lo que se cuenta abajo.
+- **Sin él**, Tauri no firma el bundle y el script lo firma ad hoc después,
+  como siempre, avisando de que el permiso se perderá en cada build. Una build
+  sin certificado no puede llevar actualizaciones: el script se niega si
+  encuentra la clave del actualizador, porque cada usuario que actualizase
+  perdería el Acceso total al disco.
+
+Para una build a mano con el certificado, sin el script:
+
+```bash
+APPLE_SIGNING_IDENTITY="Disk Analyzer Dev" npm --prefix desktop run tauri build -- --bundles app
+```
+
+(así el motor queda con la firma del enlazador; el script es el camino bueno).
+
+### Comprobar que el permiso sobrevive a una versión nueva
+
+Es la prueba de R1, y solo se puede hacer en un Mac:
+
+1. Construye e instala en `/Applications` una versión firmada con el
+   certificado, concédele el Acceso total al disco y comprueba que el menú no
+   dice «sin Acceso total al disco».
+2. Sube `version` en `tauri.conf.json`, vuelve a construir con el mismo
+   certificado y copia la `.app` nueva **encima** de la anterior.
+3. Abre la nueva: el desglose sigue completo y la entrada de Ajustes sigue
+   valiendo, sin quitarla ni volver a añadirla.
+4. `codesign -dv --verbose=4 "/Applications/Disk Use Analyzer.app" 2>&1 | grep -E "Authority|Identifier"`
+   dice `Authority=Disk Analyzer Dev` e `Identifier=dev.diskanalyzer.app`.
+
+Si se pierde, mira si alguna de las dos builds se coló ad hoc: `codesign -dv`
+dice entonces `Signature=adhoc` y no hay línea `Authority`.
 
 ### Firmar la app
 
@@ -457,10 +503,9 @@ Dos diferencias respecto a lo que suele encontrarse escrito por ahí:
 
 - **Sin `--deep`.** Apple lo desaconseja desde hace años para firmar (solo para
   verificar): firma los componentes anidados con las mismas opciones que el
-  contenedor, que casi nunca es lo que quieres. Esta app no tiene binarios
-  anidados —el motor Python vive fuera del bundle—, así que no hace falta. Si
-  algún día se empaqueta el motor dentro, hay que firmar **de dentro hacia
-  fuera**: primero los binarios anidados, el bundle al final.
+  contenedor, que casi nunca es lo que quieres. El motor Python va dentro del
+  bundle, así que se firma **de dentro hacia fuera**: primero los binarios
+  anidados, el bundle al final. Es lo que hace `empaquetar-release.sh`.
 - **Sin `--options runtime`.** El *hardened runtime* solo es obligatorio para
   notarizar, y además restringe la ejecución de intérpretes no firmados, que es
   exactamente lo que esta versión hace. Se activará cuando se aborde la
@@ -469,6 +514,182 @@ Dos diferencias respecto a lo que suele encontrarse escrito por ahí:
 `spctl` va a **rechazar** la app: un certificado autofirmado no es una autoridad
 en la que Gatekeeper confíe. Es lo esperado. Para abrirla la primera vez: clic
 derecho sobre la `.app` → **Abrir** → **Abrir**.
+
+## Actualizaciones
+
+La app busca versiones nuevas en las releases de GitHub
+(`actualizar.rs`, con `tauri-plugin-updater`):
+
+- **Cuándo.** Un minuto después de arrancar y luego una vez al día, solo con
+  **Buscar actualizaciones automáticamente** activado (viene activado; se apaga
+  en el menú o en la primera ejecución). Si falla, lo reintenta a la hora. A
+  mano, siempre: **Buscar actualizaciones ahora**.
+- **Qué hace al encontrarla.** Nada por su cuenta. Pone una fila en el menú,
+  «Actualización disponible: vX.Y.Z» (abre las novedades), con **Instalar y
+  reiniciar…**, y un botón en el pie del panel. Instalar pide confirmación en
+  un diálogo nativo; solo entonces descarga, comprueba la firma, sustituye la
+  `.app` y reinicia. Lo que esté en curso (un análisis, una limpieza) se
+  cancela antes de reiniciar.
+- **Nunca ofrece una prerrelease**, diga lo que diga `latest.json`, ni una
+  versión igual o anterior. Las versiones se comparan como números:
+  `0.4.1` < `0.10.0`.
+- **Red.** La única llamada nueva es a `github.com` (el `latest.json` de la
+  última release, y el `.tar.gz` si se instala), que redirige a los servidores
+  de descarga de GitHub. Con el ajuste apagado no hay ninguna salvo que la pidas.
+
+**La firma de las actualizaciones no es la de Apple.** Cada actualización va
+firmada con una clave de Tauri (minisign): la pública está en
+`tauri.conf.json` (`plugins.updater.pubkey`) y la privada solo la tiene quien
+publica, **nunca en el repositorio**. Si la firma no coincide, no se instala
+nada. **Con `pubkey` vacío el actualizador está apagado**: la fila del menú
+dice «no disponibles en esta compilación» y la app no pregunta nada a GitHub.
+Así queda el repositorio hasta que pongas la clave; también está apagado en
+`cargo run`, que no tiene `.app` que sustituir.
+
+La `.app` instalada conserva el Acceso total al disco **solo si la versión
+nueva va firmada con el mismo certificado** que la anterior (ver
+[Firma](#firma)). Por eso `empaquetar-release.sh` se niega a generar
+actualizaciones sin él.
+
+## Publicar una versión
+
+### Una sola vez: la clave del actualizador
+
+```bash
+npm --prefix desktop run tauri signer generate -- -w ~/.tauri/disk-use-analyzer.key
+```
+
+Pide una contraseña (ponla: protege la clave si el fichero se escapa). Deja dos
+ficheros:
+
+- `~/.tauri/disk-use-analyzer.key`: la **privada**. Fuera del repositorio,
+  con copia de seguridad (un gestor de contraseñas vale). **Si se pierde, las
+  apps instaladas no aceptarán ninguna actualización más**: habría que
+  reinstalar a mano una versión con la clave nueva.
+- `~/.tauri/disk-use-analyzer.key.pub`: la pública. Su contenido (una línea)
+  va en `desktop/src-tauri/tauri.conf.json`, en `plugins.updater.pubkey`, y
+  eso sí se commitea. Desde esa versión, la app tiene el actualizador
+  encendido.
+
+Un test (`la_configuracion_del_repo_…` en `actualizar/logica.rs`) comprueba
+que la sección del plugin existe y que, con clave, está bien formada.
+
+### Cada versión
+
+1. **Versión.** Sube `version` en `desktop/src-tauri/tauri.conf.json` y en
+   `desktop/src-tauri/Cargo.toml` (la del `tauri.conf.json` es la que compara
+   el actualizador). Commit y tag `vX.Y.Z`.
+2. **Las dos builds**, con el certificado en el llavero y la clave del
+   actualizador en el entorno (el contenido o la ruta del fichero):
+
+   ```bash
+   export TAURI_SIGNING_PRIVATE_KEY=~/.tauri/disk-use-analyzer.key
+   export TAURI_SIGNING_PRIVATE_KEY_PASSWORD='…'   # o lo pregunta
+   ./desktop/tools/empaquetar-release.sh vX.Y.Z
+   ./desktop/tools/empaquetar-release.sh --arch x86_64 vX.Y.Z
+   ```
+
+   Cada una deja en `desktop/dist/` el `.zip`, el `.app.tar.gz` y su `.sig`. La
+   clave activa `bundle.createUpdaterArtifacts` a través de
+   `tauri.actualizador.conf.json`; no está en `tauri.conf.json` porque haría
+   fallar cualquier `tauri build` sin la clave privada. El script también se
+   niega si la versión pedida no es la de `tauri.conf.json` (la app ofrecería
+   la misma actualización sin fin) o si falta la clave pública.
+3. **`latest.json`**, con las firmas de las dos arquitecturas:
+
+   ```bash
+   ./desktop/tools/generar-latest-json.sh vX.Y.Z
+   ```
+
+4. **La release**, no como borrador ni prerrelease (la app pide
+   `releases/latest/download/latest.json`, y GitHub no cuenta ninguna de las
+   dos como «latest»):
+
+   ```bash
+   gh release create vX.Y.Z --title "vX.Y.Z" --notes-file NOTAS.md \
+     desktop/dist/DiskUseAnalyzer-vX.Y.Z-macos-* desktop/dist/latest.json
+   ```
+
+5. **Homebrew** (ver [Homebrew](#homebrew)).
+
+El motor (unos 77 MB) va entero en cada actualización: no hay parches.
+
+### Probarlo de una versión a la siguiente
+
+Solo en un Mac, con dos versiones publicadas (o una release de prueba en un
+fork con su propia `pubkey`):
+
+1. Instala la anterior en `/Applications`, dale el Acceso total al disco.
+2. Publica la nueva. **Buscar actualizaciones ahora** muestra «Actualización
+   disponible: vX.Y.Z» en el menú y el botón en el pie del panel.
+3. **Instalar y reiniciar…** → Cancelar: no pasa nada. Otra vez → aceptar: se
+   reinicia en la versión nueva, y el desglose sigue completo (el permiso
+   sobrevivió).
+4. **Firma alterada:** cambia un carácter de la `signature` de `latest.json`
+   en una release de prueba. Instalar falla con «no pasó la comprobación de
+   firma» y la app sigue en la versión que tenía.
+
+## Intel
+
+`preparar-motor.sh --arch x86_64` descarga el CPython de Intel de
+python-build-standalone y las ruedas de Intel de las dependencias (pip con
+`--platform`, sin compilar nada), así que el motor de Intel se prepara desde
+un Mac con Apple Silicon. Su comprobación final lo ejecuta con **Rosetta**; si
+no está: `softwareupdate --install-rosetta --agree-to-license`.
+
+La app se compila con `--target x86_64-apple-darwin`, que necesita el destino
+de Rust una vez:
+
+```bash
+(cd desktop/src-tauri && rustup target add x86_64-apple-darwin)
+./desktop/tools/empaquetar-release.sh --arch x86_64
+```
+
+Queda en `desktop/src-tauri/target/x86_64-apple-darwin/release/bundle/macos/`
+y su `.zip` lleva `x86_64` en el nombre. El script comprueba que el motor
+empaquetado es de la misma arquitectura que la app (lo marca el fichero
+`ARCH` del motor): un `.app` de Intel con el motor de Apple Silicon abriría,
+pero no analizaría nada.
+
+Probarlo con Rosetta en Apple Silicon: abre el `.app` de Intel (Información →
+el tipo dice «Intel»), y revisa el menú, el panel, un análisis y **Liberar lo
+seguro**. `ps -ax -o command | grep disk_analyzer.py` debe mostrar el Python de
+dentro de la `.app`. Lo definitivo es un Mac Intel de verdad.
+
+## Homebrew
+
+El cask vive en un tap propio, **`ArtemioPadilla/homebrew-tap`**, un
+repositorio que creas tú (no lo crea ningún script). La plantilla está en
+`packaging/homebrew/disk-use-analyzer.rb`: instala el `.zip` de Apple Silicon
+o el de Intel según el Mac (`on_arm` / `on_intel`), declara `auto_updates`
+porque la app se actualiza sola, y su `caveats` explica el clic derecho →
+Abrir mientras no haya notarización. **No quita la cuarentena**: Gatekeeper
+sigue avisando la primera vez, como con el `.zip`.
+
+Una vez:
+
+```bash
+gh repo create ArtemioPadilla/homebrew-tap --public
+git clone https://github.com/ArtemioPadilla/homebrew-tap && mkdir -p homebrew-tap/Casks
+```
+
+En cada versión, después de subir la release (los `sha256` son de los `.zip`
+de `desktop/dist/`, que tienen que ser los mismos bytes que se subieron):
+
+```bash
+./desktop/tools/generar-cask.sh vX.Y.Z
+cp desktop/dist/disk-use-analyzer.rb ../homebrew-tap/Casks/
+(cd ../homebrew-tap && git add Casks && git commit -m "disk-use-analyzer X.Y.Z" && git push)
+brew tap artemiopadilla/tap && brew update
+brew audit --cask artemiopadilla/tap/disk-use-analyzer
+brew install --cask artemiopadilla/tap/disk-use-analyzer
+```
+
+`brew uninstall --cask disk-use-analyzer` cierra la app y debería quitar el
+`LaunchAgent` (`launchctl: "Disk Use Analyzer"`; compruébalo la primera vez
+con `ls ~/Library/LaunchAgents`); `--zap` borra también sus ajustes y su historial, pero no
+`~/.disk-analyzer`, que comparten el CLI y el analizador web. El cask oficial de
+Homebrew espera a la notarización (R5).
 
 ## Acceso a disco completo
 
