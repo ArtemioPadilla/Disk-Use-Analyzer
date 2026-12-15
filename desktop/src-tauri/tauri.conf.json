@@ -27,7 +27,10 @@
     ],
     "resources": [
       "resources/engine/**/*"
-    ]
+    ],
+    "macOS": {
+      "hardenedRuntime": false
+    }
   },
   "mainBinaryName": "Disk Use Analyzer",
   "plugins": {
