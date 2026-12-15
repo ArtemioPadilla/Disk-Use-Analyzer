@@ -31,6 +31,7 @@ pub mod panel;
 pub mod prediccion;
 pub mod progreso;
 pub mod servidor;
+pub mod smart;
 pub mod vista;
 pub mod volumenes;
 pub mod volumenes_app;
@@ -579,6 +580,7 @@ impl Muestreo {
             Box::new(volumenes::LectorVolumenes {
                 leer: volumenes::listar,
             }),
+            Box::new(muestreo::LectorSalud::default()),
         ];
         let planificador =
             Planificador::nuevo(lectores, Arc::clone(&pausado), Arc::clone(&demanda));
@@ -646,6 +648,7 @@ fn estado_actual(app: &tauri::AppHandle) -> Option<EstadoPanel> {
                 dias_hasta_lleno: leido.tendencia.map(|t| t.dias),
                 historial: leido.panel,
                 volumenes,
+                salud: estado_panel::salud_de(&ultimas),
                 ..estado_panel::Extras::default()
             }
         },
@@ -1984,6 +1987,10 @@ pub fn run() {
                 let historial = Arc::clone(&historial);
                 let historial_item = historial_item.clone();
                 let mut historial_roto = false;
+                let ajustes_salud = Arc::clone(&ajustes);
+                let dir_salud = dir_ajustes.clone();
+                let mut vigia_salud =
+                    avisos::VigiaSalud::nuevo(ajustes_iniciales.salud_avisada);
                 std::thread::spawn(move || {
                     let notificar =
                         |aviso: &avisos::Aviso, culpable: &Option<String>, swap: u64| {
@@ -2024,6 +2031,23 @@ pub fn run() {
                                     let texto = swap_menu.text().unwrap_or_default();
                                     poner_vista_swap(&vista, &texto, &filas_swap);
                                 }
+                                Muestra::Salud(Some(s)) => {
+                                    if let Some(a) = vigia_salud.observar(&s) {
+                                        let (titulo, cuerpo) = avisos::texto_salud(&a);
+                                        notificar::enviar(empaquetada, &titulo, &cuerpo);
+                                    }
+                                    // Saved even when nothing was notified, so a
+                                    // warning that cleared is forgotten on disk too.
+                                    let estado = vigia_salud.estado();
+                                    let mut a = ajustes_salud.lock().unwrap();
+                                    if a.salud_avisada != estado {
+                                        a.salud_avisada = estado;
+                                        if let Some(dir) = dir_salud.as_deref() {
+                                            let _ = a.guardar(dir);
+                                        }
+                                    }
+                                }
+                                Muestra::Salud(None) => {}
                                 Muestra::Volumenes(todos) => {
                                     if let Some(menu) = app_poller
                                         .try_state::<Arc<volumenes_app::MenuVolumenes>>()

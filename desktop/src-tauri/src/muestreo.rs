@@ -15,6 +15,7 @@ use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::disk::DiskUsage;
+use crate::smart::Salud;
 
 /// The panel's tabs. Also what a reader looks at to decide how often to read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -56,6 +57,8 @@ pub enum Muestra {
     Culpables(Culpables),
     /// Every mounted volume the Finder would show.
     Volumenes(Vec<crate::volumenes::Volumen>),
+    /// The boot disk's SMART health. `None`: the disk does not report it.
+    Salud(Option<Salud>),
 }
 
 pub trait Lector: Send {
@@ -234,6 +237,8 @@ pub struct Ultimas {
     pub swap: Option<u64>,
     pub culpables: Option<Culpables>,
     pub volumenes: Option<Vec<crate::volumenes::Volumen>>,
+    /// `Some(None)`: read, and the disk does not report its health.
+    pub salud: Option<Option<Salud>>,
 }
 
 impl Ultimas {
@@ -243,6 +248,7 @@ impl Ultimas {
             Muestra::Swap(b) => self.swap = Some(*b),
             Muestra::Culpables(c) => self.culpables = Some(c.clone()),
             Muestra::Volumenes(v) => self.volumenes = Some(v.clone()),
+            Muestra::Salud(s) => self.salud = Some(*s),
         }
     }
 }
@@ -260,6 +266,11 @@ pub const INTERVALO_SWAP: Duration = Duration::from_secs(5);
 /// Finding who holds swap runs `top`, which samples for about a second. Once a
 /// minute is plenty for something that changes slowly.
 pub const INTERVALO_CULPABLES: Duration = Duration::from_secs(60);
+
+/// SMART health: a few registry lookups and one log page from the NVMe
+/// controller, milliseconds and no disk I/O. What it reports moves over weeks:
+/// read at start and every 30 minutes, whatever is on screen.
+pub const INTERVALO_SALUD: Duration = Duration::from_secs(30 * 60);
 
 pub struct LectorDisco {
     pub leer: fn() -> Option<DiskUsage>,
@@ -327,6 +338,33 @@ impl Lector for LectorCulpables {
         let c = (self.medir)().unwrap_or_default();
         self.sin_nombre = c.0.is_none();
         Some(Muestra::Culpables(c))
+    }
+}
+
+/// The boot disk's health (`smart::leer`). Always produces a sample: "this
+/// disk does not report its health" is an answer the panel shows, not a
+/// failed read.
+pub struct LectorSalud {
+    pub leer: fn() -> Option<Salud>,
+}
+
+impl Default for LectorSalud {
+    fn default() -> Self {
+        LectorSalud {
+            leer: crate::smart::leer,
+        }
+    }
+}
+
+impl Lector for LectorSalud {
+    fn nombre(&self) -> &'static str {
+        "salud del disco"
+    }
+    fn intervalo(&self, _: &Demanda) -> Duration {
+        INTERVALO_SALUD
+    }
+    fn leer(&mut self) -> Option<Muestra> {
+        Some(Muestra::Salud((self.leer)()))
     }
 }
 
@@ -561,5 +599,25 @@ mod tests {
             INTERVALO_SWAP,
             "sin nombre aún: vuelve a mirar en el siguiente tick"
         );
+    }
+
+    #[test]
+    fn la_salud_se_lee_cada_media_hora_y_sin_smart_tambien_es_una_muestra() {
+        fn sin_smart() -> Option<Salud> {
+            None
+        }
+        let mut l = LectorSalud { leer: sin_smart };
+        assert_eq!(l.intervalo(&Demanda::default()), INTERVALO_SALUD);
+        let abierto = Demanda {
+            panel_abierto: true,
+            pestana: Some(Pestana::Disco),
+            etiqueta_actividad: false,
+        };
+        assert_eq!(l.intervalo(&abierto), Duration::from_secs(1800));
+        let m = l.leer().expect("sin SMART también es una respuesta");
+        let mut u = Ultimas::default();
+        assert_eq!(u.salud, None, "aún sin leer");
+        u.guardar(&m);
+        assert_eq!(u.salud, Some(None), "leído: el disco no informa");
     }
 }

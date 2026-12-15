@@ -36,3 +36,9 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 # Pinned: 2.4+ needs tauri 2.13, a jump this app has not been checked on.
 tauri-plugin-global-shortcut = "=2.3.1"
 
+
+# D5: the boot disk's NVMe SMART log. Only what that needs; the NVMe SMART
+# interface itself is declared by hand in `smart.rs`.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-io-kit = { version = "0.3.2", default-features = false, features = ["std", "libc"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFString", "CFNumber", "CFUUID", "CFPlugInCOM", "CFDictionary"] }

@@ -97,6 +97,17 @@ impl PaletaId {
     }
 }
 
+/// Which disk-health conditions have already been notified (D6), so the same
+/// one is not announced again on every login.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SaludAvisada {
+    /// NVMe `critical_warning` bits already notified and still raised.
+    pub avisos: u8,
+    /// The lowest remaining-life step (10, 5 or 1 %) already notified.
+    pub escalon_vida: Option<u8>,
+}
+
 /// Missing fields take their default, so a settings file written by an
 /// older version still loads.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -112,6 +123,8 @@ pub struct Ajustes {
     pub intervalo_s: u64,
     /// Global shortcut that opens the panel.
     pub atajo: Atajo,
+    /// What `avisos::VigiaSalud` already notified.
+    pub salud_avisada: SaludAvisada,
 }
 
 /// The shortcuts offered for the panel. All end in D (for Disco); an unknown
@@ -189,6 +202,7 @@ impl Default for Ajustes {
             dias_historial: 30,
             intervalo_s: 5,
             atajo: Atajo::Ninguno,
+            salud_avisada: SaludAvisada::default(),
         }
     }
 }
@@ -334,6 +348,10 @@ mod tests {
             dias_historial: 90,
             intervalo_s: 30,
             atajo: Atajo::OpcionCmdD,
+            salud_avisada: SaludAvisada {
+                avisos: 0b101,
+                escalon_vida: Some(5),
+            },
         };
         a.guardar(&d).unwrap();
         assert_eq!(Ajustes::cargar(&d), a);
@@ -360,6 +378,28 @@ mod tests {
         assert_eq!(a.paleta, PaletaId::Pastel);
         assert!(a.historial);
         assert_eq!(a.dias_historial, 30);
+        assert_eq!(a.salud_avisada, SaludAvisada::default());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn un_fichero_sin_salud_avisada_no_ha_avisado_de_nada() {
+        let d = dir_temporal("sin-salud");
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(
+            d.join(FICHERO),
+            r#"{"etiqueta":"Gb","paleta":"Sistema","historial":false,"dias_historial":7}"#,
+        )
+        .unwrap();
+        let a = Ajustes::cargar(&d);
+        assert!(!a.historial, "lo que había se conserva");
+        assert_eq!(a.salud_avisada.avisos, 0);
+        assert_eq!(a.salud_avisada.escalon_vida, None);
+        // A half-written record keeps what it has.
+        std::fs::write(d.join(FICHERO), r#"{"salud_avisada":{"avisos":1}}"#).unwrap();
+        let a = Ajustes::cargar(&d);
+        assert_eq!(a.salud_avisada.avisos, 1);
+        assert_eq!(a.salud_avisada.escalon_vida, None);
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -402,6 +442,7 @@ mod tests {
             dias_historial: 7,
             intervalo_s: 10,
             atajo: Atajo::CtrlOpcionD,
+            salud_avisada: SaludAvisada::default(),
         };
         let otros = vec![(
             "reglas".to_string(),
