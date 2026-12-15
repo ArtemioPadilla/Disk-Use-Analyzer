@@ -16,6 +16,7 @@ use crate::categorias::{self, Categoria, Reparto};
 use crate::disk::DiskUsage;
 use crate::estado::{self, Estado};
 use crate::muestreo::{Pestana, Ultimas};
+use crate::smart::{self, Salud};
 use crate::vista::{self, AccionVista, FilaVista, Foto};
 
 pub const VERSION: u32 = 1;
@@ -162,13 +163,7 @@ pub struct ActividadPanel {
     pub monitor: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Veredicto {
-    Buena,
-    Desgastada,
-    Revisar,
-}
+pub use crate::smart::Veredicto;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SaludPanel {
@@ -606,6 +601,74 @@ pub fn historial_panel(
     }
 }
 
+/// The «Salud» section of the Disk tab from a SMART reading (D5).
+///
+/// `nombre` says which disk: `smart::leer` reads the one the Mac boots from.
+pub fn salud_panel(s: &Salud) -> SaludPanel {
+    SaludPanel {
+        disponible: true,
+        nombre: Some(NOMBRE_DISCO_SALUD.to_string()),
+        vida_restante: Some(s.vida_restante),
+        veredicto: Some(smart::veredicto(s)),
+        escrito: Some(s.escrito),
+        leido: Some(s.leido),
+        temperatura_c: s.temperatura_c,
+        horas: Some(s.horas),
+        ciclos: Some(s.ciclos),
+        apagados_inesperados: Some(s.apagados_inesperados),
+        errores_de_medio: Some(s.errores_de_medio),
+        repuesto: Some(s.repuesto),
+        umbral_repuesto: Some(s.umbral_repuesto),
+        avisos: s
+            .avisos
+            .textos()
+            .into_iter()
+            .map(mayuscula_inicial)
+            .collect(),
+    }
+}
+
+/// The disk `salud_panel` describes.
+pub const NOMBRE_DISCO_SALUD: &str = "Disco de arranque";
+
+impl SaludPanel {
+    /// The disk answered, but not with SMART: the panel says «Este disco no
+    /// informa de su salud». Every figure is `null`, never zero.
+    pub fn no_disponible() -> Self {
+        SaludPanel {
+            disponible: false,
+            nombre: Some(NOMBRE_DISCO_SALUD.to_string()),
+            vida_restante: None,
+            veredicto: None,
+            escrito: None,
+            leido: None,
+            temperatura_c: None,
+            horas: None,
+            ciclos: None,
+            apagados_inesperados: None,
+            errores_de_medio: None,
+            repuesto: None,
+            umbral_repuesto: None,
+            avisos: Vec::new(),
+        }
+    }
+}
+
+/// `Extras::salud` from the latest reading: `None` until the first one.
+pub fn salud_de(ultimas: &Ultimas) -> Option<SaludPanel> {
+    ultimas.salud.as_ref().map(|s| {
+        s.as_ref()
+            .map_or_else(SaludPanel::no_disponible, salud_panel)
+    })
+}
+
+fn mayuscula_inicial(t: &str) -> String {
+    let mut c = t.chars();
+    c.next()
+        .map(|p| p.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
+}
+
 /// Menu ids in sections built outside `construir` (volumes, apps) go through
 /// this too.
 pub fn id_panel(id: &str) -> String {
@@ -879,6 +942,7 @@ mod tests {
             disco: Some(uso()),
             swap: Some(GB),
             culpables: None,
+            salud: None,
         }
     }
 
@@ -1060,5 +1124,51 @@ mod tests {
         let json = serde_json::to_value(&h).unwrap();
         assert!(json["libre"][2]["v"].is_null(), "a gap travels as null, never 0");
         assert!(rutas_o_comandos(&json).is_empty());
+    }
+
+    #[test]
+    fn la_salud_del_panel_lleva_cada_cifra_a_su_campo() {
+        use crate::smart::{AvisosNvme, Salud};
+        let s = Salud {
+            vida_restante: 15,
+            escrito: 3 * GB,
+            leido: 2 * GB,
+            temperatura_c: None,
+            horas: 100,
+            ciclos: 20,
+            apagados_inesperados: 1,
+            errores_de_medio: 0,
+            repuesto: 9,
+            umbral_repuesto: 10,
+            avisos: AvisosNvme(AvisosNvme::REPUESTO),
+        };
+        let p = salud_panel(&s);
+        assert!(p.disponible);
+        assert_eq!(p.vida_restante, Some(15));
+        assert_eq!(p.veredicto, Some(Veredicto::Revisar));
+        assert_eq!((p.escrito, p.leido), (Some(3 * GB), Some(2 * GB)));
+        assert_eq!(p.temperatura_c, None, "sin sensor es null, no 0");
+        assert_eq!((p.horas, p.ciclos), (Some(100), Some(20)));
+        assert_eq!(p.apagados_inesperados, Some(1));
+        assert_eq!(p.errores_de_medio, Some(0));
+        assert_eq!((p.repuesto, p.umbral_repuesto), (Some(9), Some(10)));
+        assert_eq!(p.avisos, vec!["Queda poco espacio de reserva".to_string()]);
+        let json = serde_json::to_value(&p).unwrap();
+        assert_eq!(json["veredicto"], "revisar");
+        assert!(rutas_o_comandos(&json).is_empty());
+    }
+
+    #[test]
+    fn sin_smart_el_panel_lo_dice_y_antes_de_leer_no_hay_seccion() {
+        let mut u = ultimas();
+        assert_eq!(salud_de(&u), None, "aún sin leer");
+        u.salud = Some(None);
+        let p = salud_de(&u).unwrap();
+        assert!(!p.disponible);
+        assert_eq!(p.vida_restante, None);
+        assert_eq!(p.veredicto, None);
+        assert!(p.avisos.is_empty());
+        let json = serde_json::to_value(&p).unwrap();
+        assert!(json["escrito"].is_null() && json["horas"].is_null());
     }
 }
