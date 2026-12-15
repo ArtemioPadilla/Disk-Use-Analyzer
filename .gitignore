@@ -43,6 +43,7 @@ static/node_modules/
 web/node_modules/
 web/dist/
 web/dist-panel/
+web/capturas-panel/
 web/.astro/
 !web/src/lib/
 

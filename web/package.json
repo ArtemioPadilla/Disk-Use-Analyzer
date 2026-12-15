@@ -9,7 +9,8 @@
     "check": "astro check && tsc -p tsconfig.panel.json",
     "test": "NODE_OPTIONS=--no-experimental-webstorage vitest run",
     "build:panel": "vite build -c vite.panel.config.ts && node scripts/presupuesto-panel.mjs",
-    "panel:dev": "vite -c vite.panel.config.ts"
+    "panel:dev": "vite -c vite.panel.config.ts",
+    "panel:capturas": "node scripts/capturas-panel.mjs"
   },
   "dependencies": {
     "@astrojs/react": "^3.6.0",
