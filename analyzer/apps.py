@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple
 
+from analyzer import textos
 from analyzer.proyectos import TAMANO_MINIMO, _tamano
 
 CARPETAS = ('/Applications', '~/Applications')
@@ -77,7 +78,7 @@ def _medir(par: Tuple[Path, Path], biblioteca: Optional[Path]) -> Optional[Dict]
     return {'id': f'app:{medir}', 'titulo': medir.name.removesuffix('.app'),
             'descripcion': str(medir), 'categoria': 'apps', 'consecuencia': 'solo_lista',
             'space': tam + datos, 'tam_app': tam, 'tam_datos': datos, 'ruta': str(medir),
-            'motivo': 'solo informa', 'command': ''}
+            'motivo': textos.t('motivo.solo_informa'), 'command': ''}
 
 
 def inventario(carpetas: Optional[Tuple[str, ...]] = None,
