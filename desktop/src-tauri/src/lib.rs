@@ -872,6 +872,143 @@ fn historial_menu(app: &tauri::AppHandle, m: &Arc<Mando>, id: &str) {
     }
 }
 
+/// Ajustes › Exportar, Importar and Restablecer. Importing and resetting
+/// write the files and restart the app, so every menu tick, reader and rule
+/// starts from the new values.
+fn ajustes_fichero(app: &tauri::AppHandle, m: &Arc<Mando>, que: &str) {
+    let Some(dir) = m.dir_ajustes.clone() else {
+        return;
+    };
+    let reiniciar = {
+        let m = Arc::clone(m);
+        let app = app.clone();
+        move || {
+            m.servidor.kill_blocking();
+            m.manager.kill_blocking();
+            app.restart();
+        }
+    };
+    let avisar = |app: &tauri::AppHandle, titulo: &str, texto: String| {
+        app.dialog()
+            .message(texto)
+            .title(titulo)
+            .kind(MessageDialogKind::Warning)
+            .show(|_| {});
+    };
+    match que {
+        "exportar" => {
+            let actuales = *m.ajustes.lock().unwrap();
+            let otros: Vec<(String, serde_json::Value)> = ajustes::OTROS_FICHEROS
+                .iter()
+                .filter_map(|(clave, fichero)| {
+                    let t = std::fs::read_to_string(dir.join(fichero)).ok()?;
+                    Some((clave.to_string(), serde_json::from_str(&t).ok()?))
+                })
+                .collect();
+            let texto = ajustes::exportar(&actuales, &otros);
+            let a = app.clone();
+            app.dialog()
+                .file()
+                .add_filter("JSON", &["json"])
+                .set_file_name("ajustes-disk-use-analyzer.json")
+                .save_file(move |destino| {
+                    let Some(ruta) = destino.and_then(|d| d.into_path().ok()) else {
+                        return;
+                    };
+                    if let Err(e) = std::fs::write(&ruta, texto) {
+                        avisar(&a, "No se pudieron exportar los ajustes", e.to_string());
+                    }
+                });
+        }
+        "importar" => {
+            let a = app.clone();
+            app.dialog()
+                .file()
+                .add_filter("JSON", &["json"])
+                .pick_file(move |elegido| {
+                    let Some(ruta) = elegido.and_then(|d| d.into_path().ok()) else {
+                        return;
+                    };
+                    let leido = std::fs::read_to_string(&ruta)
+                        .map_err(|e| e.to_string())
+                        .and_then(|t| ajustes::importar(&t));
+                    let i = match leido {
+                        Ok(i) => i,
+                        Err(e) => return avisar(&a, "No se pudieron importar los ajustes", e),
+                    };
+                    let mut texto = "La app se reinicia para aplicarlos.".to_string();
+                    if !i.desconocidas.is_empty() {
+                        texto.push_str(&format!(
+                            "\n\nEsta versión no conoce y deja fuera: {}.",
+                            i.desconocidas.join(", ")
+                        ));
+                    }
+                    let a2 = a.clone();
+                    a.dialog()
+                        .message(texto)
+                        .title("¿Importar estos ajustes?")
+                        .kind(MessageDialogKind::Info)
+                        .buttons(MessageDialogButtons::OkCancelCustom(
+                            "Importar y reiniciar".into(),
+                            "Cancelar".into(),
+                        ))
+                        .show(move |si| {
+                            if !si {
+                                return;
+                            }
+                            let mut error = i.ajustes.guardar(&dir).err().map(|e| e.to_string());
+                            for (clave, valor) in &i.otros {
+                                let Some((_, fichero)) =
+                                    ajustes::OTROS_FICHEROS.iter().find(|(c, _)| c == clave)
+                                else {
+                                    continue;
+                                };
+                                let tmp = dir.join(format!("{fichero}.tmp"));
+                                let escrito = serde_json::to_vec_pretty(valor)
+                                    .map_err(|e| e.to_string())
+                                    .and_then(|b| std::fs::write(&tmp, b).map_err(|e| e.to_string()))
+                                    .and_then(|_| {
+                                        std::fs::rename(&tmp, dir.join(fichero))
+                                            .map_err(|e| e.to_string())
+                                    });
+                                if let Err(e) = escrito {
+                                    error.get_or_insert(e);
+                                }
+                            }
+                            match error {
+                                Some(e) => avisar(&a2, "No se pudieron importar los ajustes", e),
+                                None => reiniciar(),
+                            }
+                        });
+                });
+        }
+        "restablecer" => {
+            app.dialog()
+                .message(
+                    "Vuelven los valores de fábrica: etiqueta, colores, intervalo, volúmenes \
+                     y avisos. El historial se conserva. La app se reinicia.",
+                )
+                .title("¿Restablecer los ajustes?")
+                .kind(MessageDialogKind::Warning)
+                .buttons(MessageDialogButtons::OkCancelCustom(
+                    "Restablecer".into(),
+                    "Cancelar".into(),
+                ))
+                .show(move |si| {
+                    if !si {
+                        return;
+                    }
+                    let _ = std::fs::remove_file(dir.join("ajustes.json"));
+                    for (_, fichero) in ajustes::OTROS_FICHEROS {
+                        let _ = std::fs::remove_file(dir.join(fichero));
+                    }
+                    reiniciar();
+                });
+        }
+        _ => {}
+    }
+}
+
 /// A click on a volume's row, or on Ajustes › Volúmenes.
 fn volumen_menu(app: &tauri::AppHandle, m: &Arc<Mando>, id: &str) {
     let (Some(menu), Some(muestreo), Some(vista)) = (
@@ -960,6 +1097,10 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
             *mu.intervalo.lock().unwrap() = actuales.intervalo();
             mu.despertador.despertar();
         }
+        return;
+    }
+    if let Some(que) = id.strip_prefix("ajustes:") {
+        ajustes_fichero(app, &m, que);
         return;
     }
     if id == "pausa" {
@@ -1418,6 +1559,28 @@ pub fn run() {
                 false,
                 None::<&str>,
             )?;
+            let exportar_item = MenuItem::with_id(
+                app,
+                "ajustes:exportar",
+                "Exportar ajustes…",
+                true,
+                None::<&str>,
+            )?;
+            let importar_item = MenuItem::with_id(
+                app,
+                "ajustes:importar",
+                "Importar ajustes…",
+                true,
+                None::<&str>,
+            )?;
+            let restablecer_item = MenuItem::with_id(
+                app,
+                "ajustes:restablecer",
+                "Restablecer ajustes…",
+                true,
+                None::<&str>,
+            )?;
+            let sep_ajustes = PredefinedMenuItem::separator(app)?;
             let menu_volumenes = Arc::new(volumenes_app::MenuVolumenes::new(
                 app.handle(),
                 dir_ajustes.clone(),
@@ -1435,6 +1598,10 @@ pub fn run() {
                     &menu_volumenes.ajustes_sub,
                     &historial_menu,
                     &arranque_item,
+                    &sep_ajustes,
+                    &exportar_item,
+                    &importar_item,
+                    &restablecer_item,
                 ],
             )?;
 

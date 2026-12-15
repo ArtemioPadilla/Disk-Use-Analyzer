@@ -173,6 +173,87 @@ impl Ajustes {
     }
 }
 
+/// Version of the exported settings file.
+pub const VERSION_EXPORTADA: u64 = 1;
+
+/// The files that make up the settings, besides `ajustes.json`. Exported and
+/// imported as they are; each is validated by its own loader when read.
+pub const OTROS_FICHEROS: [(&str, &str); 2] =
+    [("reglas", "reglas.json"), ("volumenes", "volumenes.json")];
+
+/// What an imported file brings.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Importado {
+    pub ajustes: Ajustes,
+    /// Other sections, by key of `OTROS_FICHEROS`.
+    pub otros: Vec<(String, serde_json::Value)>,
+    /// Keys that this version does not know, ignored and named to the user.
+    pub desconocidas: Vec<String>,
+}
+
+/// `{"version": 1, "ajustes": {…}, "reglas": …, "volumenes": …}`.
+pub fn exportar(a: &Ajustes, otros: &[(String, serde_json::Value)]) -> String {
+    let mut m = serde_json::Map::new();
+    m.insert("version".into(), VERSION_EXPORTADA.into());
+    m.insert(
+        "ajustes".into(),
+        serde_json::to_value(a).unwrap_or_default(),
+    );
+    for (k, v) in otros {
+        m.insert(k.clone(), v.clone());
+    }
+    serde_json::to_string_pretty(&serde_json::Value::Object(m)).unwrap_or_default()
+}
+
+pub fn importar(texto: &str) -> Result<Importado, String> {
+    let v: serde_json::Value = serde_json::from_str(texto)
+        .map_err(|_| "El archivo no es un archivo de ajustes válido.".to_string())?;
+    let obj = v
+        .as_object()
+        .ok_or_else(|| "El archivo no es un archivo de ajustes válido.".to_string())?;
+    match obj.get("version").and_then(|v| v.as_u64()) {
+        Some(VERSION_EXPORTADA) => {}
+        Some(n) if n > VERSION_EXPORTADA => {
+            return Err("Estos ajustes son de una versión más nueva de la app. Actualízala antes de importarlos.".into())
+        }
+        _ => return Err("El archivo no es un archivo de ajustes válido.".into()),
+    }
+    let mut desconocidas = Vec::new();
+    let conocidas: Vec<String> = serde_json::to_value(Ajustes::default())
+        .ok()
+        .and_then(|v| v.as_object().map(|o| o.keys().cloned().collect()))
+        .unwrap_or_default();
+    let ajustes = match obj.get("ajustes") {
+        Some(serde_json::Value::Object(o)) => {
+            for k in o.keys().filter(|k| !conocidas.contains(k)) {
+                desconocidas.push(format!("ajustes.{k}"));
+            }
+            serde_json::from_value(serde_json::Value::Object(o.clone())).map_err(|_| {
+                "Hay un valor de los ajustes que esta versión no entiende.".to_string()
+            })?
+        }
+        None => Ajustes::default(),
+        Some(_) => return Err("El archivo no es un archivo de ajustes válido.".into()),
+    };
+    let mut otros = Vec::new();
+    for (k, v) in obj {
+        if k == "version" || k == "ajustes" {
+            continue;
+        }
+        if OTROS_FICHEROS.iter().any(|(clave, _)| clave == k) {
+            otros.push((k.clone(), v.clone()));
+        } else {
+            desconocidas.push(k.clone());
+        }
+    }
+    desconocidas.sort();
+    Ok(Importado {
+        ajustes,
+        otros,
+        desconocidas,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -246,5 +327,54 @@ mod tests {
         assert_eq!(a.texto(13.2, 97.1), "97 %");
         a.etiqueta = Etiqueta::Ambos;
         assert_eq!(a.texto(13.2, 97.1), "13 GB · 97 %");
+    }
+
+    #[test]
+    fn exportar_e_importar_ida_y_vuelta() {
+        let a = Ajustes {
+            etiqueta: Etiqueta::Porcentaje,
+            paleta: PaletaId::Monocromo,
+            historial: false,
+            dias_historial: 7,
+            intervalo_s: 10,
+        };
+        let otros = vec![(
+            "reglas".to_string(),
+            serde_json::json!({"version": 1, "reglas": []}),
+        )];
+        let i = importar(&exportar(&a, &otros)).unwrap();
+        assert_eq!(i.ajustes, a);
+        assert_eq!(i.otros, otros);
+        assert!(i.desconocidas.is_empty());
+    }
+
+    #[test]
+    fn las_claves_desconocidas_se_ignoran_y_se_nombran() {
+        let i = importar(r#"{"version":1,"ajustes":{"paleta":"Pastel","brillo":3},"tema":"x"}"#)
+            .unwrap();
+        assert_eq!(i.ajustes.paleta, PaletaId::Pastel);
+        assert_eq!(i.desconocidas, vec!["ajustes.brillo", "tema"]);
+    }
+
+    #[test]
+    fn las_ausentes_toman_su_valor_por_defecto() {
+        let i = importar(r#"{"version":1,"ajustes":{"intervalo_s":30}}"#).unwrap();
+        assert_eq!(i.ajustes.intervalo_s, 30);
+        assert_eq!(i.ajustes.paleta, Ajustes::default().paleta);
+        assert_eq!(
+            importar(r#"{"version":1}"#).unwrap().ajustes,
+            Ajustes::default()
+        );
+    }
+
+    #[test]
+    fn una_version_futura_o_un_fichero_roto_se_rechazan() {
+        assert!(importar(r#"{"version":2,"ajustes":{}}"#)
+            .unwrap_err()
+            .contains("más nueva"));
+        assert!(importar("{no es json").is_err());
+        assert!(importar(r#"{"ajustes":{}}"#).is_err());
+        assert!(importar(r#"[1,2]"#).is_err());
+        assert!(importar(r#"{"version":1,"ajustes":{"paleta":"Fucsia"}}"#).is_err());
     }
 }
