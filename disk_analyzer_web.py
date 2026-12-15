@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 import threading
 
 import secrets
+import sqlite3
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, BackgroundTasks, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -29,6 +30,7 @@ import uvicorn
 # Import our core analyzer
 from disk_analyzer_core import DiskAnalyzerCore, MB, GB, IS_MACOS, IS_WINDOWS
 from analyzer.protection import is_protected_path, puede_borrarse
+from analyzer import historial
 from pty_manager import PTYManager
 from agents_manager import AgentsManager
 from persona_detector import detect_personas, generate_persona_recommendations
@@ -784,6 +786,38 @@ async def get_proyectos():
     return {"proyectos": await asyncio.to_thread(inventario)}
 
 
+# The menu-bar app records the history and passes its path with
+# `--historial`. Kept in an env var, like the auth settings, so the uvicorn
+# reload worker (a fresh process re-importing this module) sees it too.
+HISTORIAL_ENV = "DISK_ANALYZER_HISTORIAL"
+SIN_HISTORIAL = "El historial lo graba la app de la barra"
+
+
+@app.get("/api/monitor/series")
+def get_monitor_series(
+    metrica: historial.Metrica,
+    rango: historial.Rango = "24h",
+    volumen: str = "",
+):
+    """A recorded series (free space, swap, I/O…) over 24 h, 7 d or 30 d.
+
+    Read-only: the file is opened with `mode=ro` and `query_only`. `metrica`
+    and `rango` are closed lists, so FastAPI answers 422 to anything else.
+    Gaps (the Mac asleep) come as `v: null`, never as zeros.
+    """
+    ruta = os.environ.get(HISTORIAL_ENV)
+    if not ruta:
+        raise HTTPException(status_code=404, detail=SIN_HISTORIAL)
+    if not Path(ruta).is_file():
+        # The app creates the file when it starts recording; until then there
+        # is nothing to show, and `mode=ro` must not create it.
+        raise HTTPException(status_code=404, detail="Todavía no hay historial grabado")
+    try:
+        return historial.serie_de_fichero(ruta, metrica, rango, volumen)
+    except sqlite3.Error:
+        raise HTTPException(status_code=503, detail="No se pudo leer el historial")
+
+
 @app.get("/api/analysis/latest")
 async def get_latest_results():
     """Get the most recent completed analysis results."""
@@ -1445,9 +1479,18 @@ if __name__ == "__main__":
     parser.add_argument("--host", default="0.0.0.0",
                         help="Interface to bind (default: 0.0.0.0, the whole LAN; "
                              "use 127.0.0.1 to keep it on this machine only)")
+    parser.add_argument("--historial", metavar="RUTA", default=None,
+                        help="historial.sqlite recorded by the menu-bar app; "
+                             "enables /api/monitor/series (read-only)")
     args = parser.parse_args()
 
     app.state.default_min_size_mb = args.min_size
+
+    # Via the environment, like auth, so the reload worker sees it.
+    if args.historial:
+        os.environ[HISTORIAL_ENV] = str(Path(args.historial).expanduser().resolve())
+    else:
+        os.environ.pop(HISTORIAL_ENV, None)
 
     # Propagate auth config via env vars so the uvicorn reload worker (a fresh
     # process that re-imports the module) sees the same token/flag.

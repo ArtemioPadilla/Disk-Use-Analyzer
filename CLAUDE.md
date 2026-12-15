@@ -146,7 +146,7 @@ This is a **macOS Disk Usage Analyzer** - a powerful standalone Python tool for 
 │   ├── package.json        # Node.js dependencies
 │   ├── src/
 │   │   ├── layouts/        # MainLayout.astro, global CSS
-│   │   ├── pages/          # 5 pages: index, files, cleanup, export, history
+│   │   ├── pages/          # index, files, cleanup, export, history, monitor, projects, digest, settings
 │   │   ├── components/     # React islands (StatsCards, FileTable, FloatingTerminal, etc.)
 │   │   ├── hooks/          # useCleanupRunner (only RevisarLimpieza calls run), useTerminal
 │   │   └── lib/            # api.ts, events.ts, format.ts, categories.ts, limpieza.ts
@@ -227,6 +227,7 @@ The project has three interfaces: CLI, GUI, and Web.
 
 ### Web Interface (Astro + React + FastAPI)
 - **`disk_analyzer_web.py`** - FastAPI backend: REST API, WebSocket progress streaming, terminal PTY endpoints, serves the Astro build from `web/dist/`
+- **`analyzer/historial.py`** - reads the menu-bar app's `historial.sqlite` read-only (`mode=ro` + `query_only`) for `GET /api/monitor/series?metrica=&rango=24h|7d|30d&volumen=`. Enabled only with `--historial <ruta>` (the app passes it); without it the endpoint answers 404. Missing buckets are sleep: they come back as `v: null` gap markers, never zeros, and the `/monitor` page keeps them as gaps
 - **`disk_analyzer_core.py`** - Shared analysis engine used by the web backend
 - **`pty_manager.py`** - Manages pseudo-terminal sessions for the floating terminal feature (spawns shells via `pty.openpty()`, streams I/O over WebSocket)
 - **`web/`** - Astro 4 + React 18 frontend with islands architecture:
@@ -330,7 +331,7 @@ When modifying the web interface:
 1. Run backend tests: `python -m pytest tests/ -v`
 2. Run frontend tests: `cd web && npm test`
 3. Build the frontend: `cd web && npm run build`
-4. Verify FastAPI serves all pages: start server and check `/`, `/files`, `/cleanup`, `/export`, `/history`
+4. Verify FastAPI serves all pages: start server and check `/`, `/files`, `/cleanup`, `/export`, `/history`, `/monitor`
 5. Test terminal: click "Terminal" button, verify shell spawns and accepts input
 6. If you add a cleanup button, call `pedirLimpieza()` (`web/src/lib/limpieza.ts`) — never `useCleanupRunner().run` or `api.createTerminal` directly. The review sheet is the only thing that runs cleanup; the runner behind it measures the savings a command actually produced and serializes commands through the one visible PTY
 
@@ -373,7 +374,7 @@ When modifying the web interface:
 
 ### Hosted Web UI (2026)
 
-- **Astro + React Frontend**: Modern web UI with 5 pages (Dashboard, File Browser, Cleanup, Export, History) using Astro's island architecture with React for interactive components
+- **Astro + React Frontend**: Modern web UI with pages for Dashboard, File Browser, Cleanup, Export, History, Monitor (the menu-bar app's recorded history), Projects and Digest, using Astro's island architecture with React for interactive components
 - **Floating Terminal**: xterm.js-based terminal overlay that connects via WebSocket to server-side PTY sessions. Users can run cleanup commands directly from the browser.
 - **PTY Manager**: Backend module (`pty_manager.py`) that spawns pseudo-terminal sessions with safety limits (blocked dangerous commands, max 3 concurrent sessions, idle timeout, command logging)
 - **Background Task Execution**: Analysis runs in background with real-time progress via WebSocket. Cleanup commands execute in the floating terminal while users continue browsing.
