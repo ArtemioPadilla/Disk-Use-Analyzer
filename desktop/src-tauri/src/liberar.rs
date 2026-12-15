@@ -564,7 +564,10 @@ pub fn filas_swap(cerrables: &[(String, u64)]) -> Vec<Fila> {
         )
     }));
     out.push(Fila::Separador);
-    out.push(externo(EXTERNO_MONITOR, "Abrir Monitor de Actividad"));
+    out.push(externo(
+        &format!("{}memoria", crate::monitor::PREFIJO),
+        "Abrir Monitor de Actividad",
+    ));
     out.push(Fila::Texto(
         "Si no baja al cerrar, solo se libera al reiniciar".into(),
     ));
@@ -657,6 +660,13 @@ pub fn externo_de(id: &str, home: &str) -> Option<String> {
         EXTERNO_DESCARGAS => Some(format!("{home}/Downloads")),
         EXTERNO_DOCKER => Some("/Applications/Docker.app".to_string()),
         EXTERNO_MONITOR => Some("/System/Applications/Utilities/Activity Monitor.app".to_string()),
+        _ if id
+            .strip_prefix(crate::monitor::PREFIJO)
+            .and_then(crate::monitor::indice)
+            .is_some() =>
+        {
+            Some("/System/Applications/Utilities/Activity Monitor.app".to_string())
+        }
         EXTERNO_ALMACENAMIENTO => {
             Some("x-apple.systempreferences:com.apple.settings.Storage".to_string())
         }
@@ -1923,7 +1933,7 @@ mod tests {
     #[test]
     fn el_swap_ofrece_cerrar_apps_y_no_promete_nada_mas() {
         let f = filas_swap(&[("Slack".to_string(), 4 * GB)]);
-        assert_eq!(ids(&f), vec!["cerrar:Slack", "externo:monitor"]);
+        assert_eq!(ids(&f), vec!["cerrar:Slack", "externo:monitor:memoria"]);
         assert!(matches!(&f[1], Fila::Accion { texto, .. } if texto == "Cerrar Slack…\t4,0 GB"));
         assert_eq!(
             f.last(),
@@ -1931,7 +1941,7 @@ mod tests {
                 "Si no baja al cerrar, solo se libera al reiniciar".into()
             ))
         );
-        assert_eq!(ids(&filas_swap(&[])), vec!["externo:monitor"]);
+        assert_eq!(ids(&filas_swap(&[])), vec!["externo:monitor:memoria"]);
     }
 
     #[test]

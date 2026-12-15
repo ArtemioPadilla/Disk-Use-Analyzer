@@ -24,6 +24,7 @@ pub mod iconos;
 pub mod liberar;
 pub mod memoria;
 pub mod menu_nativo;
+pub mod monitor;
 pub mod muestreo;
 pub mod notificar;
 pub mod panel;
@@ -1045,6 +1046,13 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
         );
     } else if let Some(que) = id.strip_prefix(liberar::PREFIJO_EXTERNO) {
         let home = std::env::var("HOME").unwrap_or_default();
+        #[cfg(target_os = "macos")]
+        if let Some(i) = que
+            .strip_prefix(monitor::PREFIJO)
+            .and_then(monitor::indice)
+        {
+            monitor::elegir_pestana(i);
+        }
         if let Some(destino) = liberar::externo_de(que, &home) {
             let _ = if destino.starts_with('/') {
                 tauri_plugin_opener::open_path(destino, None::<&str>)
