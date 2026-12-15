@@ -12,6 +12,7 @@
  */
 import type { Recommendation } from './api';
 import { emit } from './events';
+import { t } from './i18n';
 
 export type Consecuencia = 'regenera' | 'redescarga' | 'permanente';
 
@@ -38,22 +39,23 @@ export interface Plan {
 
 export const CONSECUENCIAS: Consecuencia[] = ['regenera', 'redescarga', 'permanente'];
 
+// Titles and help are read in the browser's language each time (lib/i18n).
 export const TEXTO_CONSECUENCIA: Record<Consecuencia, { titulo: string; ayuda: string; color: string; preseleccion: boolean }> = {
   regenera: {
-    titulo: 'Comes back by itself',
-    ayuda: 'Caches, logs and build output. Apps recreate them when needed; the next launch or build may be slower.',
+    get titulo() { return t('limpieza.regenera.titulo'); },
+    get ayuda() { return t('limpieza.regenera.ayuda'); },
     color: 'var(--success)',
     preseleccion: true,
   },
   redescarga: {
-    titulo: 'Has to be downloaded again',
-    ayuda: 'Nothing personal is lost, but the next time you use it, it has to be downloaded again.',
+    get titulo() { return t('limpieza.redescarga.titulo'); },
+    get ayuda() { return t('limpieza.redescarga.ayuda'); },
     color: 'var(--warning)',
     preseleccion: false,
   },
   permanente: {
-    titulo: 'Gone for good',
-    ayuda: 'Cannot be undone.',
+    get titulo() { return t('limpieza.permanente.titulo'); },
+    get ayuda() { return t('limpieza.permanente.ayuda'); },
     color: 'var(--danger)',
     preseleccion: false,
   },

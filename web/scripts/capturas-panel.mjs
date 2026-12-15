@@ -1,5 +1,5 @@
 // Screenshots of the menu-bar panel on synthetic data (`fuenteFalsa`), every
-// scenario and tab, light and dark: `npm run panel:capturas`. They land in
+// scenario and tab, light and dark, and in English: `npm run panel:capturas`. They land in
 // `capturas-panel/` (git-ignored) for a person to look at; nothing measured on
 // a real machine is in them.
 //
@@ -19,6 +19,12 @@ const raiz = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const salida = path.join(raiz, 'capturas-panel');
 
 const ESCENARIOS = ['', 'primera-vez', 'sin-acceso', 'limpiando', 'vacio', 'critico'];
+// Spanish everywhere; English once, light, for each scenario and tab.
+const PASADAS = [
+  { tema: 'light', idioma: 'es' },
+  { tema: 'dark', idioma: 'es' },
+  { tema: 'light', idioma: 'en' },
+];
 const ANCHO = 380;
 
 const servidor = await createServer({
@@ -36,7 +42,7 @@ const navegador = await chromium.launch(
 );
 const hechas = [];
 try {
-  for (const tema of ['light', 'dark']) {
+  for (const { tema, idioma } of PASADAS) {
     const contexto = await navegador.newContext({
       viewport: { width: ANCHO, height: 900 },
       deviceScaleFactor: 2,
@@ -46,19 +52,21 @@ try {
     const errores = [];
     pagina.on('pageerror', (e) => errores.push(String(e)));
     for (const esc of ESCENARIOS) {
-      await pagina.goto(`${url}?escenario=${esc}`);
+      await pagina.goto(`${url}?escenario=${esc}&idioma=${idioma}`);
       await pagina.waitForSelector('#raiz > *');
       const pestanas = await pagina.locator('[role="tab"]').all();
       const nombres = pestanas.length ? await Promise.all(pestanas.map((p) => p.textContent())) : [''];
-      for (const [i, nombre] of nombres.entries()) {
+      // Tabs are named by position, so both languages give the same files.
+      for (const i of nombres.keys()) {
         if (pestanas[i]) await pestanas[i].click();
         await pagina.waitForTimeout(150);
-        const fichero = `${esc || 'normal'}${nombre ? `-${nombre.trim().toLowerCase()}` : ''}-${tema}.png`;
+        const pestana = pestanas[i] ? `-${['disco', 'actividad', 'memoria', 'cpu'][i] ?? i}` : '';
+        const fichero = `${esc || 'normal'}${pestana}-${tema}${idioma === 'es' ? '' : `-${idioma}`}.png`;
         await pagina.locator('#raiz').screenshot({ path: path.join(salida, fichero) });
         hechas.push(fichero);
       }
     }
-    if (errores.length) throw new Error(`errores en la página (${tema}):\n${errores.join('\n')}`);
+    if (errores.length) throw new Error(`errores en la página (${tema}, ${idioma}):\n${errores.join('\n')}`);
     await contexto.close();
   }
 } finally {

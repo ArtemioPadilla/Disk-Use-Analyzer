@@ -27,6 +27,7 @@ from analyzer import protection
 from analyzer import cache_types
 from analyzer import measurement
 from analyzer import comandos
+from analyzer import textos
 
 class DiskAnalyzer:
     def __init__(self, start_path: str, min_size_mb: float = 10):
@@ -4582,64 +4583,48 @@ def analyze_all_drives():
         print(f"\n📦 Reporte HTML generado: {report_path}")
 
 
+def idioma_pedido(argv: Optional[List[str]] = None) -> str:
+    """The language of this run: `--idioma` if given, else the environment's
+    (LC_ALL, LC_MESSAGES, LANG). Read before building the parser, whose help
+    is written in it."""
+    previo = argparse.ArgumentParser(add_help=False)
+    previo.add_argument('--idioma')
+    conocidos, _ = previo.parse_known_args(argv)
+    return textos.normalizar(conocidos.idioma) if conocidos.idioma else textos.idioma_de_entorno()
+
+
 def main():
+    t = textos.t
+    textos.usar(idioma_pedido())
     parser = argparse.ArgumentParser(
-        description='Analizador de uso de disco multiplataforma con soporte para Docker',
+        description=t('cli.descripcion'),
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""
-Ejemplos de uso:
-  %(prog)s ~/                    # Analizar directorio home
-  %(prog)s C:\\                   # Analizar unidad C: en Windows
-  %(prog)s --all-drives          # Analizar todas las unidades (Windows)
-  %(prog)s /Applications         # Analizar aplicaciones
-  %(prog)s ~/ --min-size 50      # Solo archivos > 50MB
-  %(prog)s ~/ --export report    # Exportar a report.json
-  %(prog)s ~/ --clean-cache      # Limpiar cache (con confirmación)
-  %(prog)s ~/ --clean-docker     # Limpiar Docker
-  %(prog)s ~/ --clean-all        # Limpiar cache y Docker
-        """
+        epilog='\n' + t('cli.ejemplos'),
     )
-    
-    parser.add_argument('path', nargs='?', default='.', help='Ruta a analizar (default: directorio actual)')
-    parser.add_argument('--all-drives', action='store_true',
-                        help='Analizar todas las unidades disponibles (solo Windows)')
-    parser.add_argument('--min-size', type=float, default=10,
-                        help='Tamaño mínimo de archivo a reportar en MB (default: 10)')
-    parser.add_argument('--export', help='Exportar reporte a archivo JSON')
-    parser.add_argument('--clean-cache', action='store_true',
-                        help='Limpiar archivos de cache encontrados')
-    parser.add_argument('--clean-docker', action='store_true',
-                        help='Limpiar recursos de Docker no utilizados')
-    parser.add_argument('--clean-all', action='store_true',
-                        help='Limpiar cache y Docker')
-    parser.add_argument('--dry-run', action='store_true',
-                        help='Simular limpieza sin borrar archivos')
-    parser.add_argument('--html', action='store_true',
-                        help='Generar reporte HTML interactivo')
-    parser.add_argument('--quick', action='store_true',
-                        help='Solo generar reporte sin análisis completo')
-    
-    parser.add_argument('--proyectos', action='store_true',
-                        help='Listar en JSON lo que los proyectos pueden reconstruir')
-    parser.add_argument('--ambientes', action='store_true',
-                        help='Listar en JSON los ambientes de Python y Node')
-    parser.add_argument('--docker-detalle', action='store_true',
-                        help='Listar en JSON las imágenes y volúmenes de Docker')
-    parser.add_argument('--apps', action='store_true',
-                        help='Listar en JSON las apps con el tamaño de sus datos')
-    parser.add_argument('--archivos', action='store_true',
-                        help='Listar en JSON los archivos grandes del último análisis, por grupos')
-    parser.add_argument('--guardar-resultado', action='store_true',
-                        help='Dejar el análisis donde el analizador web lo encuentra')
-    parser.add_argument('--worktrees', action='store_true',
-                        help='Listar en JSON los worktrees de git y su estado')
-    parser.add_argument('--informe', metavar='FICHERO',
-                        help='Dejar además el informe HTML en este archivo')
-    parser.add_argument('--progreso', metavar='FICHERO',
-                        help='Escribir el progreso del análisis en FICHERO (JSON, cada segundo)')
-    parser.add_argument('--limpieza-rapida', action='store_true',
-                        help='Medir solo las cachés conocidas e imprimir en JSON lo que se '
-                             'puede liberar sin revisión (lo usa la app de la barra)')
+
+    parser.add_argument('path', nargs='?', default='.', help=t('cli.path'))
+    parser.add_argument('--all-drives', action='store_true', help=t('cli.all_drives'))
+    parser.add_argument('--min-size', type=float, default=10, help=t('cli.min_size'))
+    parser.add_argument('--export', help=t('cli.export'))
+    parser.add_argument('--clean-cache', action='store_true', help=t('cli.clean_cache'))
+    parser.add_argument('--clean-docker', action='store_true', help=t('cli.clean_docker'))
+    parser.add_argument('--clean-all', action='store_true', help=t('cli.clean_all'))
+    parser.add_argument('--dry-run', action='store_true', help=t('cli.dry_run'))
+    parser.add_argument('--html', action='store_true', help=t('cli.html'))
+    parser.add_argument('--quick', action='store_true', help=t('cli.quick'))
+
+    parser.add_argument('--proyectos', action='store_true', help=t('cli.proyectos'))
+    parser.add_argument('--ambientes', action='store_true', help=t('cli.ambientes'))
+    parser.add_argument('--docker-detalle', action='store_true', help=t('cli.docker_detalle'))
+    parser.add_argument('--apps', action='store_true', help=t('cli.apps'))
+    parser.add_argument('--archivos', action='store_true', help=t('cli.archivos'))
+    parser.add_argument('--guardar-resultado', action='store_true', help=t('cli.guardar_resultado'))
+    parser.add_argument('--worktrees', action='store_true', help=t('cli.worktrees'))
+    parser.add_argument('--informe', metavar='FICHERO', help=t('cli.informe'))
+    parser.add_argument('--progreso', metavar='FICHERO', help=t('cli.progreso'))
+    parser.add_argument('--limpieza-rapida', action='store_true', help=t('cli.limpieza_rapida'))
+    # Only labels change with it: ids, commands and what a rule deletes do not.
+    parser.add_argument('--idioma', choices=textos.IDIOMAS, help=t('cli.idioma'))
 
     args = parser.parse_args()
 
@@ -4681,14 +4666,14 @@ Ejemplos de uso:
     # Si se solicita analizar todas las unidades en Windows
     if args.all_drives:
         if not IS_WINDOWS:
-            print("❗ La opción --all-drives solo está disponible en Windows")
+            print(t('cli.solo_windows'))
             sys.exit(1)
         analyze_all_drives()
         return
     
     # Verificar que la ruta existe
     if not Path(args.path).exists():
-        print(f"❌ Error: La ruta '{args.path}' no existe")
+        print(t('cli.ruta_no_existe', ruta=args.path))
         sys.exit(1)
     
     # Crear analizador
@@ -4714,10 +4699,10 @@ Ejemplos de uso:
         analyzer.save_scan_history(report)
 
         # Mostrar estadísticas de ejecución
-        print(f"\n⏱️  Tiempo de análisis: {stats['elapsed_time']:.2f} segundos")
+        print('\n' + t('cli.tiempo', segundos=stats['elapsed_time']))
     else:
         # Modo quick: solo generar reportes sin análisis
-        print("📄 Generando reporte rápido...")
+        print(t('cli.reporte_rapido'))
         report = analyzer.generate_report()
 
         # Compute diff against previous scan (before saving current)
@@ -4747,7 +4732,7 @@ Ejemplos de uso:
         try:
             guardar(args.path, report)
         except OSError as e:
-            print(f"No se pudo guardar el resultado: {e}", file=sys.stderr)
+            print(t('cli.no_se_guardo_resultado', error=e), file=sys.stderr)
 
     if args.informe:
         # Replaced whole, so a failure keeps the previous report. A report is
@@ -4757,7 +4742,7 @@ Ejemplos de uso:
             analyzer.export_html(report, temporal)
             os.replace(temporal, args.informe)
         except OSError as e:
-            print(f"No se pudo guardar el informe: {e}", file=sys.stderr)
+            print(t('cli.no_se_guardo_informe', error=e), file=sys.stderr)
 
     # Limpiar si se solicita
     if args.clean_all or args.clean_cache:

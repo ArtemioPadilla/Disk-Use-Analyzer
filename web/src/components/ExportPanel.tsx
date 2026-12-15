@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { api, downloadExport, type SessionResults, type AnalysisSession } from '../lib/api';
 import { on, emit } from '../lib/events';
+import { idioma, t } from '../lib/i18n';
 
 export default function ExportPanel() {
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -29,16 +30,16 @@ export default function ExportPanel() {
     try {
       await downloadExport(sessionId, format);
     } catch (err) {
-      setDownloadError(err instanceof Error ? err.message : 'Download failed');
+      setDownloadError(err instanceof Error ? err.message : t('export.fallo'));
     } finally {
       setDownloading(null);
     }
   };
 
   const formats = [
-    { id: 'html' as const, icon: '\u{1F310}', title: 'Standalone HTML Report', desc: 'Self-contained interactive report with charts. Opens offline in any browser.' },
-    { id: 'json' as const, icon: '\u{1F4CB}', title: 'JSON Data', desc: 'Raw analysis data for scripting or further processing.' },
-    { id: 'csv' as const, icon: '\u{1F4CA}', title: 'CSV Spreadsheet', desc: 'Top files exported for use in Excel or Google Sheets.' },
+    { id: 'html' as const, icon: '\u{1F310}', title: t('export.htmlTitulo'), desc: t('export.htmlDesc') },
+    { id: 'json' as const, icon: '\u{1F4CB}', title: t('export.jsonTitulo'), desc: t('export.jsonDesc') },
+    { id: 'csv' as const, icon: '\u{1F4CA}', title: t('export.csvTitulo'), desc: t('export.csvDesc') },
   ];
 
   const completedSessions = sessions.filter(s => s.status === 'completed');
@@ -47,10 +48,10 @@ export default function ExportPanel() {
     return (
       <div className="card" style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
         <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem' }}>📤</div>
-        <div style={{ marginBottom: '0.5rem', fontWeight: 500 }}>No analysis sessions to export</div>
-        <p style={{ fontSize: '0.85rem', marginBottom: '1.5rem' }}>Scan your disk to get started.</p>
+        <div style={{ marginBottom: '0.5rem', fontWeight: 500 }}>{t('export.sinSesiones')}</div>
+        <p style={{ fontSize: '0.85rem', marginBottom: '1.5rem' }}>{t('comun.empezar')}</p>
         <button className="btn btn-primary" onClick={() => emit('analysis:new')}>
-          + New Analysis
+          {t('comun.nuevoAnalisis')}
         </button>
       </div>
     );
@@ -59,12 +60,12 @@ export default function ExportPanel() {
   return (
     <div>
       <div className="card" style={{ marginBottom: '1rem' }}>
-        <label style={{ fontWeight: 600, display: 'block', marginBottom: '0.5rem' }}>Select Session</label>
+        <label style={{ fontWeight: 600, display: 'block', marginBottom: '0.5rem' }}>{t('export.elegirSesion')}</label>
         <select value={sessionId || ''} onChange={e => setSessionId(e.target.value || null)}
           style={{ width: '100%', padding: '0.5rem', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--card-bg)', color: 'var(--text)' }}>
-          <option value="">— Select an analysis session —</option>
+          <option value="">{t('export.elegirOpcion')}</option>
           {completedSessions.map(s => (
-            <option key={s.id} value={s.id}>{s.paths?.join(', ') || s.id} — {new Date(s.started_at).toLocaleString()}</option>
+            <option key={s.id} value={s.id}>{s.paths?.join(', ') || s.id} — {new Date(s.started_at).toLocaleString(idioma())}</option>
           ))}
         </select>
       </div>
@@ -80,7 +81,7 @@ export default function ExportPanel() {
             <div style={{ fontWeight: 600, marginBottom: '0.25rem' }}>{f.title}</div>
             <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', flex: 1, marginBottom: '0.75rem' }}>{f.desc}</div>
             <button className="btn btn-primary" onClick={() => download(f.id)} disabled={!sessionId || downloading !== null} style={{ alignSelf: 'flex-start' }}>
-              {downloading === f.id ? 'Downloading…' : `Download ${f.id.toUpperCase()}`}
+              {downloading === f.id ? t('export.descargando') : t('export.descargar', { formato: f.id.toUpperCase() })}
             </button>
           </div>
         ))}

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { api } from '../lib/api';
 import { formatBytes } from '../lib/format';
+import { t } from '../lib/i18n';
 
 export default function LivePulse() {
   const [used, setUsed] = useState<number | null>(null);
@@ -53,7 +54,7 @@ export default function LivePulse() {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: active ? '0.5rem' : 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <span style={{ fontSize: '1rem' }}>💿</span>
-          <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>Live Monitor</span>
+          <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>{t('pulso.titulo')}</span>
           {active && (
             <span style={{
               width: 8, height: 8, borderRadius: '50%', background: '#10b981',
@@ -63,7 +64,7 @@ export default function LivePulse() {
         </div>
         <button className="btn btn-ghost" onClick={toggleMonitor}
           style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem' }}>
-          {active ? 'Stop' : 'Start'}
+          {active ? t('pulso.parar') : t('pulso.empezar')}
         </button>
       </div>
 
@@ -71,7 +72,7 @@ export default function LivePulse() {
         <div>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem', marginBottom: '0.4rem' }}>
             <span style={{ fontSize: '1.4rem', fontWeight: 700 }}>{formatBytes(used)}</span>
-            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>used ({pct}%)</span>
+            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{t('pulso.usado', { pct })}</span>
             {delta !== 0 && (
               <span style={{
                 fontSize: '0.75rem', fontWeight: 600,
@@ -90,7 +91,7 @@ export default function LivePulse() {
             }} />
           </div>
           <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', marginTop: '0.3rem' }}>
-            Polling every 5s · {total ? `${formatBytes(total - used)} free` : ''}
+            {t('pulso.cada5s')}{total ? t('pulso.libres', { cifra: formatBytes(total - used) }) : ''}
           </div>
         </div>
       )}

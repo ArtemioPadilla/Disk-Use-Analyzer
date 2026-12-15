@@ -1,16 +1,15 @@
 // The Disco tab: what the menu's Disk and Memory sections show today, plus the
 // sections later stories fill (volumes, health, last 24 h).
 
-import { formatoEntero, formatoTamano, formatoTotal } from '../lib/format';
 import { accionDe } from './accion';
-import { Desplegable, Filas, FilaTexto, NIVEL } from './filas';
+import { Desplegable, Filas, FilaTexto } from './filas';
+import { useTextos } from './textos';
 import type {
   ActividadPanel,
   CategoriaPanel,
   EstadoPanel,
   HistorialPanel,
   SaludPanel,
-  Veredicto,
   VolumenPanel,
 } from './tipos';
 import { Anillo } from './ui/Anillo';
@@ -22,19 +21,11 @@ import { Seccion } from './ui/Seccion';
 import { Espejo, Serie, type Capa } from './ui/Serie';
 import { Tarjeta } from './ui/Tarjeta';
 
-const SIN_MEDIR = 'sin medir';
-const SIN_ACCESO = 'hace falta Acceso total al disco';
-
-function dias(n: number): string {
-  if (n < 1) return 'menos de 1 día';
-  const d = Math.round(n);
-  return `~${d} ${d === 1 ? 'día' : 'días'}`;
-}
-
 function Hero({ estado }: { estado: EstadoPanel }) {
+  const t = useTextos();
   const d = estado.disco;
-  const nivel = NIVEL[d.estado];
-  const libre = formatoTamano(d.libre);
+  const nivel = t.nivel[d.estado];
+  const libre = t.tamano(d.libre);
   return (
     <div className="hero">
       <Anillo
@@ -42,45 +33,45 @@ function Hero({ estado }: { estado: EstadoPanel }) {
           nombre: c.nombre,
           valor: c.bytes,
           color: c.color,
-          texto: c.bytes === null ? SIN_MEDIR : formatoTamano(c.bytes),
+          texto: c.bytes === null ? t.sinMedir : t.tamano(c.bytes),
         }))}
         total={d.total}
         pista="var(--libre-pista)"
-        resto={`Libre: ${libre}`}
-        etiqueta={`Disco: ${libre} libres de ${formatoTamano(d.total)}, ${Math.round(d.porcentaje)} % usado`}
+        resto={t.libreDos(libre)}
+        etiqueta={t.etiquetaDisco(libre, t.tamano(d.total), t.pct(Math.round(d.porcentaje)))}
       >
         <span className="anillo-cifra">{libre}</span>
-        <span className="anillo-sub">libres</span>
+        <span className="anillo-sub">{t.libres}</span>
       </Anillo>
       <div className="hero-cifras">
         <div className="hero-fila">
           <Punto color="var(--libre)" />
-          <span className="hero-nombre">Libre</span>
+          <span className="hero-nombre">{t.libre}</span>
           <span className="hero-valor">{libre}</span>
         </div>
         <div className="hero-fila">
           <Punto color="var(--purgable)" />
-          <span className="hero-nombre">Purgable</span>
-          <span className="hero-valor">{formatoTamano(d.purgable)}</span>
-          <span className="hero-pista">macOS lo libera cuando quiere</span>
+          <span className="hero-nombre">{t.purgable}</span>
+          <span className="hero-valor">{t.tamano(d.purgable)}</span>
+          <span className="hero-pista">{t.purgablePista}</span>
         </div>
         <div className="hero-fila">
           <Punto color="var(--usado)" />
-          <span className="hero-nombre">Usado</span>
+          <span className="hero-nombre">{t.usado}</span>
           <span className="hero-valor">
-            {formatoTamano(d.usado)} <span className="hero-extra">· {Math.round(d.porcentaje)} %</span>
+            {t.tamano(d.usado)} <span className="hero-extra">· {t.pct(Math.round(d.porcentaje))}</span>
           </span>
         </div>
         <div className="hero-fila">
           <Punto color={`var(--${nivel.tono})`} />
-          <span className="hero-nombre">Estado</span>
+          <span className="hero-nombre">{t.estado}</span>
           <span className={`hero-valor tono-${nivel.tono}`}>{nivel.texto}</span>
         </div>
         {d.dias_hasta_lleno !== null && (
           <div className="hero-fila" data-testid="dias-hasta-lleno">
             <Punto color={d.dias_hasta_lleno <= 7 ? 'var(--aviso)' : 'var(--texto-3)'} />
-            <span className="hero-nombre">Se llena en</span>
-            <span className={`hero-valor${d.dias_hasta_lleno <= 7 ? ' tono-aviso' : ''}`}>{dias(d.dias_hasta_lleno)}</span>
+            <span className="hero-nombre">{t.seLlenaEn}</span>
+            <span className={`hero-valor${d.dias_hasta_lleno <= 7 ? ' tono-aviso' : ''}`}>{t.dias(d.dias_hasta_lleno)}</span>
           </div>
         )}
       </div>
@@ -94,50 +85,51 @@ function primeroYUltimo(puntos: { v: number | null }[]): [number, number] | null
 }
 
 export function Historial24h({ historial }: { historial: HistorialPanel }) {
+  const t = useTextos();
   const capas: Capa[] = [
-    { nombre: 'Libre', puntos: historial.libre, color: 'var(--libre)', area: true },
-    { nombre: 'Purgable', puntos: historial.purgable, base: historial.libre, color: 'var(--purgable)', area: true },
+    { nombre: t.libre, puntos: historial.libre, color: 'var(--libre)', area: true },
+    { nombre: t.purgable, puntos: historial.purgable, base: historial.libre, color: 'var(--purgable)', area: true },
   ];
   if (historial.proyeccion) {
-    capas.push({ nombre: 'Proyección', puntos: historial.proyeccion, color: 'var(--libre)', discontinua: true });
+    capas.push({ nombre: t.proyeccion, puntos: historial.proyeccion, color: 'var(--libre)', discontinua: true });
   }
   const extremos = primeroYUltimo(historial.libre);
   const huecos = historial.libre.some((p) => p.v === null);
-  const etiqueta =
-    (extremos
-      ? `Espacio libre en las últimas 24 h: de ${formatoTamano(extremos[0])} a ${formatoTamano(extremos[1])}`
-      : 'Espacio libre en las últimas 24 h: sin datos') +
-    (historial.limpiezas.length ? `, ${historial.limpiezas.length} ${historial.limpiezas.length === 1 ? 'limpieza' : 'limpiezas'}` : '') +
-    (huecos ? ', con huecos sin medir' : '');
+  const etiqueta = t.historialEtiqueta(
+    extremos ? t.tamano(extremos[0]) : null,
+    extremos ? t.tamano(extremos[1]) : null,
+    historial.limpiezas.length,
+    huecos,
+  );
   return (
-    <Seccion titulo="Últimas 24 h">
+    <Seccion titulo={t.ultimas24h}>
       <Serie
         capas={capas}
         etiqueta={etiqueta}
         alto={64}
-        marcas={historial.limpiezas.map((l) => ({ t: l.t, titulo: `Limpieza: ${formatoTamano(l.bytes)}` }))}
+        marcas={historial.limpiezas.map((l) => ({ t: l.t, titulo: t.limpiezaDe(t.tamano(l.bytes)) }))}
       />
       <div className="leyenda">
         <span>
-          <Punto color="var(--libre)" /> Libre
+          <Punto color="var(--libre)" /> {t.libre}
         </span>
         <span>
-          <Punto color="var(--purgable)" /> Purgable
+          <Punto color="var(--purgable)" /> {t.purgable}
         </span>
         {historial.limpiezas.length > 0 && (
           <span>
-            <span className="leyenda-marca" aria-hidden="true" /> Limpieza
+            <span className="leyenda-marca" aria-hidden="true" /> {t.limpieza}
           </span>
         )}
         {historial.proyeccion && (
           <span>
-            <span className="leyenda-discontinua" aria-hidden="true" /> Proyección
+            <span className="leyenda-discontinua" aria-hidden="true" /> {t.proyeccion}
           </span>
         )}
       </div>
       {historial.ver && (
         <div className="acciones-centro">
-          <BotonAccion accion={accionDe(historial.ver, 'Ver historial…')} pequeno />
+          <BotonAccion accion={accionDe(historial.ver, t.verHistorial)} pequeno />
         </div>
       )}
     </Seccion>
@@ -155,6 +147,7 @@ function Categoria({
   estado: EstadoPanel;
   limpiando: boolean;
 }) {
+  const t = useTextos();
   const grupo = estado.grupos.find((g) => g.id === categoria.id);
   const desglose = categoria.id === 'resto' ? estado.desglose : [];
   const medida = categoria.bytes !== null;
@@ -164,13 +157,13 @@ function Categoria({
         <Punto color={categoria.color} />
         <span className="categoria-nombre">{categoria.nombre}</span>
         <span className={`categoria-valor${medida ? '' : ' sin-medir'}`}>
-          {medida ? formatoTamano(categoria.bytes as number) : SIN_MEDIR}
+          {medida ? t.tamano(categoria.bytes as number) : t.sinMedir}
         </span>
       </span>
       {medida ? (
         <Barra fraccion={(categoria.bytes as number) / total} color={categoria.color} />
       ) : (
-        <span className="categoria-pista">{SIN_ACCESO}</span>
+        <span className="categoria-pista">{t.sinAcceso}</span>
       )}
     </span>
   );
@@ -180,7 +173,7 @@ function Categoria({
     <div className="categoria" data-categoria={categoria.id}>
       <Desplegable cabeza={cabeza}>
         {desglose.length > 0 && (
-          <div className="filas desglose" aria-label="Desglose">
+          <div className="filas desglose" aria-label={t.desglose}>
             {desglose.map((l) => (
               <FilaTexto key={l} texto={l} />
             ))}
@@ -192,14 +185,6 @@ function Categoria({
   );
 }
 
-const TIPO_VOLUMEN: Record<VolumenPanel['tipo'], string> = {
-  arranque: 'Arranque',
-  interno: 'Interno',
-  externo: 'Externo',
-  red: 'Red',
-  imagen: 'Imagen de disco',
-};
-
 function colorUso(f: number): string {
   if (f >= 0.9) return 'var(--critico)';
   if (f >= 0.8) return 'var(--aviso)';
@@ -207,27 +192,28 @@ function colorUso(f: number): string {
 }
 
 function Volumenes({ volumenes, actividad }: { volumenes: VolumenPanel[]; actividad: ActividadPanel | null }) {
+  const t = useTextos();
   return (
-    <Seccion titulo="Volúmenes">
+    <Seccion titulo={t.volumenes}>
       <div className="tarjetas">
         {volumenes.map((v) => {
           const usado = v.total > 0 ? (v.total - v.libre) / v.total : 0;
           const fisico = v.disco && actividad ? actividad.discos.find((d) => d.id === v.disco) : undefined;
           const detalles = [
-            <FilaDetalle key="fs" nombre="Sistema de archivos" valor={v.fs} />,
-            v.protocolo && <FilaDetalle key="pr" nombre="Conexión" valor={v.protocolo} />,
-            v.modelo && <FilaDetalle key="mo" nombre="Modelo" valor={v.modelo} />,
-            v.cifrado !== null && <FilaDetalle key="ci" nombre="Cifrado" valor={v.cifrado ? 'Sí' : 'No'} />,
+            <FilaDetalle key="fs" nombre={t.sistemaDeArchivos} valor={v.fs} />,
+            v.protocolo && <FilaDetalle key="pr" nombre={t.conexion} valor={v.protocolo} />,
+            v.modelo && <FilaDetalle key="mo" nombre={t.modelo} valor={v.modelo} />,
+            v.cifrado !== null && <FilaDetalle key="ci" nombre={t.cifrado} valor={v.cifrado ? t.si : t.no} />,
           ];
           return (
             <Tarjeta
               key={v.id}
               titulo={v.nombre}
-              subtitulo={TIPO_VOLUMEN[v.tipo]}
+              subtitulo={t.tipoVolumen[v.tipo]}
               fraccion={usado}
               color={colorUso(usado)}
-              linea={`${formatoTamano(v.libre)} de ${formatoTamano(v.total)} libres`}
-              aviso={v.sin_respuesta ? 'No responde: las cifras pueden ser antiguas' : undefined}
+              linea={t.libresDe(t.tamano(v.libre), t.tamano(v.total))}
+              aviso={v.sin_respuesta ? t.noResponde : undefined}
               detalles={detalles}
               acciones={
                 v.acciones.length > 0 &&
@@ -235,7 +221,7 @@ function Volumenes({ volumenes, actividad }: { volumenes: VolumenPanel[]; activi
               }
             >
               {fisico && fisico.serie.length > 0 && (
-                <Espejo serie={fisico.serie} alto={26} etiqueta={`Actividad de ${fisico.nombre} en los últimos 2 min`} />
+                <Espejo serie={fisico.serie} alto={26} etiqueta={t.actividadDe(fisico.nombre)} />
               )}
             </Tarjeta>
           );
@@ -245,43 +231,40 @@ function Volumenes({ volumenes, actividad }: { volumenes: VolumenPanel[]; activi
   );
 }
 
-const VEREDICTO: Record<Veredicto, { texto: string; tono: 'ok' | 'aviso' | 'critico' }> = {
-  buena: { texto: 'Buena', tono: 'ok' },
-  desgastada: { texto: 'Desgastada', tono: 'aviso' },
-  revisar: { texto: 'Revisar', tono: 'critico' },
-};
-
 function Salud({ salud }: { salud: SaludPanel }) {
+  const t = useTextos();
   if (!salud.disponible) {
     return (
-      <Seccion titulo="Salud">
-        <p className="nota centrada">Este disco no informa de su salud</p>
+      <Seccion titulo={t.salud}>
+        <p className="nota centrada">{t.sinSalud}</p>
       </Seccion>
     );
   }
-  const v = salud.veredicto ? VEREDICTO[salud.veredicto] : null;
+  const v = salud.veredicto ? t.veredicto[salud.veredicto] : null;
   const filas: Array<[string, string, ('critico' | undefined)?]> = [];
-  if (salud.escrito !== null) filas.push(['Datos escritos', formatoTotal(salud.escrito)]);
-  if (salud.leido !== null) filas.push(['Datos leídos', formatoTotal(salud.leido)]);
-  if (salud.temperatura_c !== null) filas.push(['Temperatura', `${salud.temperatura_c} °C`]);
-  if (salud.horas !== null) filas.push(['Horas de uso', `${formatoEntero(salud.horas)} h`]);
-  if (salud.ciclos !== null) filas.push(['Encendidos', formatoEntero(salud.ciclos)]);
-  if (salud.apagados_inesperados !== null) filas.push(['Apagados inesperados', formatoEntero(salud.apagados_inesperados)]);
+  if (salud.escrito !== null) filas.push([t.datosEscritos, t.total(salud.escrito)]);
+  if (salud.leido !== null) filas.push([t.datosLeidos, t.total(salud.leido)]);
+  if (salud.temperatura_c !== null) filas.push([t.temperatura, `${salud.temperatura_c} °C`]);
+  if (salud.horas !== null) filas.push([t.horasDeUso, `${t.entero(salud.horas)} h`]);
+  if (salud.ciclos !== null) filas.push([t.encendidos, t.entero(salud.ciclos)]);
+  if (salud.apagados_inesperados !== null) filas.push([t.apagadosInesperados, t.entero(salud.apagados_inesperados)]);
   if (salud.errores_de_medio !== null)
-    filas.push(['Errores de medio', formatoEntero(salud.errores_de_medio), salud.errores_de_medio > 0 ? 'critico' : undefined]);
+    filas.push([t.erroresDeMedio, t.entero(salud.errores_de_medio), salud.errores_de_medio > 0 ? 'critico' : undefined]);
   if (salud.repuesto !== null)
     filas.push([
-      'Repuesto',
-      salud.umbral_repuesto !== null ? `${salud.repuesto} % (mínimo ${salud.umbral_repuesto} %)` : `${salud.repuesto} %`,
+      t.repuesto,
+      salud.umbral_repuesto !== null
+        ? t.repuestoMinimo(t.pct(salud.repuesto), t.pct(salud.umbral_repuesto))
+        : t.pct(salud.repuesto),
     ]);
   return (
-    <Seccion titulo="Salud">
+    <Seccion titulo={t.salud}>
       <div className="salud-hero">
         <div className="salud-vida">
           <span className={`salud-cifra${v ? ` tono-${v.tono}` : ''}`}>
-            {salud.vida_restante !== null ? `${salud.vida_restante} %` : '—'}
+            {salud.vida_restante !== null ? t.pct(salud.vida_restante) : '—'}
           </span>
-          <span className="salud-sub">de vida{salud.nombre ? ` · ${salud.nombre}` : ''}</span>
+          <span className="salud-sub">{t.deVida}{salud.nombre ? ` · ${salud.nombre}` : ''}</span>
         </div>
         {v && <span className={`chip chip-${v.tono}`}>{v.texto}</span>}
       </div>
@@ -304,12 +287,13 @@ function Salud({ salud }: { salud: SaludPanel }) {
 }
 
 export function SwapFilas({ estado, bloqueado }: { estado: EstadoPanel; bloqueado: boolean }) {
+  const t = useTextos();
   const s = estado.swap;
   return (
     <div className="swap">
       <FilaDetalle
-        nombre="En uso"
-        valor={s.bytes === null ? <span className="sin-medir">{SIN_MEDIR}</span> : formatoTamano(s.bytes)}
+        nombre={t.enUso}
+        valor={s.bytes === null ? <span className="sin-medir">{t.sinMedir}</span> : t.tamano(s.bytes)}
       />
       <Filas filas={s.filas} bloqueado={bloqueado} />
     </div>
@@ -317,6 +301,7 @@ export function SwapFilas({ estado, bloqueado }: { estado: EstadoPanel; bloquead
 }
 
 export function Disco({ estado }: { estado: EstadoPanel }) {
+  const t = useTextos();
   const d = estado.disco;
   const a = estado.analisis;
   const limpiando = a.modo === 'limpiando';
@@ -327,7 +312,7 @@ export function Disco({ estado }: { estado: EstadoPanel }) {
       <Hero estado={estado} />
       {estado.historial && <Historial24h historial={estado.historial} />}
 
-      <Seccion titulo="Qué ocupa">
+      <Seccion titulo={t.queOcupa}>
         <div className="categorias">
           {d.categorias.map((c) => (
             <Categoria key={c.id} categoria={c} total={d.total} estado={estado} limpiando={limpiando} />
@@ -347,13 +332,13 @@ export function Disco({ estado }: { estado: EstadoPanel }) {
                 </>
               }
             />
-            <p className="nota centrada">Solo lo que vuelve solo; nada de tus archivos</p>
+            <p className="nota centrada">{t.soloLoSeguro}</p>
           </div>
         )}
       </Seccion>
 
       {desarrollo.length > 0 && (
-        <Seccion titulo="Desarrollo">
+        <Seccion titulo={t.desarrollo}>
           <div className="grupos">
             {desarrollo.map((g) => (
               <Desplegable
@@ -373,11 +358,11 @@ export function Disco({ estado }: { estado: EstadoPanel }) {
         </Seccion>
       )}
 
-      <Seccion titulo="Swap">
+      <Seccion titulo={t.swap}>
         <SwapFilas estado={estado} bloqueado={limpiando} />
       </Seccion>
 
-      <Seccion titulo={limpiando ? 'Limpieza' : 'Análisis'}>
+      <Seccion titulo={limpiando ? t.limpieza : t.analisis}>
         <div className="analisis" data-modo={a.modo}>
           <div className="analisis-titulo">{a.titulo}</div>
           {a.detalle && <div className="analisis-detalle">{a.detalle}</div>}

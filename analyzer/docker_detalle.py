@@ -8,11 +8,13 @@ import json
 import subprocess
 from typing import Dict, List, Optional, Set
 
+from analyzer import textos
 from analyzer.comandos import escapar
 
 UNIDADES = {'B': 1, 'KB': 10**3, 'MB': 10**6, 'GB': 10**9, 'TB': 10**12}
-EN_USO = 'la usa un contenedor'
-VOLUMEN = 'guarda datos: no se toca'
+# The Spanish texts; rows carry them in the process's language (analyzer.textos).
+EN_USO = textos.TEXTOS['es']['motivo.contenedor_en_uso']
+VOLUMEN = textos.TEXTOS['es']['motivo.volumen_docker']
 
 
 def _bytes(texto: str) -> int:
@@ -71,7 +73,7 @@ def inventario() -> List[Dict]:
         filas.append({'id': f'docker:imagen:{id_}:{nombre}', 'titulo': nombre, 'descripcion': id_,
                       'categoria': 'docker_detalle', 'consecuencia': 'redescarga',
                       'space': _bytes(i.get('Size', '0B')),
-                      'motivo': EN_USO if ocupada else '',
+                      'motivo': textos.t('motivo.contenedor_en_uso') if ocupada else '',
                       'command': '' if ocupada else f'docker image rm {escapar(objetivo)}'})
     df = _docker('system', 'df', '-v', '--format', '{{json .}}')
     try:
@@ -82,6 +84,6 @@ def inventario() -> List[Dict]:
         filas.append({'id': f"docker:volumen:{v.get('Name', '')}", 'titulo': v.get('Name', ''),
                       'descripcion': '', 'categoria': 'docker_detalle',
                       'consecuencia': 'solo_lista', 'space': _bytes(v.get('Size', '0B')),
-                      'motivo': VOLUMEN, 'command': ''})
+                      'motivo': textos.t('motivo.volumen_docker'), 'command': ''})
     filas.sort(key=lambda f: -f['space'])
     return filas

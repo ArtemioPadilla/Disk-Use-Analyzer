@@ -3,13 +3,14 @@
 
 import { useState } from 'react';
 import { useFuente } from './fuente';
+import { useTextos } from './textos';
 import type { PrimeraVezPanel } from './tipos';
 import { Boton } from './ui/Boton';
 
-const PASOS = ['Bienvenida', 'Acceso total al disco', 'Avisos', 'Actualizaciones', 'Qué enseñar'];
-
 export function PrimeraVez({ primeraVez }: { primeraVez: PrimeraVezPanel }) {
   const fuente = useFuente();
+  const t = useTextos();
+  const PASOS = t.pasos;
   const [paso, setPaso] = useState(0);
   const [preset, setPreset] = useState<string | null>(null);
   const enviar = (id: string) => void fuente.accion(id);
@@ -24,70 +25,67 @@ export function PrimeraVez({ primeraVez }: { primeraVez: PrimeraVezPanel }) {
         ))}
       </div>
       <p className="paso-cuenta" aria-live="polite">
-        Paso {paso + 1} de {PASOS.length}
+        {t.pasoDe(paso + 1, PASOS.length)}
       </p>
       <h2 className="paso-titulo">{PASOS[paso]}</h2>
 
       <div className="paso-cuerpo">
         {paso === 0 && (
           <>
-            <p>Vigila el espacio de tu disco desde la barra de menús y te dice qué puedes liberar sin perder nada.</p>
-            <p>Nada se borra sin que lo confirmes, y siempre sabrás qué vuelve solo y qué no.</p>
+            <p>{t.bienvenida1}</p>
+            <p>{t.bienvenida2}</p>
           </>
         )}
         {paso === 1 && (
           <>
-            <p>
-              Para medir Docker y tus archivos, macOS pide el Acceso total al disco. Sin él, esas cifras salen como
-              «sin medir».
-            </p>
+            <p>{t.accesoExplica}</p>
             {pv.acceso_total ? (
-              <p className="paso-estado tono-ok">✓ Concedido</p>
+              <p className="paso-estado tono-ok">{t.concedido}</p>
             ) : (
               <>
                 <Boton variante="primario" ancho onClick={() => enviar(pv.abrir_acceso_total)}>
-                  Abrir Ajustes del Sistema
+                  {t.abrirAjustes}
                 </Boton>
-                <p className="nota centrada">Se marca solo cuando vuelvas a abrir la app.</p>
+                <p className="nota centrada">{t.seMarcaSolo}</p>
               </>
             )}
           </>
         )}
         {paso === 2 && (
           <>
-            <p>Un aviso cuando quede poco espacio o el disco informe de un problema. Nada más.</p>
+            <p>{t.avisosExplica}</p>
             <Boton variante="primario" ancho onClick={() => enviar(pv.notificaciones)}>
-              Permitir avisos
+              {t.permitirAvisos}
             </Boton>
           </>
         )}
         {paso === 3 && (
           <>
-            <p>¿Buscar versiones nuevas automáticamente? Solo consulta GitHub; nada de tu Mac sale de él.</p>
-            <div className="opciones-dos" role="group" aria-label="Buscar actualizaciones">
+            <p>{t.actualizacionesExplica}</p>
+            <div className="opciones-dos" role="group" aria-label={t.buscarActualizaciones}>
               <Boton
                 variante={pv.actualizaciones.activas ? 'primario' : 'secundario'}
                 onClick={() => enviar(pv.actualizaciones.activar)}
                 className="opcion"
               >
-                Sí
-                {pv.actualizaciones.activas && <span className="solo-lector"> (elegido)</span>}
+                {t.si}
+                {pv.actualizaciones.activas && <span className="solo-lector">{t.elegido}</span>}
               </Boton>
               <Boton
                 variante={!pv.actualizaciones.activas ? 'primario' : 'secundario'}
                 onClick={() => enviar(pv.actualizaciones.desactivar)}
                 className="opcion"
               >
-                No
-                {!pv.actualizaciones.activas && <span className="solo-lector"> (elegido)</span>}
+                {t.no}
+                {!pv.actualizaciones.activas && <span className="solo-lector">{t.elegido}</span>}
               </Boton>
             </div>
           </>
         )}
         {paso === 4 && (
           <>
-            <p>Elige qué enseña el panel. Se cambia después en el menú, en Ajustes › Secciones.</p>
-            <div className="presets" role="radiogroup" aria-label="Qué enseñar">
+            <p>{t.queEnsenarExplica}</p>
+            <div className="presets" role="radiogroup" aria-label={t.queEnsenar}>
               {pv.presets.map((p) => (
                 <button
                   key={p.id}
@@ -111,17 +109,17 @@ export function PrimeraVez({ primeraVez }: { primeraVez: PrimeraVezPanel }) {
 
       <div className="paso-navegacion">
         {paso > 0 ? (
-          <Boton onClick={() => setPaso(paso - 1)}>Atrás</Boton>
+          <Boton onClick={() => setPaso(paso - 1)}>{t.atras}</Boton>
         ) : (
           <span />
         )}
         {ultimo ? (
           <Boton variante="primario" onClick={() => enviar(pv.terminar)}>
-            Terminar
+            {t.terminar}
           </Boton>
         ) : (
           <Boton variante="primario" onClick={() => setPaso(paso + 1)}>
-            Siguiente
+            {t.siguiente}
           </Boton>
         )}
       </div>

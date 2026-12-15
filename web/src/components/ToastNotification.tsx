@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { on } from '../lib/events';
 import { formatBytes } from '../lib/format';
+import { t } from '../lib/i18n';
 
 interface Toast {
   id: number;
@@ -19,10 +20,10 @@ export default function ToastNotification() {
         const id = nextId++;
         setToasts(prev => [...prev, {
           id,
-          message: `Cleaned: ${data.command?.split(' ').slice(0, 3).join(' ') || 'files'}${data.space ? ` \u00b7 ~${formatBytes(data.space)} freed` : ''}`,
+          message: t('toast.limpiado', { que: data.command?.split(' ').slice(0, 3).join(' ') || t('toast.archivos') }) + (data.space ? t('toast.liberados', { cifra: formatBytes(data.space) }) : ''),
           type: 'success',
         }]);
-        setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 4000);
+        setTimeout(() => setToasts(prev => prev.filter(x => x.id !== id)), 4000);
       }),
       on('analysis:completed', (data: any) => {
         const total = data.results?.[0]?.report?.summary?.recoverable_space;
@@ -30,16 +31,16 @@ export default function ToastNotification() {
           const id = nextId++;
           setToasts(prev => [...prev, {
             id,
-            message: `Analysis complete! ${formatBytes(total)} recoverable space found.`,
+            message: t('toast.analisis', { cifra: formatBytes(total) }),
             type: 'info',
           }]);
-          setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 5000);
+          setTimeout(() => setToasts(prev => prev.filter(x => x.id !== id)), 5000);
         }
       }),
       on('toast:show', (data: any) => {
         const id = nextId++;
         setToasts(prev => [...prev, { id, message: data.message, type: data.type || 'info' }]);
-        setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 4000);
+        setTimeout(() => setToasts(prev => prev.filter(x => x.id !== id)), 4000);
       }),
     ];
     return () => offs.forEach(off => off());

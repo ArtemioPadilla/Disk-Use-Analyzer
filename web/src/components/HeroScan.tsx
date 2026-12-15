@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { api } from '../lib/api';
 import { authHeaders, notifyAuthInvalid } from '../lib/auth';
 import { on, emit } from '../lib/events';
+import { t } from '../lib/i18n';
 
 export default function HeroScan() {
   const [hasResults, setHasResults] = useState<boolean | null>(null);
@@ -102,29 +103,28 @@ export default function HeroScan() {
           fontSize: '0.85rem', maxWidth: '440px', textAlign: 'left',
         }}>
           <span>
-            This analysis is no longer stored &mdash; only the 10 most recent results are kept.
-            Run a new scan to see current data.
+            {t('hero.noGuardado')}
           </span>
         </div>
       )}
       <div style={{ fontSize: '4rem', marginBottom: '1rem' }}>&#x1F4BF;</div>
       <h2 style={{ fontSize: '1.75rem', fontWeight: 700, marginBottom: '0.5rem' }}>
-        {scanning ? 'Scanning your Mac...' : 'Analyze Your Disk'}
+        {scanning ? t('hero.analizando') : t('hero.titulo')}
       </h2>
       <p style={{ color: 'var(--text-muted)', marginBottom: '2rem', maxWidth: '400px' }}>
         {scanning
-          ? 'This may take a few minutes. You can watch progress above.'
-          : "Find out what's eating your disk space. One click to scan your home directory."}
+          ? t('hero.puedeTardar')
+          : t('hero.explica')}
       </p>
       {!scanning && (
         <>
           <button className="btn btn-primary" onClick={startQuickScan}
             style={{ fontSize: '1.1rem', padding: '0.75rem 2rem', borderRadius: '12px' }}>
-            Scan My Mac
+            {t('hero.analizar')}
           </button>
           <button className="btn btn-ghost" onClick={() => emit('analysis:new')}
             style={{ marginTop: '0.75rem', fontSize: '0.85rem' }}>
-            Advanced options...
+            {t('hero.avanzado')}
           </button>
         </>
       )}

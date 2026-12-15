@@ -9,6 +9,7 @@ import { Memoria } from './Memoria';
 import { Midiendo } from './Midiendo';
 import { Pie } from './Pie';
 import { PrimeraVez } from './PrimeraVez';
+import { IdiomaContexto, idiomaDelSistema, TEXTOS } from './textos';
 import type { EstadoPanel, Pestana } from './tipos';
 import { Cabecera } from './ui/Cabecera';
 import { Pestanas } from './ui/Pestanas';
@@ -66,6 +67,12 @@ export function App({ fuente }: { fuente: Fuente }) {
   const pestanas = estado ? pestanasVisibles(estado) : (['disco'] as Pestana[]);
   const activa = pestanas.includes(elegida) ? elegida : pestanas[0];
   const bienvenida = estado?.primera_vez ?? null;
+  // Rust's language once it arrives; the webview's (the Mac's) until then.
+  const idioma = estado?.idioma ?? idiomaDelSistema();
+  const t = TEXTOS[idioma];
+  useEffect(() => {
+    document.documentElement.lang = idioma;
+  }, [idioma]);
 
   // Rust only measures what the visible tab shows (P0.2's demand).
   const listo = estado !== null;
@@ -108,15 +115,16 @@ export function App({ fuente }: { fuente: Fuente }) {
 
   return (
     <FuenteContexto.Provider value={fuente}>
+      <IdiomaContexto.Provider value={idioma}>
       <div className="panel" ref={raiz}>
         <Cabecera
           titulo="Disk Use Analyzer"
-          derecha={estado?.pausado ? <span className="chip chip-aviso">En pausa</span> : null}
+          derecha={estado?.pausado ? <span className="chip chip-aviso">{t.enPausa}</span> : null}
         />
         {!estado ? (
           problemas.length ? (
             <p className="nota centrada tono-critico" role="alert">
-              El panel recibió datos que no entiende. Actualiza la app.
+              {t.datosIlegibles}
             </p>
           ) : (
             <Midiendo />
@@ -133,6 +141,7 @@ export function App({ fuente }: { fuente: Fuente }) {
           </>
         )}
       </div>
+      </IdiomaContexto.Provider>
     </FuenteContexto.Provider>
   );
 }

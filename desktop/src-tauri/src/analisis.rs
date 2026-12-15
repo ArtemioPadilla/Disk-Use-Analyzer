@@ -492,6 +492,9 @@ fn comando_analisis(motor: &Motor, ruta: &Path) -> Result<Comando, String> {
         .arg("--informe")
         .arg(&informe)
         .arg("--guardar-resultado")
+        // The app's language, not the environment's: an app started from
+        // Finder may have no LANG at all.
+        .args(["--idioma", crate::textos::actual().codigo()])
         .stdin(Stdio::null())
         // stdout is high-volume progress text nobody reads from a tray
         // menu; piping it without ever draining it risks filling the OS
@@ -538,7 +541,13 @@ fn evaluar_export(export_path: &Path, hay_acceso_total: bool) -> Resultado {
                 .iter()
                 .filter(|e| {
                     e.as_str()
-                        .map(|s| s.to_lowercase().contains("permiso"))
+                        // The engine writes these in Spanish whatever
+                        // `--idioma` says; "permission" keeps this working
+                        // if that ever changes.
+                        .map(|s| {
+                            let s = s.to_lowercase();
+                            s.contains("permiso") || s.contains("permission")
+                        })
                         .unwrap_or(false)
                 })
                 .count()
@@ -637,10 +646,7 @@ mod tests {
     /// without it, that same broken version passed.
     fn comando_de_prueba() -> (Comando, PathBuf) {
         let marca = ruta_temporal("marca");
-        let script = format!(
-            "sleep 300 & printf listo > {} ; sleep 300",
-            marca.display()
-        );
+        let script = format!("sleep 300 & printf listo > {} ; sleep 300", marca.display());
         let mut cmd = Command::new("/bin/sh");
         cmd.arg("-c")
             .arg(script)
@@ -684,7 +690,10 @@ mod tests {
 
         let pgid = manager.pid.lock().unwrap().expect("debería haber un pid");
         esperar_a_que_haya_nieto(&marca);
-        assert!(grupo_vivo(pgid), "el grupo debería estar vivo tras arrancar");
+        assert!(
+            grupo_vivo(pgid),
+            "el grupo debería estar vivo tras arrancar"
+        );
 
         assert!(manager.cancel(), "cancel() debería reportar que había algo");
 
@@ -830,10 +839,7 @@ mod tests {
     fn limpia_los_temporales_de_procesos_muertos_y_respeta_los_vivos() {
         let tmp = std::env::temp_dir();
         // El propio proceso de pruebas: vivo con total seguridad.
-        let de_vivo = tmp.join(format!(
-            "disk-analyzer-tray-{}-0.json",
-            std::process::id()
-        ));
+        let de_vivo = tmp.join(format!("disk-analyzer-tray-{}-0.json", std::process::id()));
         // Un pid altísimo que no puede estar asignado.
         let de_muerto = tmp.join("disk-analyzer-tray-999999-0.json");
         std::fs::write(&de_vivo, "{}").unwrap();

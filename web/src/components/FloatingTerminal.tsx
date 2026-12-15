@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import '@xterm/xterm/css/xterm.css';
 import { on } from '../lib/events';
 import { useTerminal } from '../hooks/useTerminal';
+import { t } from '../lib/i18n';
 
 export default function FloatingTerminal() {
   const [visible, setVisible] = useState(false);
@@ -155,12 +156,12 @@ export default function FloatingTerminal() {
         padding: '0.4rem 0.75rem', background: '#111827', cursor: 'move', userSelect: 'none',
       }}>
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', fontSize: '0.75rem', color: '#9ca3af' }}>
-          <span style={{ color: '#10b981', fontWeight: 600 }}>&#9889; Terminal</span>
+          <span style={{ color: '#10b981', fontWeight: 600 }}>{t('terminal.titulo')}</span>
           {connected && <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#10b981', display: 'inline-block' }} />}
         </div>
         <div style={{ display: 'flex', gap: '0.75rem', fontSize: '0.8rem', color: '#9ca3af' }}>
-          <span onClick={() => setMinimized(m => !m)} style={{ cursor: 'pointer' }} title="Minimize">&#9472;</span>
-          <span onClick={async () => { await kill(); setVisible(false); }} style={{ cursor: 'pointer' }} title="Close">&#10005;</span>
+          <span onClick={() => setMinimized(m => !m)} style={{ cursor: 'pointer' }} title={t('terminal.minimizar')}>&#9472;</span>
+          <span onClick={async () => { await kill(); setVisible(false); }} style={{ cursor: 'pointer' }} title={t('terminal.cerrar')}>&#10005;</span>
         </div>
       </div>
       {!minimized && <div ref={termRef} style={{ padding: '4px', height: 'calc(100% - 36px)' }} />}

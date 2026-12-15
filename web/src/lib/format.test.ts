@@ -1,7 +1,10 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { formatAge, formatBytes } from './format';
+import { ponerIdiomaNavegador } from '../test-setup';
 
 describe('formatAge', () => {
+  beforeEach(() => ponerIdiomaNavegador('en-US'));
+
   it('returns "Today" for 0 days', () => {
     expect(formatAge(0)).toBe('Today');
   });
@@ -27,6 +30,17 @@ describe('formatAge', () => {
 
   it('formats multi-year ages with one decimal', () => {
     expect(formatAge(730)).toBe('2.0y');
+  });
+});
+
+describe('formatAge in Spanish', () => {
+  it('says "Hoy" and uses Spanish abbreviations and a decimal comma', () => {
+    ponerIdiomaNavegador('es-ES');
+    expect(formatAge(0)).toBe('Hoy');
+    expect(formatAge(3)).toBe('3 d');
+    expect(formatAge(14)).toBe('2 sem');
+    expect(formatAge(60)).toBe('2 m');
+    expect(formatAge(730)).toBe('2,0 a');
   });
 });
 

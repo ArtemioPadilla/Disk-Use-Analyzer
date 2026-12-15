@@ -151,6 +151,7 @@ pub fn medir_desarrollo(motor: &Motor, modo: &str) -> Result<Vec<Limpieza>, Stri
         .current_dir(motor.cwd())
         .arg(motor.script())
         .arg(modo)
+        .args(["--idioma", crate::textos::actual().codigo()])
         .env("PATH", path_con_herramientas())
         .env(
             "DISK_ANALYZER_ACCESO_TOTAL",
@@ -176,6 +177,7 @@ pub fn medir(motor: &Motor) -> Result<Vec<Limpieza>, String> {
         .current_dir(motor.cwd())
         .arg(motor.script())
         .arg("--limpieza-rapida")
+        .args(["--idioma", crate::textos::actual().codigo()])
         .env("PATH", path_con_herramientas())
         .stdin(Stdio::null())
         .output()

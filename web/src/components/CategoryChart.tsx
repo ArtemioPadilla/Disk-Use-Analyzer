@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { on } from '../lib/events';
 import { formatBytes } from '../lib/format';
+import { t } from '../lib/i18n';
 import type { SessionResults } from '../lib/api';
 
 interface DirEntry {
@@ -141,9 +142,9 @@ export default function CategoryChart() {
   if (!results) {
     return (
       <div className="card" style={{ flex: 2 }}>
-        <div style={{ fontWeight: 600, marginBottom: '0.5rem' }}>Category Breakdown</div>
+        <div style={{ fontWeight: 600, marginBottom: '0.5rem' }}>{t('categorias.titulo')}</div>
         <div style={{ height: 320, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
-          Run an analysis to see results
+          {t('categorias.haceFalta')}
         </div>
       </div>
     );
@@ -152,8 +153,8 @@ export default function CategoryChart() {
   return (
     <div className="card" style={{ flex: 2 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-        <div style={{ fontWeight: 600 }}>Category Breakdown</div>
-        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Click to drill down</div>
+        <div style={{ fontWeight: 600 }}>{t('categorias.titulo')}</div>
+        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t('categorias.pulsa')}</div>
       </div>
 
       {/* Breadcrumb */}
@@ -164,7 +165,7 @@ export default function CategoryChart() {
           color: 'var(--text-muted)',
         }}>
           <span onClick={() => navigateTo(-1)} style={{ cursor: 'pointer', color: 'var(--primary)' }}>
-            Root
+            {t('categorias.raiz')}
           </span>
           {breadcrumb.map((path, i) => (
             <span key={path}>
@@ -187,7 +188,7 @@ export default function CategoryChart() {
       {breadcrumb.length > 0 && (
         <a href={`/files?path=${encodeURIComponent(breadcrumb[breadcrumb.length - 1])}`}
           style={{ fontSize: '0.75rem', color: 'var(--primary)', textDecoration: 'none', marginTop: '0.5rem', display: 'inline-block' }}>
-          View files in this directory &rarr;
+          {t('categorias.verArchivos')}
         </a>
       )}
 

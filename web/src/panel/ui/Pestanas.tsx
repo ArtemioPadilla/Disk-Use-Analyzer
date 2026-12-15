@@ -1,12 +1,6 @@
 import type { KeyboardEvent } from 'react';
+import { useTextos } from '../textos';
 import type { Pestana } from '../tipos';
-
-export const NOMBRE_PESTANA: Record<Pestana, string> = {
-  disco: 'Disco',
-  actividad: 'Actividad',
-  memoria: 'Memoria',
-  cpu: 'CPU',
-};
 
 /** A segmented control. Arrows move between tabs; ⌘1–⌘4 live in App. */
 export function Pestanas({
@@ -18,6 +12,7 @@ export function Pestanas({
   activa: Pestana;
   onCambio: (p: Pestana) => void;
 }) {
+  const t = useTextos();
   const mover = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
     const paso = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
     if (!paso) return;
@@ -27,7 +22,7 @@ export function Pestanas({
     document.getElementById(`pestana-${siguiente}`)?.focus();
   };
   return (
-    <div className="pestanas" role="tablist" aria-label="Secciones">
+    <div className="pestanas" role="tablist" aria-label={t.secciones}>
       {pestanas.map((p, i) => (
         <button
           key={p}
@@ -39,9 +34,9 @@ export function Pestanas({
           className={`pestana${p === activa ? ' activa' : ''}`}
           onClick={() => onCambio(p)}
           onKeyDown={(e) => mover(e, i)}
-          title={`${NOMBRE_PESTANA[p]} (⌘${i + 1})`}
+          title={`${t.pestana[p]} (⌘${i + 1})`}
         >
-          {NOMBRE_PESTANA[p]}
+          {t.pestana[p]}
         </button>
       ))}
     </div>

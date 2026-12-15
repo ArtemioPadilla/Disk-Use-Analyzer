@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, waitFor } from '@testing-library/react';
 import HeroScan from './HeroScan';
 import { api } from '../lib/api';
+import { ponerIdiomaNavegador } from '../test-setup';
 
 // Covers the Task 4b fix: when SessionList navigates here with
 // ?session=<id> (see HeroScan's own module comment) and the backend no
@@ -19,6 +20,8 @@ vi.mock('../lib/api', () => ({
 const mockedGetResults = vi.mocked(api.getResults);
 
 beforeEach(() => {
+  // The assertions below read the English texts.
+  ponerIdiomaNavegador('en-US');
   vi.clearAllMocks();
   // Reset to a clean URL before each test; individual tests opt into
   // ?session=<id> via pushState.

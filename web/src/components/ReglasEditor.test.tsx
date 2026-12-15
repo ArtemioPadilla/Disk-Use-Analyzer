@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
-import ReglasEditor, { SIN_APP } from './ReglasEditor';
+import ReglasEditor, { sinApp } from './ReglasEditor';
+import { ponerIdiomaNavegador } from '../test-setup';
 import Settings from './Settings';
 import porDefecto from '../../../desktop/src-tauri/src/reglas-por-defecto.json';
 
@@ -38,7 +39,7 @@ describe('ReglasEditor', () => {
   it('sin la app de la barra (404) dice que se abra desde ella', async () => {
     servidor({ status: 404 });
     render(<ReglasEditor />);
-    expect(await screen.findByText(SIN_APP)).toBeTruthy();
+    expect(await screen.findByText(sinApp())).toBeTruthy();
     expect(screen.queryByText('Guardar avisos')).toBeNull();
   });
 
@@ -134,6 +135,28 @@ describe('Settings', () => {
     const seccion = container.querySelector('#avisos');
     expect(seccion).toBeTruthy();
     expect(seccion!.textContent).toContain('Avisos de la app de la barra');
-    expect(await within(seccion as HTMLElement).findByText(SIN_APP)).toBeTruthy();
+    expect(await within(seccion as HTMLElement).findByText(sinApp())).toBeTruthy();
+  });
+});
+
+describe('ReglasEditor in English', () => {
+  it('labels the rules in English and saves the same fields', async () => {
+    ponerIdiomaNavegador('en-US');
+    const puts = servidor(conDefecto());
+    render(<ReglasEditor />);
+    const bajo = await screen.findByRole('group', { name: 'Rule libre-bajo' });
+    expect(within(bajo).getByRole('option', { name: 'Free space below' })).toBeTruthy();
+    fireEvent.change(within(bajo).getByLabelText('Threshold'), { target: { value: '35' } });
+    fireEvent.click(screen.getByText('Save alerts'));
+    expect(await screen.findByText(/^Saved\./)).toBeTruthy();
+    expect(puts).toHaveLength(1);
+    expect(puts[0].reglas.find((r: { id: string }) => r.id === 'libre-bajo').umbral).toBe(35);
+  });
+
+  it('says where the alerts come from without the app', async () => {
+    ponerIdiomaNavegador('en-US');
+    servidor({ status: 404 });
+    render(<ReglasEditor />);
+    expect(await screen.findByText(/used by the menu-bar app/)).toBeTruthy();
   });
 });

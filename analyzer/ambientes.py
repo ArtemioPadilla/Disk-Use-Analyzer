@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from analyzer import textos
 from analyzer.comandos import escapar
 from analyzer.proyectos import TAMANO_MINIMO, _tamano
 
@@ -27,7 +28,8 @@ CELLAR = '/opt/homebrew/Cellar'
 FORMULAS = ('python@', 'node')
 GLOBALES_NPM = '/opt/homebrew/lib/node_modules'
 
-SOLO_INFORMA = 'solo informa'
+# The Spanish text; rows carry it in the process's language (analyzer.textos).
+SOLO_INFORMA = textos.TEXTOS['es']['motivo.solo_informa']
 
 
 def _fila(id_: str, titulo: str, ruta: Path, consecuencia: str = 'regenera',
@@ -38,7 +40,7 @@ def _fila(id_: str, titulo: str, ruta: Path, consecuencia: str = 'regenera',
     return {'id': f'ambiente:{id_}', 'titulo': titulo, 'descripcion': str(ruta),
             'categoria': 'ambientes', 'consecuencia': consecuencia, 'ruta': str(ruta),
             'space': tam, 'dias': dias, 'command': command,
-            'motivo': '' if command else SOLO_INFORMA}
+            'motivo': '' if command else textos.t('motivo.solo_informa')}
 
 
 def _dias_desde(ruta: Path) -> Optional[int]:
@@ -54,7 +56,7 @@ def _de_conda(base: Path) -> List[Dict]:
     if not conda.exists():
         return []
     c = escapar(str(conda))
-    filas = [_fila(f'{base}-pkgs', 'Paquetes de conda', base / 'pkgs', 'redescarga',
+    filas = [_fila(f'{base}-pkgs', textos.t('ambiente.paquetes_conda'), base / 'pkgs', 'redescarga',
                    f'{c} clean --all -y')]
     entornos = base / 'envs'
     if entornos.is_dir():
@@ -63,7 +65,7 @@ def _de_conda(base: Path) -> List[Dict]:
             # Only what conda itself recognises as an environment.
             if e.is_dir(follow_symlinks=False) and (ruta / 'conda-meta').is_dir():
                 # 'permanente': nothing says this environment can be rebuilt.
-                filas.append(_fila(f'{base}-env-{e.name}', f'Entorno conda {e.name}', ruta,
+                filas.append(_fila(f'{base}-env-{e.name}', textos.t('ambiente.entorno_conda', nombre=e.name), ruta,
                                    'permanente', f'{c} env remove -y -p {escapar(str(ruta))}',
                                    _dias_desde(ruta)))
     return [f for f in filas if f]
@@ -84,7 +86,7 @@ def _versiones() -> List[Dict]:
                 filas.append(_fila(f'brew-{e.name}', f'{e.name} (Homebrew)', Path(e.path)))
     globales = Path(GLOBALES_NPM)
     if globales.is_dir():
-        filas.append(_fila('npm-globales', 'Paquetes globales de npm', globales))
+        filas.append(_fila('npm-globales', textos.t('ambiente.globales_npm'), globales))
     return [f for f in filas if f]
 
 

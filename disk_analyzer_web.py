@@ -34,6 +34,7 @@ import uvicorn
 from disk_analyzer_core import DiskAnalyzerCore, MB, GB, IS_MACOS, IS_WINDOWS
 from analyzer.protection import is_protected_path, puede_borrarse
 from analyzer import historial
+from analyzer import textos
 from pty_manager import PTYManager
 from agents_manager import AgentsManager
 from persona_detector import detect_personas, generate_persona_recommendations
@@ -668,8 +669,39 @@ async def cancel_analysis(session_id: str):
 
     return {"status": "cancelled"}
 
+def resultados_en(results: Any, idioma: str) -> Any:
+    """The results with each recommendation's title (`type`) in `idioma`.
+
+    The engine writes its reports in Spanish, and they are stored that way;
+    the browser's language only changes the titles it gets back, by rule id.
+    Ids, commands, sizes and the stored report are never touched. A rule
+    without a translated title, and every description, stay as written.
+    """
+    if textos.normalizar(idioma) == textos.POR_DEFECTO or not isinstance(results, list):
+        return results
+    salida = []
+    for r in results:
+        informe = r.get("report") if isinstance(r, dict) else None
+        recs = informe.get("recommendations") if isinstance(informe, dict) else None
+        if not isinstance(recs, list):
+            salida.append(r)
+            continue
+        traducidas = [
+            {**x, "type": textos.titulo_regla(x.get("id"), idioma, x.get("type", ""))}
+            if isinstance(x, dict) else x
+            for x in recs
+        ]
+        salida.append({**r, "report": {**informe, "recommendations": traducidas}})
+    return salida
+
+
+def idioma_de(request: Request) -> str:
+    """The browser's language, from the Accept-Language the frontend sends."""
+    return textos.idioma_de_cabecera(request.headers.get("accept-language"))
+
+
 @app.get("/api/analysis/{session_id}/results")
-async def get_analysis_results(session_id: str):
+async def get_analysis_results(session_id: str, request: Request):
     """Get analysis results"""
     if session_id not in analysis_sessions:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -690,7 +722,7 @@ async def get_analysis_results(session_id: str):
     return {
         "id": session_id,
         "status": session["status"],
-        "results": session["results"],
+        "results": resultados_en(session["results"], idioma_de(request)),
         "started_at": session["started_at"],
         "completed_at": session["completed_at"]
     }
@@ -822,13 +854,14 @@ def get_monitor_series(
 
 
 @app.get("/api/analysis/latest")
-async def get_latest_results():
+async def get_latest_results(request: Request):
     """Get the most recent completed analysis results."""
     # Check in-memory first
     completed = [s for s in analysis_sessions.values() if s.get("status") == "completed" and s.get("results")]
     if completed:
         latest = max(completed, key=lambda s: s.get("completed_at", s.get("started_at", "")))
-        return {"id": latest["id"], "status": latest["status"], "results": latest["results"]}
+        return {"id": latest["id"], "status": latest["status"],
+                "results": resultados_en(latest["results"], idioma_de(request))}
 
     # Try loading from disk
     result_files = sorted(RESULTS_DIR.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
@@ -836,7 +869,8 @@ async def get_latest_results():
         sid = result_files[0].stem
         results = load_analysis_results(sid)
         if results:
-            return {"id": sid, "status": "completed", "results": results}
+            return {"id": sid, "status": "completed",
+                    "results": resultados_en(results, idioma_de(request))}
 
     raise HTTPException(status_code=404, detail="No completed analysis found")
 

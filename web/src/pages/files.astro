@@ -3,6 +3,6 @@ import MainLayout from '../layouts/MainLayout.astro';
 import FileTable from '../components/FileTable.tsx';
 ---
 
-<MainLayout title="File Browser" currentPath="/files">
+<MainLayout clave="pagina.archivos" currentPath="/files">
   <FileTable client:load />
 </MainLayout>

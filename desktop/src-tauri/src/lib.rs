@@ -847,6 +847,7 @@ fn estado_actual(app: &tauri::AppHandle) -> Option<EstadoPanel> {
         colores: &colores,
         foto: &foto,
         version_app: &version,
+        idioma: textos::actual().codigo().to_string(),
         pausado: muestreo.pausado.load(Ordering::SeqCst),
         pestanas: primera_vez::pestanas(&secciones),
         extras: {

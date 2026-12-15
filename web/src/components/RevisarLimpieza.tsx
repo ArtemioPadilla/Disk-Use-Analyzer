@@ -4,6 +4,7 @@ import { api, type Recommendation, type SessionResults } from '../lib/api';
 import { authHeaders } from '../lib/auth';
 import { formatBytes } from '../lib/format';
 import { useCleanupRunner } from '../hooks/useCleanupRunner';
+import { t } from '../lib/i18n';
 import {
   CONSECUENCIAS, TEXTO_CONSECUENCIA, planDe, preseleccion, totalEstimado,
   type Accion, type PeticionLimpieza,
@@ -133,9 +134,9 @@ export default function RevisarLimpieza({ modo = 'hoja' }: { modo?: 'hoja' | 'pa
     return (
       <div className="card" style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
         <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem' }}>🧹</div>
-        <div style={{ marginBottom: '0.5rem', fontWeight: 500 }}>{sinAnalisis ? 'No analysis yet' : 'Nothing to clean up'}</div>
-        <p style={{ fontSize: '0.85rem', marginBottom: '1.5rem' }}>Scan your disk to see what can be freed.</p>
-        <button className="btn btn-primary" onClick={() => emit('analysis:new')}>+ New Analysis</button>
+        <div style={{ marginBottom: '0.5rem', fontWeight: 500 }}>{sinAnalisis ? t('revisar.sinAnalisis') : t('revisar.nadaQueLimpiar')}</div>
+        <p style={{ fontSize: '0.85rem', marginBottom: '1.5rem' }}>{t('revisar.escanea')}</p>
+        <button className="btn btn-primary" onClick={() => emit('analysis:new')}>{t('comun.nuevoAnalisis')}</button>
       </div>
     );
   }
@@ -163,7 +164,7 @@ export default function RevisarLimpieza({ modo = 'hoja' }: { modo?: 'hoja' | 'pa
               onClick={() => verComando(a.clave)}
               style={{ background: 'none', border: 'none', padding: 0, marginTop: '0.2rem', color: 'var(--text-muted)', fontSize: '0.72rem', cursor: 'pointer', textDecoration: 'underline' }}
             >
-              {comandos.has(a.clave) ? 'Hide command' : 'Show command'}
+              {comandos.has(a.clave) ? t('revisar.ocultarComando') : t('revisar.verComando')}
             </button>
             {comandos.has(a.clave) && (
               <code style={{ display: 'block', marginTop: '0.25rem', fontSize: '0.72rem', background: 'var(--page-bg)', padding: '0.3rem 0.5rem', borderRadius: 4, wordBreak: 'break-all' }}>
@@ -173,11 +174,11 @@ export default function RevisarLimpieza({ modo = 'hoja' }: { modo?: 'hoja' | 'pa
           </div>
           <div style={{ textAlign: 'right', whiteSpace: 'nowrap', fontSize: '0.8rem' }}>
             {!r && !antes && <span style={{ color: 'var(--text-muted)' }}>~{formatBytes(a.estimado)}</span>}
-            {antes && <span style={{ color: 'var(--text-muted)' }}>Done earlier</span>}
-            {r?.estado === 'esperando' && <span style={{ color: 'var(--text-muted)' }}>Running…</span>}
+            {antes && <span style={{ color: 'var(--text-muted)' }}>{t('revisar.hechoAntes')}</span>}
+            {r?.estado === 'esperando' && <span style={{ color: 'var(--text-muted)' }}>{t('revisar.ejecutando')}</span>}
             {r?.estado === 'ok' && (
               <span style={{ color: 'var(--success)', fontWeight: 600 }}>
-                {r.medido > 0 ? `✓ ${formatBytes(r.medido)} freed` : '✓ Done · nothing measurable freed'}
+                {r.medido > 0 ? t('revisar.liberado', { cifra: formatBytes(r.medido) }) : t('revisar.nadaMedible')}
               </span>
             )}
             {r?.estado === 'fallo' && <span style={{ color: 'var(--danger)', fontWeight: 600 }}>{`✗ ${r.motivo}`}</span>}
@@ -191,23 +192,22 @@ export default function RevisarLimpieza({ modo = 'hoja' }: { modo?: 'hoja' | 'pa
     <>
       {informeAntiguo && (
         <div style={{ padding: '0.75rem', borderRadius: 8, background: 'var(--page-bg)', fontSize: '0.85rem', marginBottom: '0.75rem' }}>
-          ⚠️ This report was made by an older version whose commands were not checked for safety, so none of them can run.
-          Run a new analysis to clean up.
+          {t('revisar.informeAntiguo')}
         </div>
       )}
 
       {CONSECUENCIAS.map(c => {
         const grupo = acciones.filter(a => a.consecuencia === c);
         if (grupo.length === 0) return null;
-        const t = TEXTO_CONSECUENCIA[c];
+        const tc = TEXTO_CONSECUENCIA[c];
         return (
           <section key={c} style={{ marginBottom: '0.9rem' }}>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem' }}>
-              <span style={{ width: 10, height: 10, borderRadius: '50%', background: t.color, display: 'inline-block', flexShrink: 0 }} />
-              <span style={{ fontWeight: 700 }}>{t.titulo}</span>
+              <span style={{ width: 10, height: 10, borderRadius: '50%', background: tc.color, display: 'inline-block', flexShrink: 0 }} />
+              <span style={{ fontWeight: 700 }}>{tc.titulo}</span>
               <span style={{ marginLeft: 'auto', fontSize: '0.8rem', color: 'var(--text-muted)' }}>~{formatBytes(totalEstimado(grupo))}</span>
             </div>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: '0.15rem 0 0.25rem 1.1rem' }}>{t.ayuda}</div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: '0.15rem 0 0.25rem 1.1rem' }}>{tc.ayuda}</div>
             {grupo.map(fila)}
           </section>
         );
@@ -215,9 +215,9 @@ export default function RevisarLimpieza({ modo = 'hoja' }: { modo?: 'hoja' | 'pa
 
       {paraRevisar.length > 0 && (
         <section style={{ marginTop: '0.5rem' }}>
-          <div style={{ fontWeight: 700 }}>Worth a look yourself</div>
+          <div style={{ fontWeight: 700 }}>{t('revisar.paraRevisar')}</div>
           <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>
-            Nothing here is deleted automatically: it may hold things you want to keep. Review them in the File Browser.
+            {t('revisar.paraRevisarAyuda')}
           </div>
           {paraRevisar.map((r, i) => (
             <div key={r.id ?? i} style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', padding: '0.4rem 0', borderTop: '1px solid var(--border)', fontSize: '0.8rem' }}>
@@ -235,20 +235,20 @@ export default function RevisarLimpieza({ modo = 'hoja' }: { modo?: 'hoja' | 'pa
       <div style={{ flex: 1, fontSize: '0.82rem', color: 'var(--text-muted)', minWidth: 180 }}>
         {fase === 'revisar' && (
           <>
-            {seleccion.length} selected · ~{formatBytes(estimado)} estimated
-            {hayPermanente && <div style={{ color: 'var(--danger)', fontWeight: 600 }}>Includes items that cannot be undone.</div>}
+            {t('revisar.seleccion', { n: seleccion.length, cifra: formatBytes(estimado) })}
+            {hayPermanente && <div style={{ color: 'var(--danger)', fontWeight: 600 }}>{t('revisar.irreversible')}</div>}
           </>
         )}
         {fase !== 'revisar' && (
           <span style={{ color: 'var(--success)', fontWeight: 600 }}>
-            {formatBytes(medido)} freed (measured){fase === 'ejecutando' ? ' so far…' : ''}
-            {fallos > 0 && <span style={{ color: 'var(--danger)' }}> · {fallos} failed</span>}
+            {t('revisar.liberadoMedido', { cifra: formatBytes(medido) })}{fase === 'ejecutando' ? t('revisar.porAhora') : ''}
+            {fallos > 0 && <span style={{ color: 'var(--danger)' }}>{t('revisar.fallos', { n: fallos })}</span>}
           </span>
         )}
       </div>
       {modo === 'hoja' && (
         <button ref={primerBoton} type="button" className="btn btn-ghost" onClick={() => setAbierta(false)}>
-          {fase === 'revisar' ? 'Cancel' : fase === 'ejecutando' ? 'Hide (keeps running)' : 'Close'}
+          {fase === 'revisar' ? t('comun.cancelar') : fase === 'ejecutando' ? t('revisar.ocultar') : t('comun.cerrar')}
         </button>
       )}
       {fase === 'revisar' && (
@@ -259,11 +259,11 @@ export default function RevisarLimpieza({ modo = 'hoja' }: { modo?: 'hoja' | 'pa
           onClick={liberar}
           style={{ background: hayPermanente ? 'var(--danger)' : 'var(--primary)', color: 'white', opacity: seleccion.length === 0 ? 0.5 : 1 }}
         >
-          Free ~{formatBytes(estimado)}
+          {t('revisar.liberar', { cifra: formatBytes(estimado) })}
         </button>
       )}
       {modo === 'pagina' && fase === 'hecho' && (
-        <button type="button" className="btn btn-ghost" onClick={() => cargar(acciones, [])}>Review again</button>
+        <button type="button" className="btn btn-ghost" onClick={() => cargar(acciones, [])}>{t('revisar.otraVez')}</button>
       )}
     </div>
   );
@@ -271,9 +271,9 @@ export default function RevisarLimpieza({ modo = 'hoja' }: { modo?: 'hoja' | 'pa
   if (modo === 'pagina') {
     return (
       <div className="card">
-        <div style={{ fontWeight: 700, fontSize: '1.1rem', marginBottom: '0.25rem' }}>Free up space</div>
+        <div style={{ fontWeight: 700, fontSize: '1.1rem', marginBottom: '0.25rem' }}>{t('revisar.titulo')}</div>
         <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.9rem' }}>
-          Pick what to remove. Only what comes back by itself is selected for you; nothing runs until you press the button.
+          {t('revisar.explica')}
         </div>
         {cuerpo}
         {acciones.length > 0 && pie}
@@ -289,7 +289,7 @@ export default function RevisarLimpieza({ modo = 'hoja' }: { modo?: 'hoja' | 'pa
       <div role="dialog" aria-modal="true" aria-labelledby="revisar-limpieza-titulo" className="card"
         style={{ width: '100%', maxWidth: 640, maxHeight: '85vh', display: 'flex', flexDirection: 'column', padding: '1.1rem', boxShadow: '0 20px 50px rgba(0,0,0,.35)' }}>
         <div id="revisar-limpieza-titulo" style={{ fontWeight: 700, fontSize: '1.1rem', marginBottom: '0.75rem' }}>
-          {fase === 'revisar' ? 'Review before freeing space' : fase === 'ejecutando' ? 'Freeing space…' : 'Done'}
+          {fase === 'revisar' ? t('revisar.tituloRevisar') : fase === 'ejecutando' ? t('revisar.tituloLiberando') : t('revisar.tituloHecho')}
         </div>
         <div style={{ overflowY: 'auto', flex: 1, marginBottom: '0.75rem' }}>{cuerpo}</div>
         {pie}

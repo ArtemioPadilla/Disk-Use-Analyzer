@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { api } from '../lib/api';
 import { formatBytes } from '../lib/format';
 import { on } from '../lib/events';
+import { idioma, t } from '../lib/i18n';
 
 export default function TrendChart() {
   const [points, setPoints] = useState<{date: string; used: number; total: number}[]>([]);
@@ -15,7 +16,7 @@ export default function TrendChart() {
         .slice(-10);
 
       setPoints(withDisk.map(s => ({
-        date: new Date(s.started_at).toLocaleDateString(),
+        date: new Date(s.started_at).toLocaleDateString(idioma()),
         used: s.disk_used ?? 0,
         total: s.disk_total || 0,
       })));
@@ -41,9 +42,9 @@ export default function TrendChart() {
     <div className="card" style={{ marginBottom: '1rem' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div>
-          <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>Disk Trend</div>
+          <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{t('tendencia.titulo')}</div>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-            {points.length} scans · {first.date} → {latest.date}
+            {t('tendencia.analisis', { n: points.length, desde: first.date, hasta: latest.date })}
           </div>
         </div>
         {points.length >= 2 && (

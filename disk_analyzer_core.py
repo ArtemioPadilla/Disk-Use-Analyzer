@@ -25,6 +25,7 @@ from analyzer import protection
 from analyzer import cache_types
 from analyzer import measurement
 from analyzer import comandos
+from analyzer import textos
 
 
 def descartar_recomendaciones_sin_comando(recomendaciones: List[Dict]) -> List[Dict]:
@@ -153,6 +154,9 @@ def limpiezas_rapidas(recomendaciones: List[Dict]) -> List[Dict]:
     only the rules with a place in the menu, never a 'solo_lista' one, and
     never a command that is empty or a shell comment. What comes back by itself
     goes first, largest first; the Trash goes last because it cannot be undone.
+
+    Titles come in the process's language (`analyzer.textos`); the ids, the
+    commands and the order never depend on it.
     """
     elegidas = [
         r for r in recomendaciones
@@ -163,7 +167,8 @@ def limpiezas_rapidas(recomendaciones: List[Dict]) -> List[Dict]:
         and not r['command'].lstrip().startswith('#')
     ]
     elegidas.sort(key=lambda r: (CONSECUENCIAS_RAPIDAS.index(r['consecuencia']), -r['space']))
-    return [{'id': r['id'], 'titulo': r['type'], 'descripcion': r['description'],
+    return [{'id': r['id'], 'titulo': textos.titulo_regla(r['id'], alternativa=r['type']),
+             'descripcion': r['description'],
              'space': r['space'], 'consecuencia': r['consecuencia'],
              'categoria': CATEGORIAS_RAPIDAS[r['id']],
              'requiere_admin': r.get('requiere_admin', False),
