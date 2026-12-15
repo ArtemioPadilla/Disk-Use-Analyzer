@@ -10,6 +10,7 @@ use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 pub mod actividad;
+pub mod actualizar;
 pub mod ajustes;
 pub mod analisis;
 pub mod anillo;

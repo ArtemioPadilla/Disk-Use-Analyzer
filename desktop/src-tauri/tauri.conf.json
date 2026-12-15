@@ -29,5 +29,13 @@
       "resources/engine/**/*"
     ]
   },
-  "mainBinaryName": "Disk Use Analyzer"
+  "mainBinaryName": "Disk Use Analyzer",
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "endpoints": [
+        "https://github.com/ArtemioPadilla/Disk-Use-Analyzer/releases/latest/download/latest.json"
+      ]
+    }
+  }
 }

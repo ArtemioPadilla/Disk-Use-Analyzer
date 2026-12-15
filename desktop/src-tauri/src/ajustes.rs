@@ -140,6 +140,9 @@ pub struct Ajustes {
     /// The template of `Etiqueta::Personalizada` (see `plantilla`). None:
     /// never written, which shows as `$libre`.
     pub plantilla: Option<String>,
+    /// Check GitHub for a new version once a day (R2). Only checks: an update
+    /// is never installed without a yes in a dialog.
+    pub actualizar_auto: bool,
 }
 
 /// `#RGB`, `#RRGGBB`, with or without `#`.
@@ -277,6 +280,7 @@ impl Default for Ajustes {
             personalizados: None,
             tono_estado: false,
             plantilla: None,
+            actualizar_auto: true,
         }
     }
 }
@@ -433,6 +437,7 @@ mod tests {
             personalizados: Some(PaletaId::Pastel.colores()),
             tono_estado: true,
             plantilla: Some("$libre\\n↓$lectura ↑$escritura".into()),
+            actualizar_auto: false,
         };
         a.guardar(&d).unwrap();
         assert_eq!(Ajustes::cargar(&d), a);
@@ -461,6 +466,15 @@ mod tests {
         assert_eq!(a.dias_historial, 30);
         assert_eq!(a.salud_avisada, SaludAvisada::default());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn la_busqueda_de_actualizaciones_viene_activada_y_se_puede_apagar() {
+        let viejo: Ajustes = serde_json::from_str(r#"{"etiqueta":"Gb"}"#).unwrap();
+        assert!(viejo.actualizar_auto, "un fichero de antes de R2");
+        let apagado: Ajustes = serde_json::from_str(r#"{"actualizar_auto":false}"#).unwrap();
+        assert!(!apagado.actualizar_auto);
+        assert_eq!(apagado.etiqueta, Etiqueta::Gb, "lo demás, por defecto");
     }
 
     #[test]
