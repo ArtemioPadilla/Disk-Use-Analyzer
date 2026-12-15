@@ -28,6 +28,7 @@ pub mod muestreo;
 pub mod notificar;
 pub mod panel;
 pub mod prediccion;
+pub mod reglas;
 pub mod progreso;
 pub mod servidor;
 pub mod vista;

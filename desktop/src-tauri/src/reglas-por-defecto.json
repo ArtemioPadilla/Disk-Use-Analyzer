@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "reglas": [
+    {
+      "id": "libre-bajo",
+      "metrica": "libre_gb_menor_que",
+      "volumen": null,
+      "umbral": 20.0,
+      "histeresis": 2.0,
+      "durante_s": 0,
+      "tipo": "notificacion",
+      "critica": false,
+      "activa": true
+    },
+    {
+      "id": "libre-critico",
+      "metrica": "libre_gb_menor_que",
+      "volumen": null,
+      "umbral": 5.0,
+      "histeresis": 2.0,
+      "durante_s": 0,
+      "tipo": "notificacion",
+      "critica": true,
+      "activa": true
+    }
+  ]
+}
