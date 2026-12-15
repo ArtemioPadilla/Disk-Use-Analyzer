@@ -295,7 +295,8 @@ pub struct PrimeraVezPanel {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EstadoPanel {
     pub version: u32,
-    pub idioma: &'static str,
+    /// "es" or "en": the language the panel writes its own texts in.
+    pub idioma: String,
     pub pestanas: Vec<Pestana>,
     pub pausado: bool,
     pub disco: DiscoPanel,
@@ -338,9 +339,16 @@ pub struct Entrada<'a> {
     pub colores: &'a Colores,
     pub foto: &'a Foto,
     pub version_app: &'a str,
+    /// The UI language ("es" | "en"); anything else is sent as "es".
+    pub idioma: String,
     pub pausado: bool,
     pub pestanas: Vec<Pestana>,
     pub extras: Extras,
+}
+
+/// The two languages the panel knows: "en" stays "en", anything else is "es".
+pub fn idioma_panel(idioma: &str) -> String {
+    if idioma == "en" { "en" } else { "es" }.to_string()
 }
 
 pub fn hex(c: Rgb) -> String {
@@ -529,7 +537,7 @@ pub fn construir(e: Entrada) -> EstadoPanel {
         .map(|a| a.id);
     EstadoPanel {
         version: VERSION,
-        idioma: "es",
+        idioma: idioma_panel(&e.idioma),
         pestanas: e.pestanas,
         pausado: e.pausado,
         disco,
@@ -935,6 +943,7 @@ mod tests {
             colores,
             foto,
             version_app: "0.0.0",
+            idioma: "es".into(),
             pausado: false,
             pestanas: vec![Pestana::Disco, Pestana::Actividad],
             extras: Extras::default(),
@@ -1106,6 +1115,18 @@ mod tests {
         e.extras = extras();
         let rust = serde_json::to_value(construir(e)).unwrap();
         compatibles(&rust, &fixture, "estado").unwrap();
+    }
+
+    #[test]
+    fn el_idioma_llega_al_panel_y_solo_puede_ser_es_o_en() {
+        let (u, f, c) = (ultimas(), foto(), PaletaId::Sistema.colores());
+        let r = Reparto::default();
+        for (pedido, enviado) in [("en", "en"), ("es", "es"), ("fr", "es"), ("", "es")] {
+            let mut e = entrada(&u, &r, &c, &f, false);
+            e.idioma = pedido.into();
+            let v = serde_json::to_value(construir(e)).unwrap();
+            assert_eq!(v["idioma"], enviado, "pedido {pedido:?}");
+        }
     }
 
     #[test]

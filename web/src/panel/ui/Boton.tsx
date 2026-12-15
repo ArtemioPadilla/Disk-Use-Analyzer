@@ -1,15 +1,16 @@
 import type { ReactNode } from 'react';
 import { useFuente } from '../fuente';
 import type { AccionPanel, Consecuencia } from '../tipos';
+import { useTextos } from '../textos';
 import { Candado } from './iconos';
 
 export type Variante = 'primario' | 'secundario' | 'aviso' | 'destructivo';
 
-/** How each consequence looks, and the words that say what the user loses. */
-export const ESTILO_CONSECUENCIA: Record<Consecuencia, { variante: Variante; texto: string }> = {
-  regenera: { variante: 'secundario', texto: 'vuelve sola' },
-  redescarga: { variante: 'aviso', texto: 'hay que descargarla' },
-  permanente: { variante: 'destructivo', texto: 'a la papelera' },
+/** How each consequence looks; the words that say what the user loses are in `textos.ts`. */
+export const ESTILO_CONSECUENCIA: Record<Consecuencia, Variante> = {
+  regenera: 'secundario',
+  redescarga: 'aviso',
+  permanente: 'destructivo',
 };
 
 export function Boton({
@@ -36,6 +37,7 @@ export function Boton({
   etiqueta?: string;
   className?: string;
 }) {
+  const t = useTextos();
   const clases = ['boton', `boton-${variante}`, ancho && 'boton-ancho', pequeno && 'boton-pequeno', className]
     .filter(Boolean)
     .join(' ');
@@ -45,7 +47,7 @@ export function Boton({
       {admin && (
         <>
           <Candado />
-          <span className="solo-lector"> (pide la contraseña de administrador)</span>
+          <span className="solo-lector">{t.pideAdminLector}</span>
         </>
       )}
     </button>
@@ -72,16 +74,17 @@ export function BotonAccion({
   pequeno?: boolean;
 }) {
   const fuente = useFuente();
+  const t = useTextos();
   const estilo = accion.consecuencia ? ESTILO_CONSECUENCIA[accion.consecuencia] : null;
   return (
     <Boton
-      variante={variante ?? estilo?.variante ?? 'secundario'}
+      variante={variante ?? estilo ?? 'secundario'}
       disabled={!accion.habilitada || bloqueado}
       onClick={() => void fuente.accion(accion.id)}
       ancho={ancho}
       pequeno={pequeno}
       admin={accion.admin}
-      titulo={accion.admin ? 'Pide la contraseña de administrador' : undefined}
+      titulo={accion.admin ? t.pideAdmin : undefined}
     >
       {etiqueta ?? accion.titulo}
     </Boton>

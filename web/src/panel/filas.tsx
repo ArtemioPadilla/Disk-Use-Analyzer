@@ -3,16 +3,11 @@
 // what the user loses; any other action is a clickable row.
 
 import { useId, useState, type ReactNode } from 'react';
-import type { AccionPanel, FilaPanel, Nivel } from './tipos';
+import type { AccionPanel, FilaPanel } from './tipos';
 import { useFuente } from './fuente';
-import { BotonAccion, ESTILO_CONSECUENCIA } from './ui/Boton';
+import { useTextos } from './textos';
+import { BotonAccion } from './ui/Boton';
 import { Candado, Chevron, Punto } from './ui/iconos';
-
-export const NIVEL: Record<Nivel, { texto: string; tono: 'ok' | 'aviso' | 'critico' }> = {
-  ok: { texto: 'Bien', tono: 'ok' },
-  aviso: { texto: 'Poco espacio', tono: 'aviso' },
-  critico: { texto: 'Casi lleno', tono: 'critico' },
-};
 
 /** "Título\t12 GB" → ["Título", "12 GB"]: the menu's tab-aligned figure. */
 export function partir(texto: string): [string, string | null] {
@@ -25,18 +20,18 @@ const sinPuntos = (t: string) => t.replace(/…$/, '');
 
 export function FilaAccion({ accion, bloqueado }: { accion: AccionPanel; bloqueado?: boolean }) {
   const fuente = useFuente();
+  const t = useTextos();
   const [titulo, cifraTitulo] = partir(accion.titulo);
   const detalle = accion.detalle ?? cifraTitulo;
   if (accion.consecuencia) {
-    const estilo = ESTILO_CONSECUENCIA[accion.consecuencia];
     return (
       <div className="fila-accion" data-consecuencia={accion.consecuencia}>
         <div className="fila-accion-texto">
           <span className="fila-accion-titulo">{sinPuntos(titulo)}</span>
-          <span className={`consecuencia consecuencia-${accion.consecuencia}`}>{estilo.texto}</span>
+          <span className={`consecuencia consecuencia-${accion.consecuencia}`}>{t.consecuencia[accion.consecuencia]}</span>
         </div>
         {detalle && <span className="fila-accion-detalle">{detalle}</span>}
-        <BotonAccion accion={accion} etiqueta="Liberar…" bloqueado={bloqueado} pequeno />
+        <BotonAccion accion={accion} etiqueta={t.liberar} bloqueado={bloqueado} pequeno />
       </div>
     );
   }

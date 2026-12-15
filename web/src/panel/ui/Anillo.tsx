@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useTextos } from '../textos';
 
 export interface Segmento {
   nombre: string;
@@ -105,10 +106,11 @@ export function AnilloPorcentaje({
   children?: ReactNode;
   tamano?: number;
 }) {
+  const t = useTextos();
   const p = Math.min(100, Math.max(0, porcentaje));
   return (
     <Anillo
-      segmentos={[{ nombre, valor: p, color, texto: `${Math.round(p)} %` }]}
+      segmentos={[{ nombre, valor: p, color, texto: t.pct(Math.round(p)) }]}
       total={100}
       etiqueta={etiqueta}
       tamano={tamano}

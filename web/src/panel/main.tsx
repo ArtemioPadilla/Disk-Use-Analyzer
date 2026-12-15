@@ -10,10 +10,13 @@ async function arrancar() {
     fuente = fuenteTauri;
   } else {
     // In a plain browser (panel:dev, screenshots): synthetic data, chosen
-    // with ?escenario=primera-vez|sin-acceso|limpiando|vacio|critico.
+    // with ?escenario=primera-vez|sin-acceso|limpiando|vacio|critico, and
+    // ?idioma=en for the English texts.
     const { crearFuenteFalsa, escenario } = await import('./fuenteFalsa');
-    const nombre = new URLSearchParams(location.search).get('escenario');
-    fuente = crearFuenteFalsa(escenario(nombre), true);
+    const params = new URLSearchParams(location.search);
+    const e = escenario(params.get('escenario'));
+    if (params.get('idioma') === 'en') e.idioma = 'en';
+    fuente = crearFuenteFalsa(e, true);
     document.documentElement.dataset.previa = '';
   }
   const raiz = document.getElementById('raiz');
