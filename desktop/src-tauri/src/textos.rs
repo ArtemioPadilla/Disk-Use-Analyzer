@@ -45,6 +45,16 @@ pub fn actual() -> Idioma {
     }
 }
 
+impl Idioma {
+    /// The code the panel, the web UI and the engine's `--idioma` take.
+    pub fn codigo(self) -> &'static str {
+        match self {
+            Idioma::Es => "es",
+            Idioma::En => "en",
+        }
+    }
+}
+
 /// The language for a list of preferred languages, most preferred first
 /// (`es-MX`, `en-GB`, `es_ES.UTF-8`…): Spanish when the first one is Spanish,
 /// English for anything else. With nothing to go by, Spanish.
@@ -568,6 +578,43 @@ const EN: &[(&str, &str)] = &[
     ("Expulsar", "Eject"),
     ("solo en macOS", "only on macOS"),
     ("No se pudo expulsar «{}»", "Couldn't eject “{}”"),
+    // Updates (R2).
+    ("Actualizaciones", "Updates"),
+    ("Actualizaciones: no disponibles en esta compilación", "Updates: not available in this build"),
+    ("Buscar actualizaciones ahora", "Check for updates now"),
+    ("Buscando actualizaciones…", "Checking for updates…"),
+    ("Buscar actualizaciones automáticamente", "Check for updates automatically"),
+    ("Actualización disponible", "Update available"),
+    ("Actualización disponible: v{}", "Update available: v{}"),
+    ("Actualización disponible: v{} — Instalar…", "Update available: v{} — Install…"),
+    ("Instalar y reiniciar…", "Install and restart…"),
+    ("Instalar y reiniciar", "Install and restart"),
+    ("Descargando v{}… {} %", "Downloading v{}… {} %"),
+    ("Instalando v{}…", "Installing v{}…"),
+    ("Descargando v{}…", "Downloading v{}…"),
+    ("Instalar v{}", "Install v{}"),
+    ("¿Instalar la versión {}?", "Install version {}?"),
+    (
+        "Se descarga la versión {}, se comprueba su firma y se reinicia la app. Si la firma no coincide, no se instala nada.\n\nSi hay un análisis o una limpieza en curso, se cancela.",
+        "Version {} is downloaded, its signature is checked and the app restarts. If the signature does not match, nothing is installed.\n\nAny scan or cleanup in progress is cancelled.",
+    ),
+    ("No hay actualizaciones", "No updates"),
+    ("Tienes la versión más reciente ({}).", "You have the latest version ({})."),
+    ("No se pudo comprobar si hay versiones nuevas.", "Could not check for new versions."),
+    ("No se pudo buscar actualizaciones", "Could not check for updates"),
+    (
+        "Comprueba la conexión e inténtalo más tarde.\n\n{}",
+        "Check your connection and try again later.\n\n{}",
+    ),
+    ("No se instaló la actualización", "The update was not installed"),
+    (
+        "La descarga no pasó la comprobación de firma, así que no se instaló nada. Sigues con la versión que tenías.",
+        "The download failed the signature check, so nothing was installed. You still have the version you had.",
+    ),
+    (
+        "No se pudo descargar o instalar. Sigues con la versión que tenías.\n\n{}",
+        "Could not download or install. You still have the version you had.\n\n{}",
+    ),
 ];
 
 #[cfg(test)]
@@ -648,22 +695,30 @@ mod tests {
         claves
     }
 
-    /// The app's source files: this file's folder. `file!()` is relative to
-    /// the package, or absolute when a harness pulls the file in by path.
+    /// The app's source files: this file's folder and its subfolders (a
+    /// module such as `actualizar/logica.rs`). `file!()` is relative to the
+    /// package, or absolute when a harness pulls the file in by path.
     fn fuentes() -> Vec<(String, String)> {
         let aqui = std::path::Path::new(file!());
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(aqui.parent().unwrap());
-        let mut v: Vec<(String, String)> = std::fs::read_dir(&dir)
-            .unwrap()
-            .filter_map(|e| e.ok())
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|x| x == "rs"))
-            .filter(|p| p.file_name() != aqui.file_name())
-            .map(|p| {
-                let nombre = p.file_name().unwrap().to_string_lossy().into_owned();
-                (nombre, std::fs::read_to_string(&p).unwrap())
-            })
-            .collect();
+        let mut v = Vec::new();
+        let mut pendientes = vec![dir.clone()];
+        while let Some(d) = pendientes.pop() {
+            for p in std::fs::read_dir(&d)
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .map(|e| e.path())
+            {
+                if p.is_dir() {
+                    pendientes.push(p);
+                } else if p.extension().is_some_and(|x| x == "rs")
+                    && p != dir.join(aqui.file_name().unwrap())
+                {
+                    let nombre = p.strip_prefix(&dir).unwrap().to_string_lossy().into_owned();
+                    v.push((nombre, std::fs::read_to_string(&p).unwrap()));
+                }
+            }
+        }
         v.sort();
         v
     }

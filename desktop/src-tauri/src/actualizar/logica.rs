@@ -5,6 +5,7 @@
 use std::time::Duration;
 
 use crate::estado_panel::AccionPanel;
+use crate::textos::{t, tf};
 use crate::vista::{self, FilaVista};
 
 /// The first automatic check waits this long after launch, so it never
@@ -162,20 +163,20 @@ pub fn filas_menu(e: &Estado) -> Vec<FilaMenu> {
     match e {
         Estado::Apagado => vec![fila(
             ID_BUSCAR,
-            "Actualizaciones: no disponibles en esta compilación",
+            t("Actualizaciones: no disponibles en esta compilación"),
             false,
         )],
         Estado::Inactivo | Estado::Fallo(_) => {
-            vec![fila(ID_BUSCAR, "Buscar actualizaciones ahora", true)]
+            vec![fila(ID_BUSCAR, t("Buscar actualizaciones ahora"), true)]
         }
-        Estado::Buscando => vec![fila(ID_BUSCAR, "Buscando actualizaciones…", false)],
+        Estado::Buscando => vec![fila(ID_BUSCAR, t("Buscando actualizaciones…"), false)],
         Estado::Disponible { version } => vec![
             fila(
                 ID_NOVEDADES,
-                format!("Actualización disponible: v{version}"),
+                tf("Actualización disponible: v{}", &[version]),
                 true,
             ),
-            fila(ID_INSTALAR, "Instalar y reiniciar…", true),
+            fila(ID_INSTALAR, t("Instalar y reiniciar…"), true),
         ],
         Estado::Instalando {
             version,
@@ -190,9 +191,9 @@ pub fn filas_menu(e: &Estado) -> Vec<FilaMenu> {
 
 fn texto_instalando(version: &str, porcentaje: Option<u8>) -> String {
     match porcentaje {
-        Some(p) if p < 100 => format!("Descargando v{version}… {p} %"),
-        Some(_) => format!("Instalando v{version}…"),
-        None => format!("Descargando v{version}…"),
+        Some(p) if p < 100 => tf("Descargando v{}… {} %", &[&version, &p]),
+        Some(_) => tf("Instalando v{}…", &[&version]),
+        None => tf("Descargando v{}…", &[&version]),
     }
 }
 
@@ -209,7 +210,7 @@ pub fn filas_vista(e: &Estado) -> Vec<FilaVista> {
 /// is available or being installed.
 pub fn accion_panel(e: &Estado) -> Option<AccionPanel> {
     let (titulo, habilitada) = match e {
-        Estado::Disponible { version } => (format!("Instalar v{version}"), true),
+        Estado::Disponible { version } => (tf("Instalar v{}", &[version]), true),
         Estado::Instalando {
             version,
             porcentaje,
@@ -232,7 +233,7 @@ pub fn accion_panel(e: &Estado) -> Option<AccionPanel> {
 pub fn texto_aviso(e: &Estado) -> Option<String> {
     match e {
         Estado::Disponible { version } => {
-            Some(format!("Actualización disponible: v{version} — Instalar…"))
+            Some(tf("Actualización disponible: v{} — Instalar…", &[version]))
         }
         _ => None,
     }
@@ -245,10 +246,11 @@ pub fn url_novedades(version: &str) -> String {
 
 /// The confirmation shown before installing. Nothing is installed without it.
 pub fn texto_confirmacion(version: &str) -> String {
-    format!(
-        "Se descarga la versión {version}, se comprueba su firma y se reinicia la app. \
+    tf(
+        "Se descarga la versión {}, se comprueba su firma y se reinicia la app. \
          Si la firma no coincide, no se instala nada.\n\n\
-         Si hay un análisis o una limpieza en curso, se cancela."
+         Si hay un análisis o una limpieza en curso, se cancela.",
+        &[&version],
     )
 }
 

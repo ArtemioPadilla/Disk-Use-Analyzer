@@ -20,6 +20,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use tauri::AppHandle;
+
+use crate::textos::{t, tf};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
@@ -154,10 +156,10 @@ impl Actualizador {
                     if manual {
                         avisar(
                             &app,
-                            "No hay actualizaciones",
-                            &format!(
+                            t("No hay actualizaciones"),
+                            &tf(
                                 "Tienes la versión más reciente ({}).",
-                                app.package_info().version
+                                &[&app.package_info().version],
                             ),
                         );
                     }
@@ -167,14 +169,16 @@ impl Actualizador {
                     // A failed check does not hide an update already found.
                     let siguiente = match previo {
                         Estado::Disponible { .. } => previo,
-                        _ => Estado::Fallo("No se pudo comprobar si hay versiones nuevas.".into()),
+                        _ => {
+                            Estado::Fallo(t("No se pudo comprobar si hay versiones nuevas.").into())
+                        }
                     };
                     yo.poner(&app, siguiente);
                     if manual {
                         avisar(
                             &app,
-                            "No se pudo buscar actualizaciones",
-                            &format!("Comprueba la conexión e inténtalo más tarde.\n\n{e}"),
+                            t("No se pudo buscar actualizaciones"),
+                            &tf("Comprueba la conexión e inténtalo más tarde.\n\n{}", &[&e]),
                         );
                     }
                 }
@@ -200,11 +204,11 @@ impl Actualizador {
         let a = app.clone();
         app.dialog()
             .message(texto_confirmacion(&version))
-            .title(format!("¿Instalar la versión {version}?"))
+            .title(tf("¿Instalar la versión {}?", &[&version]))
             .kind(MessageDialogKind::Info)
             .buttons(MessageDialogButtons::OkCancelCustom(
-                "Instalar y reiniciar".into(),
-                "Cancelar".into(),
+                t("Instalar y reiniciar").into(),
+                t("Cancelar").into(),
             ))
             .show(move |si| {
                 if si {
@@ -270,7 +274,7 @@ impl Actualizador {
                 Err(e) => {
                     eprintln!("Instalar la actualización {version}: {e}");
                     yo.poner(&app, Estado::Disponible { version });
-                    avisar(&app, "No se instaló la actualización", &texto_error(&e));
+                    avisar(&app, t("No se instaló la actualización"), &texto_error(&e));
                 }
             }
         });
@@ -291,14 +295,15 @@ fn texto_error(e: &tauri_plugin_updater::Error) -> String {
         | E::Base64(_)
         | E::SignatureUtf8(_)
         | E::SignedVersionMismatch { .. }
-        | E::MissingSignedVersion => {
+        | E::MissingSignedVersion => t(
             "La descarga no pasó la comprobación de firma, así que no se instaló nada. \
-             Sigues con la versión que tenías."
-                .into()
-        }
-        otro => {
-            format!("No se pudo descargar o instalar. Sigues con la versión que tenías.\n\n{otro}")
-        }
+             Sigues con la versión que tenías.",
+        )
+        .into(),
+        otro => tf(
+            "No se pudo descargar o instalar. Sigues con la versión que tenías.\n\n{}",
+            &[&otro],
+        ),
     }
 }
 

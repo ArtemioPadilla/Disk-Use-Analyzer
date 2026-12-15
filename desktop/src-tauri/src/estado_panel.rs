@@ -530,7 +530,7 @@ pub fn construir(e: Entrada) -> EstadoPanel {
         .map(|a| a.id);
     EstadoPanel {
         version: VERSION,
-        idioma: "es",
+        idioma: crate::textos::actual().codigo(),
         pestanas: e.pestanas,
         pausado: e.pausado,
         disco,

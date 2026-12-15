@@ -2502,7 +2502,7 @@ pub fn run() {
             let actualizar_auto_item = CheckMenuItem::with_id(
                 app,
                 actualizar::ID_AUTO,
-                "Buscar actualizaciones automáticamente",
+                t("Buscar actualizaciones automáticamente"),
                 actualizador.estado() != actualizar::Estado::Apagado,
                 ajustes_iniciales.actualizar_auto,
                 None::<&str>,
@@ -2510,14 +2510,14 @@ pub fn run() {
             let sep_actualizar = PredefinedMenuItem::separator(app)?;
             let actualizar_menu = Submenu::with_items(
                 app,
-                "Actualizaciones",
+                t("Actualizaciones"),
                 true,
                 &[&sep_actualizar, &actualizar_auto_item],
             )?;
             let aviso_actualizar = MenuItem::with_id(
                 app,
                 actualizar::ID_AVISO,
-                "Actualización disponible",
+                t("Actualización disponible"),
                 true,
                 None::<&str>,
             )?;
