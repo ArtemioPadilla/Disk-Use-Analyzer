@@ -25,6 +25,7 @@ use crate::analisis::Motor;
 use crate::categorias::{tamano, Categoria};
 use crate::disk;
 use crate::menu_nativo;
+use crate::textos::{t, tf};
 use crate::vista::{self, AccionVista, FilaVista, GrupoVista, LimpiezaEnCurso, Vista};
 
 /// Prefix of the menu ids that run a cleanup.
@@ -65,9 +66,18 @@ pub const PREFIJO_VER_APP: &str = "ver_app:";
 /// Prefix of the menu ids that ask an app to quit.
 pub const PREFIJO_CERRAR: &str = "cerrar:";
 
-const TITULO_DESCARGA: &str = "Hay que volver a descargar";
-const TITULO_DESGLOSE: &str = "De qué está hecho";
-const TITULO_APPS: &str = "Apps con sus datos";
+// Section titles: `menu_nativo::TITULOS` draws them in bold.
+fn titulo_descarga() -> String {
+    t("Hay que volver a descargar").into()
+}
+
+fn titulo_desglose() -> String {
+    t("De qué está hecho").into()
+}
+
+fn titulo_apps() -> String {
+    t("Apps con sus datos").into()
+}
 
 const REGENERA: &str = "regenera";
 const REDESCARGA: &str = "redescarga";
@@ -208,7 +218,7 @@ fn accion(id: String, texto: impl Into<String>) -> Fila {
 
 fn limpieza(l: &Limpieza) -> Fila {
     let aviso = if l.requiere_admin {
-        " (pide contraseña)"
+        t(" (pide contraseña)")
     } else {
         ""
     };
@@ -240,7 +250,7 @@ pub fn filas(c: Categoria, lista: &[Limpieza], aviso: Option<&str>) -> Vec<Fila>
                 out.push(a);
             } else if propias.is_empty() {
                 out.push(Fila::Texto(
-                    "Nada que limpiar, o Docker está apagado".into(),
+                    t("Nada que limpiar, o Docker está apagado").into(),
                 ));
             }
             let detalle: Vec<&Limpieza> = lista
@@ -248,26 +258,26 @@ pub fn filas(c: Categoria, lista: &[Limpieza], aviso: Option<&str>) -> Vec<Fila>
                 .filter(|l| l.categoria == CATEGORIA_DOCKER_DETALLE)
                 .collect();
             if detalle.is_empty() {
-                out.push(externo(EXTERNO_DOCKER, "Encender Docker"));
+                out.push(externo(EXTERNO_DOCKER, t("Encender Docker")));
             }
             if !vuelve.is_empty() {
-                out.push(Fila::Texto("Vuelve solo".into()));
+                out.push(Fila::Texto(t("Vuelve solo").into()));
                 out.extend(vuelve.iter().map(|l| limpieza(l)));
             }
             if !descarga.is_empty() {
                 if !vuelve.is_empty() {
                     out.push(Fila::Separador);
                 }
-                out.push(Fila::Texto(TITULO_DESCARGA.into()));
+                out.push(Fila::Texto(titulo_descarga()));
                 out.extend(descarga.iter().map(|l| limpieza(l)));
-                out.push(Fila::Texto("También borra contenedores parados".into()));
-                out.push(Fila::Texto("Los volúmenes no se tocan".into()));
+                out.push(Fila::Texto(t("También borra contenedores parados").into()));
+                out.push(Fila::Texto(t("Los volúmenes no se tocan").into()));
             }
             let (imagenes, volumenes): (Vec<&&Limpieza>, Vec<&&Limpieza>) =
                 detalle.iter().partition(|l| l.consecuencia == REDESCARGA);
             if !imagenes.is_empty() {
                 out.push(Fila::Separador);
-                out.push(Fila::Texto("Imágenes".into()));
+                out.push(Fila::Texto(t("Imágenes").into()));
                 for l in imagenes.iter().take(DOCKER_EN_MENU) {
                     if l.command.is_empty() {
                         out.push(Fila::Texto(format!("{}\t{}", l.titulo, tamano(l.space))));
@@ -278,7 +288,9 @@ pub fn filas(c: Categoria, lista: &[Limpieza], aviso: Option<&str>) -> Vec<Fila>
             }
             if !volumenes.is_empty() {
                 out.push(Fila::Separador);
-                out.push(Fila::Texto("Volúmenes: guardan datos, no se tocan".into()));
+                out.push(Fila::Texto(
+                    t("Volúmenes: guardan datos, no se tocan").into(),
+                ));
                 out.extend(
                     volumenes
                         .iter()
@@ -287,7 +299,7 @@ pub fn filas(c: Categoria, lista: &[Limpieza], aviso: Option<&str>) -> Vec<Fila>
                 );
             }
             out.push(Fila::Separador);
-            out.push(analizador("/", "Abrir analizador completo"));
+            out.push(analizador("/", t("Abrir analizador completo")));
         }
         Categoria::Caches => {
             let (vuelven, descarga): (Vec<&&Limpieza>, Vec<&&Limpieza>) =
@@ -295,13 +307,13 @@ pub fn filas(c: Categoria, lista: &[Limpieza], aviso: Option<&str>) -> Vec<Fila>
             if let Some(a) = aviso {
                 out.push(a);
             } else if propias.is_empty() {
-                out.push(Fila::Texto("Nada que limpiar ahora mismo".into()));
+                out.push(Fila::Texto(t("Nada que limpiar ahora mismo").into()));
             }
             if vuelven.len() > 1 {
                 let total: u64 = vuelven.iter().map(|l| l.space).sum();
                 out.push(accion(
                     format!("{PREFIJO}{TODAS_CACHES}"),
-                    format!("Limpiar todas…\t{}", tamano(total)),
+                    format!("{}\t{}", t("Limpiar todas…"), tamano(total)),
                 ));
                 out.push(Fila::Separador);
             }
@@ -310,28 +322,28 @@ pub fn filas(c: Categoria, lista: &[Limpieza], aviso: Option<&str>) -> Vec<Fila>
                 if !vuelven.is_empty() {
                     out.push(Fila::Separador);
                 }
-                out.push(Fila::Texto(TITULO_DESCARGA.into()));
+                out.push(Fila::Texto(titulo_descarga()));
                 out.extend(descarga.iter().map(|l| limpieza(l)));
             }
             out.push(Fila::Separador);
-            out.push(Fila::Texto("Lo demás no se limpia desde aquí".into()));
-            out.push(externo(EXTERNO_CACHES, "Abrir en Finder"));
+            out.push(Fila::Texto(t("Lo demás no se limpia desde aquí").into()));
+            out.push(externo(EXTERNO_CACHES, t("Abrir en Finder")));
         }
         Categoria::Tuyo => {
-            out.push(Fila::Texto("No vuelve".into()));
+            out.push(Fila::Texto(t("No vuelve").into()));
             if let Some(a) = aviso {
                 out.push(a);
             } else if propias.is_empty() {
-                out.push(Fila::Texto("La papelera está casi vacía".into()));
+                out.push(Fila::Texto(t("La papelera está casi vacía").into()));
             } else {
                 out.extend(propias.iter().map(|l| limpieza(l)));
             }
             out.push(Fila::Separador);
-            out.push(Fila::Texto("Revisar antes de borrar".into()));
-            out.push(analizador("/files", "Archivos más grandes"));
+            out.push(Fila::Texto(t("Revisar antes de borrar").into()));
+            out.push(analizador("/files", t("Archivos más grandes")));
             out.push(analizador(
                 "/files?path=/Downloads/&orden=antiguedad",
-                "Descargas más antiguas",
+                t("Descargas más antiguas"),
             ));
             let mut grupos: Vec<&Limpieza> = lista
                 .iter()
@@ -344,15 +356,15 @@ pub fn filas(c: Categoria, lista: &[Limpieza], aviso: Option<&str>) -> Vec<Fila>
                     format!("{}\t{}", g.titulo, tamano(g.space)),
                 ));
             }
-            out.push(Fila::Texto("Se abren en el analizador".into()));
+            out.push(Fila::Texto(t("Se abren en el analizador").into()));
             out.push(Fila::Separador);
-            out.push(externo(EXTERNO_DESCARGAS, "Abrir Descargas en Finder"));
+            out.push(externo(EXTERNO_DESCARGAS, t("Abrir Descargas en Finder")));
         }
         Categoria::Resto => {
             if let Some(a) = aviso {
                 out.push(a);
             } else if propias.is_empty() {
-                out.push(Fila::Texto("Nada que limpiar desde aquí".into()));
+                out.push(Fila::Texto(t("Nada que limpiar desde aquí").into()));
             } else {
                 out.extend(propias.iter().map(|l| limpieza(l)));
             }
@@ -363,7 +375,7 @@ pub fn filas(c: Categoria, lista: &[Limpieza], aviso: Option<&str>) -> Vec<Fila>
                 .collect();
             apps.sort_by_key(|l| std::cmp::Reverse(l.space));
             if !apps.is_empty() {
-                out.push(Fila::Texto(TITULO_APPS.into()));
+                out.push(Fila::Texto(titulo_apps()));
                 out.extend(apps.iter().take(APPS_EN_MENU).map(|l| {
                     accion(
                         format!("{PREFIJO_VER_APP}{}", l.id),
@@ -372,10 +384,10 @@ pub fn filas(c: Categoria, lista: &[Limpieza], aviso: Option<&str>) -> Vec<Fila>
                 }));
                 out.push(Fila::Separador);
             }
-            out.push(analizador("/", "Ver desglose en el analizador"));
+            out.push(analizador("/", t("Ver desglose en el analizador")));
             out.push(externo(
                 EXTERNO_ALMACENAMIENTO,
-                "Abrir Almacenamiento de macOS",
+                t("Abrir Almacenamiento de macOS"),
             ));
         }
     }
@@ -401,7 +413,7 @@ pub fn fila_proyectos(lista: &[Limpieza]) -> String {
         .filter(|l| l.esta_en_proyectos())
         .map(|l| l.space)
         .sum();
-    format!("Proyectos\t{}", tamano(total))
+    format!("{}\t{}", t("Proyectos"), tamano(total))
 }
 
 /// The projects submenu: what has been forgotten for a while, the largest
@@ -416,7 +428,8 @@ pub fn filas_proyectos(lista: &[Limpieza], aviso: Option<&str>) -> Vec<Fila> {
         out.push(accion(
             format!("{PREFIJO}{PROYECTOS_OLVIDADOS}"),
             format!(
-                "Limpiar sin tocar hace {DIAS_OLVIDADO} días…\t{}",
+                "{}\t{}",
+                tf("Limpiar sin tocar hace {} días…", &[&DIAS_OLVIDADO]),
                 tamano(total_olvidado)
             ),
         ));
@@ -436,19 +449,20 @@ pub fn filas_proyectos(lista: &[Limpieza], aviso: Option<&str>) -> Vec<Fila> {
         ));
     }
     if aviso.is_none() && total == 0 {
-        out.push(Fila::Texto("Nada que limpiar en tus proyectos".into()));
+        out.push(Fila::Texto(t("Nada que limpiar en tus proyectos").into()));
     }
     let sin_ofrecer = lista
         .iter()
         .filter(|l| l.esta_en_proyectos() && l.command.is_empty())
         .count();
     if sin_ofrecer > 0 {
-        out.push(Fila::Texto(format!(
-            "{sin_ofrecer} sin ofrecer: podrían no reconstruirse"
+        out.push(Fila::Texto(tf(
+            "{} sin ofrecer: podrían no reconstruirse",
+            &[&sin_ofrecer],
         )));
     }
     out.push(Fila::Separador);
-    out.push(analizador("/projects", "Ver todos en el analizador"));
+    out.push(analizador("/projects", t("Ver todos en el analizador")));
     out
 }
 
@@ -478,8 +492,8 @@ pub fn filas_worktrees(lista: &[Limpieza], aviso: Option<&str>) -> Vec<Fila> {
         out.push(accion(
             format!("{PREFIJO}{WORKTREES_LIMPIOS}"),
             format!(
-                "Quitar los {} que no pierden nada…\t{}",
-                limpios.len(),
+                "{}\t{}",
+                tf("Quitar los {} que no pierden nada…", &[&limpios.len()]),
                 tamano(total)
             ),
         ));
@@ -487,7 +501,7 @@ pub fn filas_worktrees(lista: &[Limpieza], aviso: Option<&str>) -> Vec<Fila> {
     }
     if aviso.is_none() && limpios.is_empty() {
         out.push(Fila::Texto(
-            "Ninguno se puede quitar sin perder algo".into(),
+            t("Ninguno se puede quitar sin perder algo").into(),
         ));
     }
     out.extend(limpios.iter().map(|l| limpieza(l)));
@@ -520,7 +534,7 @@ pub fn fila_ambientes(lista: &[Limpieza]) -> String {
         .filter(|l| l.categoria == CATEGORIA_AMBIENTES)
         .map(|l| l.space)
         .sum();
-    format!("Ambientes\t{}", tamano(total))
+    format!("{}\t{}", t("Ambientes"), tamano(total))
 }
 
 /// The environments submenu: what conda can clean, then the rest to inform.
@@ -535,14 +549,14 @@ pub fn filas_ambientes(lista: &[Limpieza], aviso: Option<&str>) -> Vec<Fila> {
     if let Some(a) = aviso {
         out.push(Fila::Texto(a.to_string()));
     } else if propias.is_empty() {
-        out.push(Fila::Texto("No se encontró ninguno".into()));
+        out.push(Fila::Texto(t("No se encontró ninguno").into()));
     }
     out.extend(limpiables.iter().map(|l| limpieza(l)));
     if !informan.is_empty() {
         if !limpiables.is_empty() {
             out.push(Fila::Separador);
         }
-        out.push(Fila::Texto("Instalados".into()));
+        out.push(Fila::Texto(t("Instalados").into()));
         out.extend(
             informan
                 .iter()
@@ -555,23 +569,23 @@ pub fn filas_ambientes(lista: &[Limpieza], aviso: Option<&str>) -> Vec<Fila> {
 /// The swap submenu. Nothing can delete swap: it only shrinks when the app
 /// holding it quits, or with a restart, and the last lines say so.
 pub fn filas_swap(cerrables: &[(String, u64)]) -> Vec<Fila> {
-    let mut out = vec![Fila::Texto("Lo retiene".into())];
+    let mut out = vec![Fila::Texto(t("Lo retiene").into())];
     if cerrables.is_empty() {
-        out.push(Fila::Texto("Ninguna app en especial".into()));
+        out.push(Fila::Texto(t("Ninguna app en especial").into()));
     }
     out.extend(cerrables.iter().map(|(app, bytes)| {
         accion(
             format!("{PREFIJO_CERRAR}{app}"),
-            format!("Cerrar {app}…\t{}", tamano(*bytes)),
+            format!("{}\t{}", tf("Cerrar {}…", &[app]), tamano(*bytes)),
         )
     }));
     out.push(Fila::Separador);
     out.push(externo(
         &format!("{}memoria", crate::monitor::PREFIJO),
-        "Abrir Monitor de Actividad",
+        t("Abrir Monitor de Actividad"),
     ));
     out.push(Fila::Texto(
-        "Si no baja al cerrar, solo se libera al reiniciar".into(),
+        t("Si no baja al cerrar, solo se libera al reiniciar").into(),
     ));
     out
 }
@@ -639,9 +653,12 @@ fn seguras(lista: &[Limpieza]) -> impl Iterator<Item = &Limpieza> {
 pub fn fila_seguro(lista: &[Limpieza]) -> (String, bool) {
     let total: u64 = seguras(lista).map(|l| l.space).sum();
     if total == 0 {
-        ("Nada que liberar ahora mismo".into(), false)
+        (t("Nada que liberar ahora mismo").into(), false)
     } else {
-        (format!("Liberar lo seguro…\t{}", tamano(total)), true)
+        (
+            format!("{}\t{}", t("Liberar lo seguro…"), tamano(total)),
+            true,
+        )
     }
 }
 
@@ -731,9 +748,9 @@ pub fn confirmacion(elegidas: &[Limpieza]) -> Confirmacion {
         .map(|l| format!("• {} — {}", l.titulo, tamano(l.space)))
         .collect();
     if elegidas.len() > LINEAS_EN_CONFIRMACION {
-        lineas.push(format!(
+        lineas.push(tf(
             "• y {} más",
-            elegidas.len() - LINEAS_EN_CONFIRMACION
+            &[&(elegidas.len() - LINEAS_EN_CONFIRMACION)],
         ));
     }
     let proyectos = elegidas.iter().any(Limpieza::esta_en_proyectos);
@@ -742,54 +759,69 @@ pub fn confirmacion(elegidas: &[Limpieza]) -> Confirmacion {
     let descarga = elegidas.iter().any(|l| l.consecuencia == REDESCARGA);
     let docker = elegidas.iter().any(|l| l.esta_en(Categoria::Docker));
     let despues = if entorno {
-        "Se borra el entorno y todo lo instalado en él, y no se puede deshacer. Si no tienes \
-         cómo recrearlo, se pierde."
+        t(
+            "Se borra el entorno y todo lo instalado en él, y no se puede deshacer. Si no tienes \
+           cómo recrearlo, se pierde.",
+        )
     } else if permanente {
-        "Lo que hay en la papelera se borra para siempre. Esto no se puede deshacer."
+        t("Lo que hay en la papelera se borra para siempre. Esto no se puede deshacer.")
     } else if admin {
-        "macOS te pedirá tu contraseña: la app no la ve. Es lo que Simulator reconstruye la \
-         próxima vez que lo abras, y la primera vez irá más lento."
+        t(
+            "macOS te pedirá tu contraseña: la app no la ve. Es lo que Simulator reconstruye la \
+           próxima vez que lo abras, y la primera vez irá más lento.",
+        )
     } else if worktrees {
-        "Solo se quita la copia de trabajo: la rama y sus commits siguen en el repo. Antes se \
-         comprueba de nuevo: si algo cambió desde la última medición, no se quita."
+        t(
+            "Solo se quita la copia de trabajo: la rama y sus commits siguen en el repo. Antes se \
+           comprueba de nuevo: si algo cambió desde la última medición, no se quita.",
+        )
     } else if proyectos {
-        "Tu código no se toca. Cuando vuelvas a esos proyectos habrá que reinstalar las \
-         dependencias o volver a compilar."
+        t(
+            "Tu código no se toca. Cuando vuelvas a esos proyectos habrá que reinstalar las \
+           dependencias o volver a compilar.",
+        )
     } else if descarga && !docker {
-        "Habrá que volver a descargarlo cuando lo necesites, y según lo que sea puede tardar \
-         y gastar datos."
+        t(
+            "Habrá que volver a descargarlo cuando lo necesites, y según lo que sea puede tardar \
+           y gastar datos.",
+        )
     } else if descarga {
-        "Las imágenes habrá que volver a descargarlas cuando las necesites, y los \
-         contenedores parados se pierden. Lo que esté corriendo y los volúmenes no se tocan."
+        t(
+            "Las imágenes habrá que volver a descargarlas cuando las necesites, y los \
+           contenedores parados se pierden. Lo que esté corriendo y los volúmenes no se tocan.",
+        )
     } else {
-        "Son datos que las apps vuelven a crear solas cuando los necesitan: \
-         como mucho, la próxima vez que abras una app o compiles irá un poco más lento."
+        t(
+            "Son datos que las apps vuelven a crear solas cuando los necesitan: \
+           como mucho, la próxima vez que abras una app o compiles irá un poco más lento.",
+        )
     };
     Confirmacion {
         titulo: if entorno {
-            format!("¿Borrar este entorno ({})?", tamano(total))
+            tf("¿Borrar este entorno ({})?", &[&tamano(total)])
         } else if permanente {
-            format!("¿Vaciar la papelera ({})?", tamano(total))
+            tf("¿Vaciar la papelera ({})?", &[&tamano(total)])
         } else {
-            format!("¿Liberar unos {}?", tamano(total))
+            tf("¿Liberar unos {}?", &[&tamano(total)])
         },
         mensaje: format!(
-            "{}\n\n{}\n\nLa cifra es una estimación; al terminar verás lo que se liberó de verdad.",
+            "{}\n\n{}\n\n{}",
             lineas.join("\n"),
-            despues
+            despues,
+            t("La cifra es una estimación; al terminar verás lo que se liberó de verdad.")
         ),
         boton: if entorno {
-            "Borrar entorno".into()
+            t("Borrar entorno").into()
         } else if permanente {
-            "Vaciar la papelera".into()
+            t("Vaciar la papelera").into()
         } else if worktrees {
-            "Quitar".into()
+            t("Quitar").into()
         } else if descarga && docker {
-            "Borrar imágenes".into()
+            t("Borrar imágenes").into()
         } else if descarga {
-            "Borrar".into()
+            t("Borrar").into()
         } else {
-            "Liberar".into()
+            t("Liberar").into()
         },
         permanente: permanente || descarga,
     }
@@ -826,15 +858,15 @@ impl Hecho {
 /// `rm` that deleted nothing exits 0 just the same.
 pub fn aviso_final(h: &Hecho) -> (String, String) {
     let titulo = if h.liberado >= 1024 * 1024 {
-        format!("Liberados {}", tamano(h.liberado))
+        tf("Liberados {}", &[&tamano(h.liberado)])
     } else {
-        "No se liberó espacio".to_string()
+        t("No se liberó espacio").to_string()
     };
     let cuerpo = match h.fallos.as_slice() {
-        [] if h.docker_pendiente => "Docker aún puede devolver más espacio.".to_string(),
-        [] if h.liberado >= 1024 * 1024 => "Medido en el disco antes y después.".to_string(),
-        [] if h.docker => "Docker puede tardar en devolver el espacio al disco.".to_string(),
-        [] => "Puede que una app lo estuviera usando, o que ya estuviera vacío.".to_string(),
+        [] if h.docker_pendiente => t("Docker aún puede devolver más espacio.").to_string(),
+        [] if h.liberado >= 1024 * 1024 => t("Medido en el disco antes y después.").to_string(),
+        [] if h.docker => t("Docker puede tardar en devolver el espacio al disco.").to_string(),
+        [] => t("Puede que una app lo estuviera usando, o que ya estuviera vacío.").to_string(),
         fallos => fallos
             .iter()
             .map(|(t, e)| format!("{t}: {e}"))
@@ -920,9 +952,9 @@ impl Avance {
     /// Which step it is on, without what the step is called.
     pub fn encabezado(&self) -> String {
         if self.pasos > 1 {
-            format!("Liberando {} de {}", self.paso, self.pasos)
+            tf("Liberando {} de {}", &[&self.paso, &self.pasos])
         } else {
-            "Liberando".to_string()
+            t("Liberando").to_string()
         }
     }
 
@@ -930,20 +962,26 @@ impl Avance {
     /// measured figure is shown.
     pub fn cifras(&self) -> String {
         if self.liberado > self.objetivo {
-            format!("{} liberados", tamano(self.liberado))
+            tf("{} liberados", &[&tamano(self.liberado)])
         } else {
-            format!("{} de {}", tamano(self.liberado), tamano(self.objetivo))
+            tf(
+                "{} de {}",
+                &[&tamano(self.liberado), &tamano(self.objetivo)],
+            )
         }
     }
 
     /// All of it on one line: the row's title, and its tooltip.
     pub fn texto(&self) -> String {
         let cuenta = if self.pasos > 1 {
-            format!("{} de {}: ", self.paso, self.pasos)
+            tf("{} de {}: ", &[&self.paso, &self.pasos])
         } else {
             String::new()
         };
-        format!("Liberando {cuenta}{} · {}", self.titulo, self.cifras())
+        tf(
+            "Liberando {}{} · {}",
+            &[&cuenta, &self.titulo, &self.cifras()],
+        )
     }
 }
 
@@ -1024,7 +1062,7 @@ where
         if l.requiere_admin && guion_admin(l).is_none() {
             fallos.push((
                 l.titulo.clone(),
-                "no está en la lista permitida".to_string(),
+                t("no está en la lista permitida").to_string(),
             ));
             continue;
         }
@@ -1079,7 +1117,7 @@ where
                     && String::from_utf8_lossy(&o.stderr).contains(CANCELADO_POR_EL_USUARIO) => {}
             Ok(o) => fallos.push((
                 l.titulo.clone(),
-                ultima_linea(&o.stderr).unwrap_or_else(|| format!("salió con {}", o.status)),
+                ultima_linea(&o.stderr).unwrap_or_else(|| tf("salió con {}", &[&o.status])),
             )),
             Err(e) => fallos.push((l.titulo.clone(), e.to_string())),
         }
@@ -1113,7 +1151,6 @@ const MODOS_DESARROLLO: [(&str, &[&str]); 6] = [
     ("--proyectos", &[CATEGORIA_PROYECTOS]),
     ("--worktrees", &[CATEGORIA_WORKTREES]),
 ];
-const MIDIENDO: &str = "Midiendo…";
 
 /// Merges one mode's result into the list, in place of what it said before. A
 /// failed mode leaves the previous rows: they say less than a fresh measure, but
@@ -1197,9 +1234,9 @@ impl Liberador {
             ocupado: AtomicBool::new(false),
         });
         let texto = if l.motor.is_some() {
-            "Midiendo lo que se puede liberar…"
+            t("Midiendo lo que se puede liberar…")
         } else {
-            "Motor de análisis no encontrado"
+            t("Motor de análisis no encontrado")
         };
         l.poner(&[], Some(texto));
         l
@@ -1214,7 +1251,7 @@ impl Liberador {
             if *c == Categoria::Resto {
                 let desglose = self.desglose.lock().unwrap();
                 if !desglose.is_empty() {
-                    let mut primero = vec![Fila::Texto(TITULO_DESGLOSE.into())];
+                    let mut primero = vec![Fila::Texto(titulo_desglose())];
                     primero.extend(desglose.iter().cloned().map(Fila::Texto));
                     primero.push(Fila::Separador);
                     primero.append(&mut todas);
@@ -1276,13 +1313,17 @@ impl Liberador {
         let lista = self.desarrollo.lock().unwrap().clone();
         let medidos = self.medidos.lock().unwrap().clone();
         let medido = |modo: &str| medidos.contains(&modo);
-        let espera = |modo: &str| aviso.or((!medido(modo)).then_some(MIDIENDO));
+        let espera = |modo: &str| aviso.or((!medido(modo)).then_some(t("Midiendo…")));
 
         let secciones = [
             (
                 &self.proyectos,
                 vista::grupo::PROYECTOS,
-                fila_o_espera(medido("--proyectos"), "Proyectos", fila_proyectos(&lista)),
+                fila_o_espera(
+                    medido("--proyectos"),
+                    t("Proyectos"),
+                    fila_proyectos(&lista),
+                ),
                 filas_proyectos(&lista, espera("--proyectos")),
             ),
             (
@@ -1294,7 +1335,11 @@ impl Liberador {
             (
                 &self.ambientes,
                 vista::grupo::AMBIENTES,
-                fila_o_espera(medido("--ambientes"), "Ambientes", fila_ambientes(&lista)),
+                fila_o_espera(
+                    medido("--ambientes"),
+                    t("Ambientes"),
+                    fila_ambientes(&lista),
+                ),
                 filas_ambientes(&lista, espera("--ambientes")),
             ),
         ];
@@ -1355,8 +1400,8 @@ impl Liberador {
                 eprintln!("No se pudo medir lo que se puede liberar: {e}");
                 // What was there may be gone: it is not offered from memory.
                 self.lista.lock().unwrap().clear();
-                self.poner(&[], Some("No se pudo medir"));
-                Some("No se pudo medir")
+                self.poner(&[], Some(t("No se pudo medir")));
+                Some(t("No se pudo medir"))
             }
         };
         // Last, because it is the slowest: the rest of the menu is ready. One by
@@ -1411,13 +1456,13 @@ impl Liberador {
             })
             .buttons(MessageDialogButtons::OkCancelCustom(
                 c.boton,
-                "Cancelar".into(),
+                t("Cancelar").into(),
             ))
             .show(move |acepta| {
                 if !acepta || yo.ocupado.swap(true, Ordering::SeqCst) {
                     return;
                 }
-                yo.poner(&[], Some("Liberando espacio…"));
+                yo.poner(&[], Some(t("Liberando espacio…")));
                 std::thread::spawn(move || {
                     al_empezar();
                     let mut hecho = ejecutar(&elegidas, |avance| {
@@ -1472,7 +1517,7 @@ impl Liberador {
                     // the result is already known.
                     yo.vista.poner_limpieza(None);
                     al_terminar(&hecho);
-                    yo.poner(&[], Some("Midiendo lo que se puede liberar…"));
+                    yo.poner(&[], Some(t("Midiendo lo que se puede liberar…")));
                     yo.ocupado.store(false, Ordering::SeqCst);
                     yo.refrescar();
                 });
@@ -1664,7 +1709,7 @@ mod tests {
             l("modelos", REDESCARGA, 8 * GB),
         ];
         let f = filas(Categoria::Caches, &lista, None);
-        assert!(f.contains(&Fila::Texto(TITULO_DESCARGA.into())));
+        assert!(f.contains(&Fila::Texto(titulo_descarga())));
         assert!(ids(&f).contains(&"liberar:modelos".to_string()));
         assert!(!elegir(&lista, TODAS_CACHES)
             .iter()

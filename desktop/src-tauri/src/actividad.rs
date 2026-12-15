@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 use crate::estado_panel::{ActividadPanel, AppUso, DiscoFisicoPanel, Tasa};
 use crate::muestreo::{Demanda, Lector, Muestra, Pestana};
 use crate::procesos::{self, AppDe, UsoApps};
+use crate::textos::{self, Idioma};
 
 /// Lifetime counters of one physical disk at one moment.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -43,8 +44,14 @@ pub fn tasa(antes: &Contadores, ahora: &Contadores) -> Option<(f64, f64)> {
 /// `web/src/lib/format.ts` (both are tested against
 /// `web/src/lib/fixtures/formato-tasa.json`): whole KB/s below 1000 KB/s, one
 /// decimal below 100 MB/s, whole MB/s below 1000 MB/s, then GB/s with one
-/// decimal. Binary units, as every size in the app.
+/// decimal. Binary units, as every size in the app. The decimal separator is
+/// the app's language's.
 pub fn formato_tasa(bytes_por_s: f64) -> String {
+    formato_tasa_en(bytes_por_s, textos::actual())
+}
+
+/// What `formato_tasa` writes in a given language.
+pub fn formato_tasa_en(bytes_por_s: f64, idioma: Idioma) -> String {
     const KIB: f64 = 1024.0;
     const MIB: f64 = KIB * 1024.0;
     const GIB: f64 = MIB * 1024.0;
@@ -53,7 +60,7 @@ pub fn formato_tasa(bytes_por_s: f64) -> String {
     } else {
         0.0
     };
-    let coma = |x: f64| format!("{x:.1}").replace('.', ",");
+    let coma = |x: f64| textos::decimal_en(format!("{x:.1}"), idioma);
     let kb = (b / KIB).round();
     if kb < 1000.0 {
         return format!("{kb:.0} KB/s");
@@ -737,6 +744,14 @@ mod tests {
         }
         assert_eq!(formato_tasa(f64::NAN), "0 KB/s");
         assert_eq!(formato_tasa(-5.0), "0 KB/s");
+    }
+
+    #[test]
+    fn en_ingles_la_tasa_lleva_punto_decimal() {
+        let mb = 1024.0 * 1024.0;
+        assert_eq!(formato_tasa_en(12.5 * mb, Idioma::En), "12.5 MB/s");
+        assert_eq!(formato_tasa_en(12.5 * mb, Idioma::Es), "12,5 MB/s");
+        assert_eq!(formato_tasa_en(1.5 * 1024.0 * mb, Idioma::En), "1.5 GB/s");
     }
 
     // A synthetic registry: node id -> (parents, is a driver).

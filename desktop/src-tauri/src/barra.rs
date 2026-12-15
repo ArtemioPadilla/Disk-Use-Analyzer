@@ -2,17 +2,18 @@
 //! VoiceOver label (B10) and a two-line title (B2).
 
 use crate::estado::Estado;
+use crate::textos::{decimal, t, tf};
 
 /// What VoiceOver says for the icon: the free space and how worrying it is,
 /// without opening anything.
 pub fn etiqueta_accesible(libre_gb: f64, estado: Estado) -> String {
-    let cifra = format!("{libre_gb:.1}").replace('.', ",");
+    let cifra = decimal(format!("{libre_gb:.1}"));
     let como = match estado {
-        Estado::Ok => "bien",
-        Estado::Aviso => "aviso",
-        Estado::Critico => "crítico",
+        Estado::Ok => t("bien"),
+        Estado::Aviso => t("aviso"),
+        Estado::Critico => t("crítico"),
     };
-    format!("Disk Use Analyzer: {cifra} GB libres, {como}")
+    tf("Disk Use Analyzer: {} GB libres, {}", &[&cifra, &como])
 }
 
 /// Runs `f` with the tray item's `NSStatusBarButton`, on the main thread.

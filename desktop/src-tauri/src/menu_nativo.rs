@@ -25,10 +25,13 @@ use objc2_foundation::{
 };
 use tauri::{AppHandle, Wry};
 
+use crate::textos::{self, Idioma};
+
 /// The id of the app's only tray icon.
 pub const ID_BANDEJA: &str = "principal";
 
-/// Section titles. Matched by their exact text, on disabled items only.
+/// Section titles, in Spanish. Matched by their exact text in the app's
+/// language, on disabled items only.
 const TITULOS: [&str; 14] = [
     "Disco",
     "Desarrollo",
@@ -95,7 +98,7 @@ pub enum Estilo {
 /// How a row is drawn. Only the top level gets readable disabled rows: in a
 /// submenu, grey still means what it means everywhere else, "not available".
 pub fn clasificar(titulo: &str, habilitado: bool, raiz: bool) -> Estilo {
-    if !habilitado && TITULOS.contains(&titulo) {
+    if !habilitado && es_titulo(titulo, textos::actual()) {
         Estilo::Titulo
     } else if !habilitado && raiz {
         Estilo::Informativo
@@ -104,6 +107,13 @@ pub fn clasificar(titulo: &str, habilitado: bool, raiz: bool) -> Estilo {
     } else {
         Estilo::Normal
     }
+}
+
+/// Whether `texto` is a section title in `idioma`.
+fn es_titulo(texto: &str, idioma: Idioma) -> bool {
+    TITULOS
+        .iter()
+        .any(|&titulo| textos::traducir(titulo, idioma) == texto)
 }
 
 fn atribuido(titulo: &str, estilo: Estilo, fin: f64) -> Option<Retained<NSAttributedString>> {
@@ -385,6 +395,15 @@ mod tests {
     fn los_titulos_de_seccion_solo_cuentan_si_no_son_clicables() {
         assert_eq!(clasificar("Disco", false, true), Estilo::Titulo);
         assert_eq!(clasificar("Disco", true, true), Estilo::Normal);
+    }
+
+    #[test]
+    fn los_titulos_de_seccion_se_reconocen_en_ingles() {
+        assert!(es_titulo("Disk", Idioma::En));
+        assert!(!es_titulo("Disco", Idioma::En));
+        for t in TITULOS {
+            assert!(textos::tiene_ingles(t), "{t}");
+        }
     }
 
     #[test]

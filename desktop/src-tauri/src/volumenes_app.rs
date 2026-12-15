@@ -11,6 +11,7 @@ use tauri::{AppHandle, Wry};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use crate::liberar::{self, Fila};
+use crate::textos::{t, tf};
 use crate::vista::{self, FilaVista, Vista};
 use crate::volumenes::{self, AjustesVolumenes, Pedido, TipoVolumen, Volumen};
 
@@ -42,14 +43,14 @@ impl MenuVolumenes {
             .as_deref()
             .map(AjustesVolumenes::cargar)
             .unwrap_or_default();
-        let submenu = Submenu::new(app, "Volúmenes", true)?;
+        let submenu = Submenu::new(app, t("Volúmenes"), true)?;
         submenu.append(&MenuItem::new(
             app,
-            "Buscando volúmenes…",
+            t("Buscando volúmenes…"),
             false,
             None::<&str>,
         )?)?;
-        let ajustes_sub = Submenu::new(app, "Volúmenes", true)?;
+        let ajustes_sub = Submenu::new(app, t("Volúmenes"), true)?;
         Ok(Self {
             submenu,
             ajustes_sub,
@@ -131,12 +132,12 @@ impl MenuVolumenes {
         let separador = || PredefinedMenuItem::separator(app).and_then(|i| sub.append(&i));
         let _ = check(
             volumenes::ID_EXTERNOS,
-            "Mostrar discos externos",
+            t("Mostrar discos externos"),
             a.externos,
         );
         if !a.vistos.is_empty() {
             let _ = separador();
-            let _ = titulo("Mostrar en el menú y el panel");
+            let _ = titulo(t("Mostrar en el menú y el panel"));
             for (id, nombre) in &a.vistos {
                 let _ = check(
                     &format!("{}mostrar:{id}", volumenes::PREFIJO),
@@ -146,10 +147,10 @@ impl MenuVolumenes {
             }
         }
         let _ = separador();
-        let _ = titulo("Volumen de la barra");
+        let _ = titulo(t("Volumen de la barra"));
         let _ = check(
             volumenes::ID_BARRA_ARRANQUE,
-            "Disco de arranque",
+            t("Disco de arranque"),
             a.barra.is_none(),
         );
         for v in todos
@@ -216,15 +217,15 @@ impl MenuVolumenes {
 fn expulsar_con_confirmacion(app: &AppHandle, v: Volumen) {
     let a = app.clone();
     app.dialog()
-        .message(format!(
+        .message(tf(
             "Cierra antes lo que tengas abierto en «{}». macOS no deja expulsar un disco en uso.",
-            v.nombre
+            &[&v.nombre],
         ))
-        .title(format!("¿Expulsar «{}»?", v.nombre))
+        .title(tf("¿Expulsar «{}»?", &[&v.nombre]))
         .kind(MessageDialogKind::Info)
         .buttons(MessageDialogButtons::OkCancelCustom(
-            "Expulsar".into(),
-            "Cancelar".into(),
+            t("Expulsar").into(),
+            t("Cancelar").into(),
         ))
         .show(move |si| {
             if !si {
@@ -234,11 +235,11 @@ fn expulsar_con_confirmacion(app: &AppHandle, v: Volumen) {
                 #[cfg(target_os = "macos")]
                 let r = volumenes::expulsar(&v.montaje);
                 #[cfg(not(target_os = "macos"))]
-                let r: Result<(), String> = Err("solo en macOS".into());
+                let r: Result<(), String> = Err(t("solo en macOS").into());
                 if let Err(e) = r {
                     a.dialog()
                         .message(e)
-                        .title(format!("No se pudo expulsar «{}»", v.nombre))
+                        .title(tf("No se pudo expulsar «{}»", &[&v.nombre]))
                         .kind(MessageDialogKind::Warning)
                         .show(|_| {});
                 }

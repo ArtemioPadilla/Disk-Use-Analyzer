@@ -42,6 +42,7 @@ pub mod ram;
 pub mod reglas;
 pub mod servidor;
 pub mod smart;
+pub mod textos;
 pub mod vista;
 pub mod volumenes;
 pub mod volumenes_app;
@@ -56,6 +57,7 @@ use liberar::Liberador;
 use muestreo::{Demanda, Despertador, Lector, Muestra, Pestana, Planificador, Ultimas};
 use panel::Panel;
 use servidor::Servidor;
+use textos::{t, tf};
 use vista::Vista;
 
 /// How often the category split is re-measured. It runs `du` over the cache
@@ -108,19 +110,22 @@ fn gb(bytes: u64) -> f64 {
 }
 
 fn cifra(bytes: u64) -> String {
-    format!("{:.1}", gb(bytes)).replace('.', ",")
+    textos::decimal(format!("{:.1}", gb(bytes)))
 }
 
 /// The free figure leads: it's the number that actually drives
 /// `estado::classify`'s thresholds (25 GB / 75 GB), so it's the one that
 /// explains *why* the icon is the color it is.
 fn texto_libre(u: &DiskUsage) -> String {
-    let base = format!("{} GB libres de {} GB", cifra(u.available), cifra(u.total));
+    let base = tf(
+        "{} GB libres de {} GB",
+        &[&cifra(u.available), &cifra(u.total)],
+    );
     // Purgeable space is shown apart, never added to the free figure: like
     // swap, it is disk the user can neither see in Finder nor delete, and
     // macOS gives it back only when it decides to.
     if gb(u.purgeable) >= 1.0 {
-        format!("{base} (+{} GB purgables)", cifra(u.purgeable))
+        tf("{} (+{} GB purgables)", &[&base, &cifra(u.purgeable)])
     } else {
         base
     }
@@ -218,16 +223,16 @@ impl FilasAnalisis {
     fn publicar(&self, corriendo: bool) {
         let libre = self.hay_motor && !corriendo;
         let mut filas = vec![
-            vista::accion("analizar:disco", "Disco completo", libre),
-            vista::accion("analizar:personal", "Carpeta personal", libre),
-            vista::accion("analizar:elegir", "Elegir carpeta…", libre),
+            vista::accion("analizar:disco", t("Disco completo"), libre),
+            vista::accion("analizar:personal", t("Carpeta personal"), libre),
+            vista::accion("analizar:elegir", t("Elegir carpeta…"), libre),
         ];
         if corriendo {
-            filas.push(vista::accion("cancelar", "Cancelar análisis", true));
+            filas.push(vista::accion("cancelar", t("Cancelar análisis"), true));
         }
         filas.push(vista::accion(
             "ultimo_informe",
-            "Ver último resultado",
+            t("Ver último resultado"),
             analisis::ruta_informe().exists(),
         ));
         self.vista.poner_grupo(
@@ -256,7 +261,7 @@ impl FilasAnalisis {
             &self.menu,
             &self.cancelar,
             &self.cancelar_puesta,
-            Some("Cancelar análisis"),
+            Some(t("Cancelar análisis")),
         );
         self.publicar(true);
     }
@@ -306,7 +311,7 @@ fn iniciar_analisis(
         // Says what the report is of: a volume, a folder, the whole disk.
         let _ = filas_fin
             .informe
-            .set_text(format!("Ver último resultado: {nombre_fin}"));
+            .set_text(tf("Ver último resultado: {}", &[&nombre_fin]));
         filas_fin.termina();
         drop(fin);
         menu_nativo::aplicar(&app_fin);
@@ -330,7 +335,7 @@ fn iniciar_analisis(
                 }
                 !*fin
             };
-            poner(&format!("Analizando {nombre}…"), None);
+            poner(&tf("Analizando {}…", &[&nombre]), None);
             std::thread::spawn(move || loop {
                 std::thread::sleep(Duration::from_secs(1));
                 let Some(p) = manager.progreso() else {
@@ -350,7 +355,7 @@ fn iniciar_analisis(
                 p.parar();
             }
             filas.termina();
-            filas.poner_estado(&format!("No se pudo iniciar: {e}"), None);
+            filas.poner_estado(&tf("No se pudo iniciar: {}", &[&e]), None);
             menu_nativo::aplicar(app);
         }
     }
@@ -503,9 +508,9 @@ impl Pintor {
         if self.pausado.load(Ordering::SeqCst) {
             trozos = anillo::atenuar(&trozos);
             titulo = if titulo.is_empty() {
-                "en pausa".into()
+                t("en pausa").into()
             } else {
-                format!("{titulo} · en pausa")
+                tf("{} · en pausa", &[&titulo])
             };
         }
         let voz = barra::etiqueta_accesible(gb(uso.available), estado::classify(*uso));
@@ -746,7 +751,7 @@ fn id_cerrar(app: &procesos::AppDe) -> Option<String> {
 fn poner_vista_procesos(vista: &Vista, iconos: &iconos::Iconos, u: &Ultimas) {
     let mut filas: Vec<vista::FilaVista> = ["disco", "memoria", "cpu"]
         .into_iter()
-        .map(|s| vista::accion(&monitor::id(s), "Abrir Monitor de Actividad", true))
+        .map(|s| vista::accion(&monitor::id(s), t("Abrir Monitor de Actividad"), true))
         .collect();
     let apps = u
         .uso_disco
@@ -764,7 +769,7 @@ fn poner_vista_procesos(vista: &Vista, iconos: &iconos::Iconos, u: &Ultimas) {
         );
     for app in apps {
         if let Some(id) = id_revelar(app, iconos) {
-            filas.push(vista::accion(&id, "Mostrar en Finder", true));
+            filas.push(vista::accion(&id, t("Mostrar en Finder"), true));
         }
     }
     for (app, _) in u
@@ -773,7 +778,7 @@ fn poner_vista_procesos(vista: &Vista, iconos: &iconos::Iconos, u: &Ultimas) {
         .flat_map(|x| x.iter().take(ram::APPS_EN_PANEL))
     {
         if let Some(id) = id_cerrar(app) {
-            filas.push(vista::accion(&id, &format!("Cerrar {}…", app.nombre), true));
+            filas.push(vista::accion(&id, &tf("Cerrar {}…", &[&app.nombre]), true));
         }
     }
     vista.poner_grupo(
@@ -1017,7 +1022,7 @@ fn poner_item_actividad(app: &tauri::AppHandle, si: bool) {
             let (a, b) = item_actividad::lineas(None);
             let creado = TrayIconBuilder::with_id(item_actividad::ID)
                 .title(format!("{a}\n{b}"))
-                .tooltip("Actividad del disco")
+                .tooltip(t("Actividad del disco"))
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click {
                         button: MouseButton::Left,
@@ -1310,7 +1315,7 @@ fn poner_atajo(items: &[CheckMenuItem<tauri::Wry>], elegido: Atajo, en_uso: Opti
     for (item, a) in items.iter().zip(Atajo::TODOS) {
         let _ = item.set_checked(a == elegido);
         let texto = if Some(a) == en_uso {
-            format!("{} (en uso)", a.nombre())
+            tf("{} (en uso)", &[&a.nombre()])
         } else {
             a.nombre().to_string()
         };
@@ -1328,7 +1333,7 @@ fn abrir_menu_nativo(tray: &TrayIcon) {
 
 #[tauri::command]
 fn estado_panel(app: tauri::AppHandle) -> Result<EstadoPanel, String> {
-    estado_actual(&app).ok_or_else(|| "La app aún está arrancando".to_string())
+    estado_actual(&app).ok_or_else(|| t("La app aún está arrancando").to_string())
 }
 
 /// A button of the panel. `id` is the token the panel got; it runs only if it
@@ -1337,10 +1342,10 @@ fn estado_panel(app: tauri::AppHandle) -> Result<EstadoPanel, String> {
 fn accion(app: tauri::AppHandle, id: String) -> Result<(), String> {
     let vista = app
         .try_state::<Arc<Vista>>()
-        .ok_or_else(|| "La app aún está arrancando".to_string())?;
+        .ok_or_else(|| t("La app aún está arrancando").to_string())?;
     let Some(real) = vista::resolver(&vista.foto(), &id) else {
         eprintln!("El panel pidió una acción que el menú no ofrece ahora: {id}");
-        return Err("Esa acción ya no está disponible".into());
+        return Err(t("Esa acción ya no está disponible").into());
     };
     let a = app.clone();
     app.run_on_main_thread(move || despachar(&a, &real))
@@ -1410,15 +1415,15 @@ fn historial_menu(app: &tauri::AppHandle, m: &Arc<Mando>, id: &str) {
     } else if id == "historial:borrar" {
         let historial = Arc::clone(&m.historial);
         app.dialog()
-            .message(
+            .message(t(
                 "Se borran las cifras guardadas de espacio libre, swap y limpiezas. \
                  La app sigue grabando a partir de ahora.",
-            )
-            .title("¿Borrar el historial?")
+            ))
+            .title(t("¿Borrar el historial?"))
             .kind(MessageDialogKind::Warning)
             .buttons(MessageDialogButtons::OkCancelCustom(
-                "Borrar".into(),
-                "Cancelar".into(),
+                t("Borrar").into(),
+                t("Cancelar").into(),
             ))
             .show(move |si| {
                 if si {
@@ -1472,7 +1477,7 @@ fn ajustes_fichero(app: &tauri::AppHandle, m: &Arc<Mando>, que: &str) {
                         return;
                     };
                     if let Err(e) = std::fs::write(&ruta, texto) {
-                        avisar(&a, "No se pudieron exportar los ajustes", e.to_string());
+                        avisar(&a, t("No se pudieron exportar los ajustes"), e.to_string());
                     }
                 });
         }
@@ -1490,23 +1495,23 @@ fn ajustes_fichero(app: &tauri::AppHandle, m: &Arc<Mando>, que: &str) {
                         .and_then(|t| ajustes::importar(&t));
                     let i = match leido {
                         Ok(i) => i,
-                        Err(e) => return avisar(&a, "No se pudieron importar los ajustes", e),
+                        Err(e) => return avisar(&a, t("No se pudieron importar los ajustes"), e),
                     };
-                    let mut texto = "La app se reinicia para aplicarlos.".to_string();
+                    let mut texto = t("La app se reinicia para aplicarlos.").to_string();
                     if !i.desconocidas.is_empty() {
-                        texto.push_str(&format!(
+                        texto.push_str(&tf(
                             "\n\nEsta versión no conoce y deja fuera: {}.",
-                            i.desconocidas.join(", ")
+                            &[&i.desconocidas.join(", ")],
                         ));
                     }
                     let a2 = a.clone();
                     a.dialog()
                         .message(texto)
-                        .title("¿Importar estos ajustes?")
+                        .title(t("¿Importar estos ajustes?"))
                         .kind(MessageDialogKind::Info)
                         .buttons(MessageDialogButtons::OkCancelCustom(
-                            "Importar y reiniciar".into(),
-                            "Cancelar".into(),
+                            t("Importar y reiniciar").into(),
+                            t("Cancelar").into(),
                         ))
                         .show(move |si| {
                             if !si {
@@ -1534,7 +1539,7 @@ fn ajustes_fichero(app: &tauri::AppHandle, m: &Arc<Mando>, que: &str) {
                                 }
                             }
                             match error {
-                                Some(e) => avisar(&a2, "No se pudieron importar los ajustes", e),
+                                Some(e) => avisar(&a2, t("No se pudieron importar los ajustes"), e),
                                 None => reiniciar(),
                             }
                         });
@@ -1542,15 +1547,15 @@ fn ajustes_fichero(app: &tauri::AppHandle, m: &Arc<Mando>, que: &str) {
         }
         "restablecer" => {
             app.dialog()
-                .message(
+                .message(t(
                     "Vuelven los valores de fábrica: etiqueta, colores, intervalo, volúmenes \
                      y avisos. El historial se conserva. La app se reinicia.",
-                )
-                .title("¿Restablecer los ajustes?")
+                ))
+                .title(t("¿Restablecer los ajustes?"))
                 .kind(MessageDialogKind::Warning)
                 .buttons(MessageDialogButtons::OkCancelCustom(
-                    "Restablecer".into(),
-                    "Cancelar".into(),
+                    t("Restablecer").into(),
+                    t("Cancelar").into(),
                 ))
                 .show(move |si| {
                     if !si {
@@ -1630,8 +1635,11 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
             .unwrap_or(Etiqueta::TODAS.len());
         let inicial = actuales.plantilla().to_string();
         match dialogo::pedir_texto(
-            "Etiqueta personalizada",
-            &format!("Lo que se ve junto al anillo.\n\n{}", plantilla::ayuda()),
+            t("Etiqueta personalizada"),
+            &tf(
+                "Lo que se ve junto al anillo.\n\n{}",
+                &[&plantilla::ayuda()],
+            ),
             &inicial.replace('\n', "\\n"),
         ) {
             Some(t) => {
@@ -1656,9 +1664,11 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
             .position(|p| *p == actuales.paleta)
             .unwrap_or(PaletaId::TODAS.len());
         let pedido = dialogo::pedir_texto(
-            "Colores personalizados",
-            "Cuatro colores en hexadecimal, separados por espacios, en este orden: \
-             Docker, cachés, tus archivos, sistema y otros.",
+            t("Colores personalizados"),
+            t(
+                "Cuatro colores en hexadecimal, separados por espacios, en este orden: \
+               Docker, cachés, tus archivos, sistema y otros.",
+            ),
             &actuales.colores().a_texto(),
         );
         match pedido.as_deref().map(ajustes::Colores::de_texto) {
@@ -1671,8 +1681,10 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
             Some(None) => {
                 marcar_uno(&m.paleta_items, antes);
                 app.dialog()
-                    .message("Escribe cuatro colores como #0a84ff, separados por espacios.")
-                    .title("Esos colores no se entienden")
+                    .message(t(
+                        "Escribe cuatro colores como #0a84ff, separados por espacios.",
+                    ))
+                    .title(t("Esos colores no se entienden"))
                     .kind(MessageDialogKind::Warning)
                     .show(|_| {});
                 return;
@@ -1859,18 +1871,18 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
         // el ítem lo dice en vez de parecer que el clic no
         // hizo nada.
         let volver = m.abrir_item.clone();
-        let _ = m.abrir_item.set_text("Arrancando el analizador…");
+        let _ = m.abrir_item.set_text(t("Arrancando el analizador…"));
         let _ = m.abrir_item.set_enabled(false);
         m.servidor.abrir(m.motor_web.as_ref(), move |resultado| {
             let _ = volver.set_enabled(true);
             match resultado {
                 Ok(url) => {
-                    let _ = volver.set_text("Abrir analizador completo");
+                    let _ = volver.set_text(t("Abrir analizador completo"));
                     let _ =
                         tauri_plugin_opener::open_url(liberar::url_en(&url, &pagina), None::<&str>);
                 }
                 Err(e) => {
-                    let _ = volver.set_text(format!("No se pudo abrir: {e}"));
+                    let _ = volver.set_text(tf("No se pudo abrir: {}", &[&e]));
                 }
             }
         });
@@ -1888,29 +1900,29 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
     } else if let Some(que) = id.strip_prefix(liberar::PREFIJO_CERRAR) {
         let que = que.to_string();
         app.dialog()
-            .message(
+            .message(t(
                 "Se cierra como si eligieras Salir: te preguntará si quieres \
                      guardar lo que tengas abierto.\n\nEl swap puede tardar en \
                      bajar. Si no baja, solo se libera al reiniciar.",
-            )
-            .title(format!("¿Cerrar {que}?"))
+            ))
+            .title(tf("¿Cerrar {}?", &[&que]))
             .kind(MessageDialogKind::Warning)
             .buttons(MessageDialogButtons::OkCancelCustom(
-                "Cerrar".into(),
-                "Cancelar".into(),
+                t("Cerrar").into(),
+                t("Cancelar").into(),
             ))
             .show(move |acepta| {
                 if acepta && !memoria::cerrar(&que) {
                     notificar::enviar(
                         empaquetada,
-                        &format!("No se pudo cerrar {que}"),
-                        "Puede que ya estuviera cerrada.",
+                        &tf("No se pudo cerrar {}", &[&que]),
+                        t("Puede que ya estuviera cerrada."),
                     );
                 }
             });
     } else if id == "cancelar" {
         if m.manager.cancel() {
-            let _ = m.filas_analisis.cancelar.set_text("Cancelando…");
+            let _ = m.filas_analisis.cancelar.set_text(t("Cancelando…"));
             let _ = m.filas_analisis.cancelar.set_enabled(false);
         }
     } else if id == "ultimo_informe" {
@@ -1922,7 +1934,7 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
             &m.filas_analisis,
             &m.liberador,
             std::path::Path::new(analisis::RUTA_DISCO),
-            "disco completo",
+            t("disco completo"),
         );
     } else if id == "analizar:personal" {
         let home = std::env::var("HOME").unwrap_or_default();
@@ -1932,7 +1944,7 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
             &m.filas_analisis,
             &m.liberador,
             std::path::Path::new(&home),
-            "carpeta personal",
+            t("carpeta personal"),
         );
     } else if id == "analizar:elegir" {
         let (app, manager, filas, liberador) = (
@@ -1983,6 +1995,9 @@ pub fn run() {
             abrir_menu
         ])
         .setup(|app| {
+            // First of all: every text below is built in this language, and
+            // the menu ids are the same in both.
+            textos::poner(textos::del_sistema());
             app.manage(Arc::new(iconos::Iconos::default()));
             // A menu bar app must not appear in the Dock or Cmd+Tab.
             #[cfg(target_os = "macos")]
@@ -2006,7 +2021,7 @@ pub fn run() {
                 lectura_inicial
                     .as_ref()
                     .map(texto_libre)
-                    .unwrap_or_else(|| "Libre: no disponible".to_string()),
+                    .unwrap_or_else(|| t("Libre: no disponible").to_string()),
                 false,
                 None::<&str>,
             )?;
@@ -2015,7 +2030,7 @@ pub fn run() {
                 .map(|c| {
                     Submenu::with_id_and_icon(
                         app,
-                        format!("categoria:{}", c.nombre()),
+                        c.id_menu(),
                         format!("{}\t…", c.nombre()),
                         true,
                         icono_punto(*c, &ajustes_iniciales.colores()),
@@ -2024,42 +2039,42 @@ pub fn run() {
                 })
                 .collect::<tauri::Result<_>>()?;
             let titulo = |t: &str| MenuItem::new(app, t, false, None::<&str>);
-            let titulo_disco = titulo("Disco")?;
-            let titulo_memoria = titulo("Memoria")?;
-            let titulo_analisis = titulo("Análisis")?;
+            let titulo_disco = titulo(t("Disco"))?;
+            let titulo_memoria = titulo(t("Memoria"))?;
+            let titulo_analisis = titulo(t("Análisis"))?;
             let detalle_item = MenuItem::new(app, "", false, None::<&str>)?;
             let cancelar_item =
-                MenuItem::with_id(app, "cancelar", "Cancelar análisis", true, None::<&str>)?;
+                MenuItem::with_id(app, "cancelar", t("Cancelar análisis"), true, None::<&str>)?;
             let informe_item = MenuItem::with_id(
                 app,
                 "ultimo_informe",
-                "Ver último resultado",
+                t("Ver último resultado"),
                 analisis::ruta_informe().exists(),
                 None::<&str>,
             )?;
             let analizar_menu = Submenu::with_items(
                 app,
-                "Analizar",
+                t("Analizar"),
                 true,
                 &[
                     &MenuItem::with_id(
                         app,
                         "analizar:disco",
-                        "Disco completo",
+                        t("Disco completo"),
                         true,
                         Some("Cmd+R"),
                     )?,
                     &MenuItem::with_id(
                         app,
                         "analizar:personal",
-                        "Carpeta personal",
+                        t("Carpeta personal"),
                         true,
                         None::<&str>,
                     )?,
                     &MenuItem::with_id(
                         app,
                         "analizar:elegir",
-                        "Elegir carpeta…",
+                        t("Elegir carpeta…"),
                         true,
                         None::<&str>,
                     )?,
@@ -2067,12 +2082,17 @@ pub fn run() {
                     &informe_item,
                 ],
             )?;
-            let estado_analisis_item =
-                MenuItem::with_id(app, ID_ESTADO, "Sin análisis reciente", false, None::<&str>)?;
+            let estado_analisis_item = MenuItem::with_id(
+                app,
+                ID_ESTADO,
+                t("Sin análisis reciente"),
+                false,
+                None::<&str>,
+            )?;
             let abrir_item = MenuItem::with_id(
                 app,
                 "abrir",
-                "Abrir analizador completo",
+                t("Abrir analizador completo"),
                 true,
                 Some("Cmd+O"),
             )?;
@@ -2105,7 +2125,7 @@ pub fn run() {
             let arranque_item = CheckMenuItem::with_id(
                 app,
                 "arranque",
-                "Abrir al iniciar sesión",
+                t("Abrir al iniciar sesión"),
                 empaquetada,
                 arranque_activo,
                 None::<&str>,
@@ -2116,7 +2136,7 @@ pub fn run() {
             let quit_item = MenuItem::with_id(
                 app,
                 "quit",
-                "Salir de Disk Use Analyzer",
+                t("Salir de Disk Use Analyzer"),
                 true,
                 Some("Cmd+Q"),
             )?;
@@ -2162,7 +2182,7 @@ pub fn run() {
             paleta_items.push(CheckMenuItem::with_id(
                 app,
                 "paleta:personalizados",
-                "Personalizados…",
+                t("Personalizados…"),
                 true,
                 ajustes_iniciales.paleta == PaletaId::Personalizada,
                 None::<&str>,
@@ -2170,7 +2190,7 @@ pub fn run() {
             let tono_item = CheckMenuItem::with_id(
                 app,
                 "tono",
-                "Tono según estado",
+                t("Tono según estado"),
                 true,
                 ajustes_iniciales.tono_estado,
                 None::<&str>,
@@ -2178,21 +2198,21 @@ pub fn run() {
             let sep_paleta = PredefinedMenuItem::separator(app)?;
             let etiqueta_menu = Submenu::with_items(
                 app,
-                "Mostrar junto al icono",
+                t("Mostrar junto al icono"),
                 true,
                 &como_menu(&etiqueta_items),
             )?;
             let mut filas_paleta = como_menu(&paleta_items);
             filas_paleta.extend([&sep_paleta as &dyn IsMenuItem<tauri::Wry>, &tono_item]);
-            let paleta_menu = Submenu::with_items(app, "Colores", true, &filas_paleta)?;
-            let titulo_desarrollo = titulo("Desarrollo")?;
-            let proyectos_menu = Submenu::new(app, "Proyectos\t…", true)?;
+            let paleta_menu = Submenu::with_items(app, t("Colores"), true, &filas_paleta)?;
+            let titulo_desarrollo = titulo(t("Desarrollo"))?;
+            let proyectos_menu = Submenu::new(app, format!("{}\t…", t("Proyectos")), true)?;
             let worktrees_menu = Submenu::new(app, "Worktrees\t…", true)?;
-            let ambientes_menu = Submenu::new(app, "Ambientes\t…", true)?;
+            let ambientes_menu = Submenu::new(app, format!("{}\t…", t("Ambientes")), true)?;
             let seguro_item = MenuItem::with_id(
                 app,
                 format!("{}{}", liberar::PREFIJO, liberar::TODO),
-                "Midiendo lo que se puede liberar…",
+                t("Midiendo lo que se puede liberar…"),
                 false,
                 None::<&str>,
             )?;
@@ -2209,7 +2229,7 @@ pub fn run() {
             let historial_item = CheckMenuItem::with_id(
                 app,
                 "historial:guardar",
-                "Guardar historial",
+                t("Guardar historial"),
                 true,
                 ajustes_iniciales.historial,
                 None::<&str>,
@@ -2221,7 +2241,7 @@ pub fn run() {
                     CheckMenuItem::with_id(
                         app,
                         format!("historial:dias:{i}"),
-                        format!("Conservar {d} días"),
+                        tf("Conservar {} días", &[d]),
                         true,
                         *d == ajustes_iniciales.dias_historial,
                         None::<&str>,
@@ -2231,7 +2251,7 @@ pub fn run() {
             let borrar_historial_item = MenuItem::with_id(
                 app,
                 "historial:borrar",
-                "Borrar historial…",
+                t("Borrar historial…"),
                 true,
                 None::<&str>,
             )?;
@@ -2241,15 +2261,15 @@ pub fn run() {
             filas_historial.extend(como_menu(&dias_items));
             let sep_historial2 = PredefinedMenuItem::separator(app)?;
             let ver_historial_item =
-                MenuItem::with_id(app, ID_MONITOR, "Ver historial…", true, None::<&str>)?;
+                MenuItem::with_id(app, ID_MONITOR, t("Ver historial…"), true, None::<&str>)?;
             filas_historial.extend([
                 &sep_historial2 as &dyn IsMenuItem<tauri::Wry>,
                 &ver_historial_item,
                 &borrar_historial_item,
             ]);
-            let historial_menu = Submenu::with_items(app, "Historial", true, &filas_historial)?;
+            let historial_menu = Submenu::with_items(app, t("Historial"), true, &filas_historial)?;
             let reglas_item =
-                MenuItem::with_id(app, ID_REGLAS, "Reglas de aviso…", true, None::<&str>)?;
+                MenuItem::with_id(app, ID_REGLAS, t("Reglas de aviso…"), true, None::<&str>)?;
             let intervalo_items = ajustes::INTERVALOS
                 .iter()
                 .enumerate()
@@ -2264,8 +2284,12 @@ pub fn run() {
                     )
                 })
                 .collect::<tauri::Result<Vec<_>>>()?;
-            let intervalo_menu =
-                Submenu::with_items(app, "Actualizar cada", true, &como_menu(&intervalo_items))?;
+            let intervalo_menu = Submenu::with_items(
+                app,
+                t("Actualizar cada"),
+                true,
+                &como_menu(&intervalo_items),
+            )?;
             let atajo_items = Atajo::TODOS
                 .iter()
                 .enumerate()
@@ -2282,17 +2306,17 @@ pub fn run() {
                 .collect::<tauri::Result<Vec<_>>>()?;
             let atajo_menu = Submenu::with_items(
                 app,
-                "Atajo para abrir el panel",
+                t("Atajo para abrir el panel"),
                 true,
                 &como_menu(&atajo_items),
             )?;
             let secciones_items = primera_vez::SECCIONES
                 .iter()
-                .map(|(clave, texto)| {
+                .map(|&(clave, texto)| {
                     CheckMenuItem::with_id(
                         app,
                         format!("{}{clave}", primera_vez::PREFIJO_SECCION),
-                        *texto,
+                        t(texto),
                         true,
                         primera_vez::seccion(&ajustes_iniciales.secciones, clave).unwrap_or(true),
                         None::<&str>,
@@ -2300,11 +2324,11 @@ pub fn run() {
                 })
                 .collect::<tauri::Result<Vec<_>>>()?;
             let secciones_menu =
-                Submenu::with_items(app, "Secciones", true, &como_menu(&secciones_items))?;
+                Submenu::with_items(app, t("Secciones"), true, &como_menu(&secciones_items))?;
             let actividad_item = CheckMenuItem::with_id(
                 app,
                 "actividad_barra",
-                "Mostrar actividad en la barra",
+                t("Mostrar actividad en la barra"),
                 true,
                 ajustes_iniciales.actividad_en_barra,
                 None::<&str>,
@@ -2312,7 +2336,7 @@ pub fn run() {
             let pausa_item = CheckMenuItem::with_id(
                 app,
                 "pausa",
-                "Pausar mediciones",
+                t("Pausar mediciones"),
                 true,
                 false,
                 None::<&str>,
@@ -2320,21 +2344,21 @@ pub fn run() {
             let exportar_item = MenuItem::with_id(
                 app,
                 "ajustes:exportar",
-                "Exportar ajustes…",
+                t("Exportar ajustes…"),
                 true,
                 None::<&str>,
             )?;
             let importar_item = MenuItem::with_id(
                 app,
                 "ajustes:importar",
-                "Importar ajustes…",
+                t("Importar ajustes…"),
                 true,
                 None::<&str>,
             )?;
             let restablecer_item = MenuItem::with_id(
                 app,
                 "ajustes:restablecer",
-                "Restablecer ajustes…",
+                t("Restablecer ajustes…"),
                 true,
                 None::<&str>,
             )?;
@@ -2346,7 +2370,7 @@ pub fn run() {
             app.manage(Arc::clone(&menu_volumenes));
             let ajustes_menu = Submenu::with_items(
                 app,
-                "Ajustes",
+                t("Ajustes"),
                 true,
                 &[
                     &etiqueta_menu,
@@ -2458,14 +2482,15 @@ pub fn run() {
             // opción está apagada.
             if !hay_motor {
                 let _ = analizar_menu.set_enabled(false);
-                let _ = estado_analisis_item.set_text("Motor de análisis no encontrado");
+                let _ = estado_analisis_item.set_text(t("Motor de análisis no encontrado"));
             } else if !analisis::hay_acceso_total_al_disco() {
                 // Decirlo al arrancar y no al terminar: el escaneo del disco
                 // completo tarda un par de minutos, y hacer esperar todo eso
                 // para anunciar un permiso que falta desde el principio es
                 // gratuito.
-                let _ = estado_analisis_item
-                    .set_text("Sin acceso total al disco: el análisis saldrá incompleto");
+                let _ = estado_analisis_item.set_text(t(
+                    "Sin acceso total al disco: el análisis saldrá incompleto",
+                ));
             }
 
             // Left click opens the panel; the menu stays on right click.
@@ -2509,9 +2534,9 @@ pub fn run() {
                     // The first enabled one is the panel's footer button; the
                     // monitor is offered here so the history chart can open it.
                     filas: vec![
-                        vista::accion("abrir", "Abrir analizador completo", true),
-                        vista::accion(ID_MONITOR, "Ver historial…", true),
-                        vista::accion(ID_REGLAS, "Reglas de aviso…", true),
+                        vista::accion("abrir", t("Abrir analizador completo"), true),
+                        vista::accion(ID_MONITOR, t("Ver historial…"), true),
+                        vista::accion(ID_REGLAS, t("Reglas de aviso…"), true),
                     ],
                     ..vista::GrupoVista::default()
                 },
@@ -2935,7 +2960,7 @@ pub fn run() {
                         if !historial_roto && historial.roto() {
                             // Said once, where the setting is.
                             historial_roto = true;
-                            let _ = historial_item.set_text("Guardar historial (no disponible)");
+                            let _ = historial_item.set_text(t("Guardar historial (no disponible)"));
                             let _ = historial_item.set_enabled(false);
                         }
                         menu_nativo::aplicar(&app_poller);

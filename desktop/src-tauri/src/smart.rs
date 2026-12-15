@@ -13,6 +13,8 @@
 //! makes `leer` return `None` ("this disk does not report its health"), every
 //! object is released by a guard on every path, and nothing panics.
 
+use crate::textos::t;
+
 /// The NVMe "SMART / Health Information" log page (log identifier 02h), as
 /// the controller returns it: 512 bytes, multi-byte fields little-endian.
 ///
@@ -121,16 +123,16 @@ impl AvisosNvme {
     }
 }
 
-/// The meaning of one warning bit, in Spanish, lower case. It says what the
-/// disk reports, never that the disk is going to fail.
+/// The meaning of one warning bit, lower case. It says what the disk
+/// reports, never that the disk is going to fail.
 pub fn texto_aviso(bit: u8) -> &'static str {
     match bit {
-        AvisosNvme::REPUESTO => "queda poco espacio de reserva",
-        AvisosNvme::TEMPERATURA => "su temperatura ha pasado del límite",
-        AvisosNvme::FIABILIDAD => "su fiabilidad ha bajado por errores internos",
-        AvisosNvme::SOLO_LECTURA => "se ha puesto en modo de solo lectura",
-        AvisosNvme::RESPALDO => "ha fallado su memoria de respaldo",
-        _ => "un aviso que esta app no sabe describir",
+        AvisosNvme::REPUESTO => t("queda poco espacio de reserva"),
+        AvisosNvme::TEMPERATURA => t("su temperatura ha pasado del límite"),
+        AvisosNvme::FIABILIDAD => t("su fiabilidad ha bajado por errores internos"),
+        AvisosNvme::SOLO_LECTURA => t("se ha puesto en modo de solo lectura"),
+        AvisosNvme::RESPALDO => t("ha fallado su memoria de respaldo"),
+        _ => t("un aviso que esta app no sabe describir"),
     }
 }
 

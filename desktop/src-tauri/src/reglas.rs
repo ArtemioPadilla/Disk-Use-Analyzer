@@ -22,6 +22,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::textos::{t, tf};
+
 /// Format version this build reads and writes.
 pub const VERSION: u32 = 1;
 /// The file name, fixed: the web server writes exactly this name and nothing else.
@@ -707,6 +709,15 @@ impl Evaluador {
     }
 }
 
+/// A figure with one decimal, and with none.
+fn uno(v: f64) -> String {
+    format!("{v:.1}")
+}
+
+fn cero(v: f64) -> String {
+    format!("{v:.0}")
+}
+
 fn minutos_texto(minutos: u32) -> String {
     if minutos.is_multiple_of(60) {
         format!("{} h", minutos / 60)
@@ -717,14 +728,19 @@ fn minutos_texto(minutos: u32) -> String {
 
 fn dias_texto(dias: f64) -> String {
     if dias < 1.0 {
-        "menos de un día".to_string()
+        t("menos de un día").to_string()
     } else {
         let n = dias.round() as u64;
-        format!("~{n} {}", if n == 1 { "día" } else { "días" })
+        if n == 1 {
+            tf("~{} día", &[&n])
+        } else {
+            tf("~{} días", &[&n])
+        }
     }
 }
 
-/// Title and body of the alert, in Spanish.
+/// Title and body of the alert, in the app's language. Figures keep the point
+/// they have always had here, also in Spanish.
 ///
 /// `swap` is the swap size in GB and the app holding most of it, when that is
 /// large enough to matter. It is the one cause of a full disk that deleting
@@ -734,78 +750,85 @@ pub fn texto(a: &Aviso, swap: Option<(f64, &str)>) -> (String, String) {
     let nombre = a.volumen.as_deref();
     let (titulo, mut cuerpo, nombra_swap) = match (&a.metrica, nombre) {
         (Metrica::LibreGbMenorQue, None) if a.critica => (
-            format!("Disco casi lleno: quedan {:.1} GB", a.valor),
-            "macOS empezará a fallar al guardar archivos y al actualizarse.".to_string(),
+            tf("Disco casi lleno: quedan {} GB", &[&uno(a.valor)]),
+            t("macOS empezará a fallar al guardar archivos y al actualizarse.").to_string(),
             true,
         ),
         (Metrica::LibreGbMenorQue, None) => (
-            format!("Queda poco espacio: {:.1} GB libres", a.valor),
-            "Conviene liberar espacio antes de que se llene.".to_string(),
+            tf("Queda poco espacio: {} GB libres", &[&uno(a.valor)]),
+            t("Conviene liberar espacio antes de que se llene.").to_string(),
             true,
         ),
         (Metrica::LibreGbMenorQue, Some(n)) => (
             if a.critica {
-                format!("«{n}» casi lleno: quedan {:.1} GB", a.valor)
+                tf("«{}» casi lleno: quedan {} GB", &[&n, &uno(a.valor)])
             } else {
-                format!("Queda poco espacio en «{n}»: {:.1} GB libres", a.valor)
+                tf(
+                    "Queda poco espacio en «{}»: {} GB libres",
+                    &[&n, &uno(a.valor)],
+                )
             },
-            "Conviene liberar espacio antes de que se llene.".to_string(),
+            t("Conviene liberar espacio antes de que se llene.").to_string(),
             false,
         ),
         (Metrica::UsadoPctMayorQue, n) => (
             match n {
-                Some(n) => format!("«{n}» está al {:.0} %", a.valor),
-                None => format!("El disco está al {:.0} %", a.valor),
+                Some(n) => tf("«{}» está al {} %", &[&n, &cero(a.valor)]),
+                None => tf("El disco está al {} %", &[&cero(a.valor)]),
             },
-            format!("Has pasado el {:.0} % que pusiste en tus avisos.", a.umbral),
+            tf(
+                "Has pasado el {} % que pusiste en tus avisos.",
+                &[&cero(a.umbral)],
+            ),
             n.is_none(),
         ),
         (Metrica::SwapGbMayorQue, _) => {
-            let mut c = format!("Supera los {:.1} GB de tu aviso.", a.umbral);
+            let mut c = tf("Supera los {} GB de tu aviso.", &[&uno(a.umbral)]);
             if let Some((_, app)) = swap {
-                c.push_str(&format!(
-                    " Lo retiene {app}: cerrar o reiniciar esa app lo libera."
+                c.push_str(&tf(
+                    " Lo retiene {}: cerrar o reiniciar esa app lo libera.",
+                    &[&app],
                 ));
             }
-            (format!("El swap ocupa {:.1} GB", a.valor), c, false)
+            (tf("El swap ocupa {} GB", &[&uno(a.valor)]), c, false)
         }
         (Metrica::PresionAlMenos, _) => (
             if a.valor >= f64::from(PRESION_CRITICA) {
-                "Presión de memoria crítica".to_string()
+                t("Presión de memoria crítica").to_string()
             } else {
-                "Presión de memoria alta".to_string()
+                t("Presión de memoria alta").to_string()
             },
-            "macOS está comprimiendo memoria y usando swap: cerrar apps que no uses lo alivia."
+            t("macOS está comprimiendo memoria y usando swap: cerrar apps que no uses lo alivia.")
                 .to_string(),
             false,
         ),
         (Metrica::SaludDisco, _) => (
-            "El disco informa de un problema".to_string(),
-            "Haz una copia de seguridad.".to_string(),
+            t("El disco informa de un problema").to_string(),
+            t("Haz una copia de seguridad.").to_string(),
             false,
         ),
         (Metrica::Crecimiento { minutos }, _) => (
-            format!(
-                "El disco perdió {:.1} GB en {}",
-                a.valor,
-                minutos_texto(*minutos)
+            tf(
+                "El disco perdió {} GB en {}",
+                &[&uno(a.valor), &minutos_texto(*minutos)],
             ),
-            "Algo está escribiendo mucho: el panel muestra qué app usa el disco.".to_string(),
+            t("Algo está escribiendo mucho: el panel muestra qué app usa el disco.").to_string(),
             false,
         ),
         (Metrica::LlenoEnDiasMenorQue, _) => (
-            format!(
+            tf(
                 "Al ritmo actual, el disco se llena en {}",
-                dias_texto(a.valor)
+                &[&dias_texto(a.valor)],
             ),
-            "Conviene liberar espacio antes de que se llene.".to_string(),
+            t("Conviene liberar espacio antes de que se llene.").to_string(),
             false,
         ),
     };
     if nombra_swap {
         if let Some((gb, app)) = swap {
-            cuerpo.push_str(&format!(
-                " El swap ocupa {gb:.1} GB y lo retiene {app}: cerrar o reiniciar esa app lo libera."
+            cuerpo.push_str(&tf(
+                " El swap ocupa {} GB y lo retiene {}: cerrar o reiniciar esa app lo libera.",
+                &[&uno(gb), &app],
             ));
         }
     }

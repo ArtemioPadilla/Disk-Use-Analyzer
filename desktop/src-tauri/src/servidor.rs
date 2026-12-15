@@ -27,6 +27,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::analisis::Motor;
+use crate::textos::{t, tf};
 
 const HOST: &str = "127.0.0.1";
 /// Cuánto se espera a que el servidor acepte conexiones. Arrancar FastAPI y
@@ -64,10 +65,10 @@ fn acepta(puerto: u16) -> bool {
 /// lo ve el usuario: fijarlo solo servía para chocar.
 fn puerto_libre() -> Result<u16, String> {
     let l = std::net::TcpListener::bind(("127.0.0.1", 0))
-        .map_err(|e| format!("no se pudo pedir un puerto libre: {e}"))?;
+        .map_err(|e| tf("no se pudo pedir un puerto libre: {}", &[&e]))?;
     let p = l
         .local_addr()
-        .map_err(|e| format!("no se pudo leer el puerto asignado: {e}"))?
+        .map_err(|e| tf("no se pudo leer el puerto asignado: {}", &[&e]))?
         .port();
     drop(l);
     Ok(p)
@@ -82,7 +83,7 @@ fn token_nuevo() -> Result<String, String> {
     let mut bytes = [0u8; 16];
     std::fs::File::open("/dev/urandom")
         .and_then(|mut f| f.read_exact(&mut bytes))
-        .map_err(|e| format!("no se pudo generar el token: {e}"))?;
+        .map_err(|e| tf("no se pudo generar el token: {}", &[&e]))?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
@@ -165,9 +166,8 @@ impl Servidor {
 
         // Sin motor empaquetado no hay servidor que arrancar.
         let Some(motor) = motor else {
-            al_terminar(Err(
-                "no hay servidor que abrir: falta el motor empaquetado".to_string()
-            ));
+            let e = t("no hay servidor que abrir: falta el motor empaquetado");
+            al_terminar(Err(e.to_string()));
             return;
         };
 
@@ -187,7 +187,8 @@ impl Servidor {
         };
         let script = motor.cwd().join("disk_analyzer_web.py");
         if !script.is_file() {
-            al_terminar(Err("el motor empaquetado no trae el servidor web".to_string()));
+            let e = t("el motor empaquetado no trae el servidor web");
+            al_terminar(Err(e.to_string()));
             return;
         }
 
@@ -216,7 +217,7 @@ impl Servidor {
         let mut child = match cmd.spawn() {
             Ok(c) => c,
             Err(e) => {
-                al_terminar(Err(format!("no se pudo arrancar el servidor: {e}")));
+                al_terminar(Err(tf("no se pudo arrancar el servidor: {}", &[&e])));
                 return;
             }
         };
@@ -262,7 +263,7 @@ impl Servidor {
             // No llegó a escuchar: se recoge para no dejar un proceso a medias.
             servidor.matar(pid);
             *servidor.instancia.lock().unwrap() = None;
-            al_terminar(Err("el servidor no llegó a arrancar".to_string()));
+            al_terminar(Err(t("el servidor no llegó a arrancar").to_string()));
         });
     }
 

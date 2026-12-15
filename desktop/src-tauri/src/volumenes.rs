@@ -23,6 +23,7 @@ use crate::categorias::tamano;
 pub use crate::estado_panel::TipoVolumen;
 use crate::estado_panel::{accion_panel, id_panel, VolumenPanel};
 use crate::muestreo::{Demanda, Lector, Muestra};
+use crate::textos::{t, tf};
 use crate::vista::{self, AccionVista, FilaVista, Foto, GrupoVista};
 
 /// Flags of `statfs.f_flags` on macOS (`sys/mount.h`), copied so the pure
@@ -147,7 +148,7 @@ pub fn nombre_de(desc: &Descripcion, montaje: &Path) -> String {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
         })
-        .unwrap_or_else(|| "Disco".to_string())
+        .unwrap_or_else(|| t("Disco").to_string())
 }
 
 /// `/dev/disk3s1` → `disk3s1`.
@@ -293,11 +294,11 @@ impl AjustesVolumenes {
 /// in both, so the panel can only ask for what the menu offers.
 pub fn acciones(v: &Volumen, hay_motor: bool) -> Vec<FilaVista> {
     let mut f = vec![
-        vista::accion(&id_abrir(v), "Abrir en Finder", true),
-        vista::accion(&id_analizar(v), "Analizar", hay_motor),
+        vista::accion(&id_abrir(v), t("Abrir en Finder"), true),
+        vista::accion(&id_analizar(v), t("Analizar"), hay_motor),
     ];
     if v.expulsable {
-        f.push(vista::accion(&id_expulsar(v), "Expulsar…", true));
+        f.push(vista::accion(&id_expulsar(v), t("Expulsar…"), true));
     }
     f
 }
@@ -317,7 +318,7 @@ pub fn grupo(visibles: &[&Volumen], hay_motor: bool) -> GrupoVista {
         filas.extend(acciones(v, hay_motor));
     }
     GrupoVista {
-        titulo: "Volúmenes".into(),
+        titulo: t("Volúmenes").into(),
         filas,
         ..GrupoVista::default()
     }
@@ -325,9 +326,9 @@ pub fn grupo(visibles: &[&Volumen], hay_motor: bool) -> GrupoVista {
 
 pub fn texto_libre(v: &Volumen) -> String {
     if v.sin_respuesta {
-        "sin respuesta".into()
+        t("sin respuesta").into()
     } else {
-        format!("{} libres de {}", tamano(v.libre), tamano(v.total))
+        tf("{} libres de {}", &[&tamano(v.libre), &tamano(v.total)])
     }
 }
 

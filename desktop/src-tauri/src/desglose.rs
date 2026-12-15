@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::categorias::{du, tamano};
+use crate::textos::t;
 
 /// A measured part, and the folders it adds up.
 #[derive(Debug, Clone, PartialEq)]
@@ -122,15 +123,15 @@ pub fn medir(acceso_total: bool) -> Vec<Parte> {
     let plan = plan(&casa, acceso_total);
     let mut partes = vec![
         Parte {
-            nombre: "Aplicaciones",
+            nombre: t("Aplicaciones"),
             bytes: du(&plan.aplicaciones),
         },
         Parte {
-            nombre: "Herramientas de desarrollo",
+            nombre: t("Herramientas de desarrollo"),
             bytes: du(&plan.herramientas),
         },
         Parte {
-            nombre: "/Library y /private/var",
+            nombre: t("/Library y /private/var"),
             bytes: du(&plan.sistema),
         },
     ];
@@ -139,11 +140,11 @@ pub fn medir(acceso_total: bool) -> Vec<Parte> {
         let todo = du(std::slice::from_ref(&b.todo));
         let fuera = du(&b.ya_contado) + correo;
         partes.push(Parte {
-            nombre: "Datos de apps",
+            nombre: t("Datos de apps"),
             bytes: todo.saturating_sub(fuera),
         });
         partes.push(Parte {
-            nombre: "Mail y Mensajes",
+            nombre: t("Mail y Mensajes"),
             bytes: correo,
         });
     }
@@ -172,10 +173,10 @@ pub fn filas(partes: &[Parte], resto: u64, acceso_total: bool) -> Vec<String> {
         .collect();
     let sin_medir = resto.saturating_sub(medido);
     if sin_medir > 0 {
-        out.push(format!("Sin medir\t{}", tamano(sin_medir)));
+        out.push(format!("{}\t{}", t("Sin medir"), tamano(sin_medir)));
     }
     if !acceso_total {
-        out.push("Sin Acceso total al disco falta ~/Library".to_string());
+        out.push(t("Sin Acceso total al disco falta ~/Library").to_string());
     }
     out
 }
