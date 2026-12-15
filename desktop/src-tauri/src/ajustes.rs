@@ -110,6 +110,58 @@ pub struct Ajustes {
     pub dias_historial: u32,
     /// Seconds between disk and swap readings: one of `INTERVALOS`.
     pub intervalo_s: u64,
+    /// Global shortcut that opens the panel.
+    pub atajo: Atajo,
+}
+
+/// The shortcuts offered for the panel. All end in D (for Disco); an unknown
+/// value in the file reads as none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum Atajo {
+    OpcionCmdD,
+    CtrlOpcionD,
+    CtrlOpcionCmdD,
+    /// Last, as serde requires of the catch-all.
+    #[default]
+    #[serde(other)]
+    Ninguno,
+}
+
+/// Modifier keys of a shortcut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Modificadores {
+    pub ctrl: bool,
+    pub opcion: bool,
+    pub cmd: bool,
+}
+
+impl Atajo {
+    pub const TODOS: [Atajo; 4] = [
+        Atajo::Ninguno,
+        Atajo::OpcionCmdD,
+        Atajo::CtrlOpcionD,
+        Atajo::CtrlOpcionCmdD,
+    ];
+
+    pub fn nombre(self) -> &'static str {
+        match self {
+            Atajo::Ninguno => "Ninguno",
+            Atajo::OpcionCmdD => "⌥⌘D",
+            Atajo::CtrlOpcionD => "⌃⌥D",
+            Atajo::CtrlOpcionCmdD => "⌃⌥⌘D",
+        }
+    }
+
+    /// The modifiers held with D, or None for no shortcut.
+    pub fn modificadores(self) -> Option<Modificadores> {
+        let m = |ctrl, opcion, cmd| Some(Modificadores { ctrl, opcion, cmd });
+        match self {
+            Atajo::Ninguno => None,
+            Atajo::OpcionCmdD => m(false, true, true),
+            Atajo::CtrlOpcionD => m(true, true, false),
+            Atajo::CtrlOpcionCmdD => m(true, true, true),
+        }
+    }
 }
 
 /// The intervals offered in Ajustes › Actualizar cada.
@@ -136,6 +188,7 @@ impl Default for Ajustes {
             historial: true,
             dias_historial: 30,
             intervalo_s: 5,
+            atajo: Atajo::Ninguno,
         }
     }
 }
@@ -280,6 +333,7 @@ mod tests {
             historial: false,
             dias_historial: 90,
             intervalo_s: 30,
+            atajo: Atajo::OpcionCmdD,
         };
         a.guardar(&d).unwrap();
         assert_eq!(Ajustes::cargar(&d), a);
@@ -320,6 +374,16 @@ mod tests {
     }
 
     #[test]
+    fn un_atajo_desconocido_vuelve_a_ninguno() {
+        let a: Ajustes = serde_json::from_str(r#"{"atajo":"HiperD"}"#).unwrap();
+        assert_eq!(a.atajo, Atajo::Ninguno);
+        let a: Ajustes = serde_json::from_str(r#"{"atajo":"CtrlOpcionD"}"#).unwrap();
+        assert_eq!(a.atajo, Atajo::CtrlOpcionD);
+        assert_eq!(Atajo::Ninguno.modificadores(), None);
+        assert!(Atajo::TODOS[1..].iter().all(|a| a.modificadores().is_some()));
+    }
+
+    #[test]
     fn el_texto_sigue_la_eleccion() {
         let mut a = Ajustes::default();
         assert_eq!(a.texto(13.2, 97.1), "13 GB");
@@ -337,6 +401,7 @@ mod tests {
             historial: false,
             dias_historial: 7,
             intervalo_s: 10,
+            atajo: Atajo::CtrlOpcionD,
         };
         let otros = vec![(
             "reglas".to_string(),

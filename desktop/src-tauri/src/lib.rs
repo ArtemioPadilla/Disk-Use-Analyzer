@@ -35,7 +35,7 @@ pub mod vista;
 pub mod volumenes;
 pub mod volumenes_app;
 
-use ajustes::{Ajustes, Etiqueta, PaletaId};
+use ajustes::{Ajustes, Atajo, Etiqueta, PaletaId};
 use analisis::AnalisisManager;
 use categorias::{Categoria, Reparto};
 use disk::DiskUsage;
@@ -537,6 +537,7 @@ struct Mando {
     dias_items: Vec<CheckMenuItem<tauri::Wry>>,
     intervalo_items: Vec<CheckMenuItem<tauri::Wry>>,
     pausa_item: CheckMenuItem<tauri::Wry>,
+    atajo_items: Vec<CheckMenuItem<tauri::Wry>>,
 }
 
 /// The readers, what they last read, and what is on screen.
@@ -760,6 +761,65 @@ fn clic_izquierdo(tray: &TrayIcon, rect: &tauri::Rect) {
     }
     let _ = rect;
     abrir_menu_nativo(tray);
+}
+
+/// The global shortcut: the panel, anchored to the icon as with a click.
+fn atajo_pulsado(app: &tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        let caja = app.tray_by_id(menu_nativo::ID_BANDEJA).and_then(|t| {
+            let rect = t.rect().ok().flatten()?;
+            let escala = app
+                .primary_monitor()
+                .ok()
+                .flatten()
+                .map(|m| m.scale_factor())
+                .unwrap_or(2.0);
+            Some(panel::caja_de(&rect, escala))
+        });
+        if panel::alternar(app, caja) {
+            return;
+        }
+    }
+    if let Some(tray) = app.tray_by_id(menu_nativo::ID_BANDEJA) {
+        abrir_menu_nativo(&tray);
+    }
+}
+
+/// Registers `atajo`, replacing whatever was registered. Err when another
+/// app holds it.
+fn registrar_atajo(app: &tauri::AppHandle, atajo: Atajo) -> Result<(), String> {
+    use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
+    let gs = app.global_shortcut();
+    let _ = gs.unregister_all();
+    let Some(m) = atajo.modificadores() else {
+        return Ok(());
+    };
+    let mut mods = Modifiers::empty();
+    if m.ctrl {
+        mods |= Modifiers::CONTROL;
+    }
+    if m.opcion {
+        mods |= Modifiers::ALT;
+    }
+    if m.cmd {
+        mods |= Modifiers::SUPER;
+    }
+    gs.register(Shortcut::new(Some(mods), Code::KeyD))
+        .map_err(|e| e.to_string())
+}
+
+/// Puts the ticks of Ajustes › Atajo right, marking one another app holds.
+fn poner_atajo(items: &[CheckMenuItem<tauri::Wry>], elegido: Atajo, en_uso: Option<Atajo>) {
+    for (item, a) in items.iter().zip(Atajo::TODOS) {
+        let _ = item.set_checked(a == elegido);
+        let texto = if Some(a) == en_uso {
+            format!("{} (en uso)", a.nombre())
+        } else {
+            a.nombre().to_string()
+        };
+        let _ = item.set_text(texto);
+    }
 }
 
 fn abrir_menu_nativo(tray: &TrayIcon) {
@@ -1103,6 +1163,27 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
         ajustes_fichero(app, &m, que);
         return;
     }
+    if let Some(i) = eleccion("atajo:").filter(|i| *i < Atajo::TODOS.len()) {
+        let quiere = Atajo::TODOS[i];
+        let (puesto, en_uso) = match registrar_atajo(app, quiere) {
+            Ok(()) => (quiere, None),
+            Err(_) => {
+                // Another app holds it: back to none, and say so.
+                let _ = registrar_atajo(app, Atajo::Ninguno);
+                (Atajo::Ninguno, Some(quiere))
+            }
+        };
+        poner_atajo(&m.atajo_items, puesto, en_uso);
+        let actuales = {
+            let mut a = m.ajustes.lock().unwrap();
+            a.atajo = puesto;
+            *a
+        };
+        if let Some(dir) = m.dir_ajustes.as_deref() {
+            let _ = actuales.guardar(dir);
+        }
+        return;
+    }
     if id == "pausa" {
         let si = m.pausa_item.is_checked().unwrap_or(false);
         if let Some(mu) = app.try_state::<Arc<Muestreo>>() {
@@ -1303,6 +1384,16 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _atajo, evento| {
+                    if evento.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                        let a = app.clone();
+                        let _ = app.run_on_main_thread(move || atajo_pulsado(&a));
+                    }
+                })
+                .build(),
+        )
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             None,
@@ -1551,6 +1642,26 @@ pub fn run() {
                 .collect::<tauri::Result<Vec<_>>>()?;
             let intervalo_menu =
                 Submenu::with_items(app, "Actualizar cada", true, &como_menu(&intervalo_items))?;
+            let atajo_items = Atajo::TODOS
+                .iter()
+                .enumerate()
+                .map(|(i, a)| {
+                    CheckMenuItem::with_id(
+                        app,
+                        format!("atajo:{i}"),
+                        a.nombre(),
+                        true,
+                        *a == ajustes_iniciales.atajo,
+                        None::<&str>,
+                    )
+                })
+                .collect::<tauri::Result<Vec<_>>>()?;
+            let atajo_menu = Submenu::with_items(
+                app,
+                "Atajo para abrir el panel",
+                true,
+                &como_menu(&atajo_items),
+            )?;
             let pausa_item = CheckMenuItem::with_id(
                 app,
                 "pausa",
@@ -1595,6 +1706,7 @@ pub fn run() {
                     &paleta_menu,
                     &intervalo_menu,
                     &pausa_item,
+                    &atajo_menu,
                     &menu_volumenes.ajustes_sub,
                     &historial_menu,
                     &arranque_item,
@@ -1762,7 +1874,14 @@ pub fn run() {
                 dias_items,
                 intervalo_items,
                 pausa_item,
+                atajo_items: atajo_items.clone(),
             }));
+            // After the tray exists: the shortcut opens the panel on it.
+            let atajo = ajustes_iniciales.atajo;
+            if let Err(e) = registrar_atajo(app.handle(), atajo) {
+                eprintln!("El atajo {} no se pudo registrar: {e}", atajo.nombre());
+                poner_atajo(&atajo_items, Atajo::Ninguno, Some(atajo));
+            }
 
             let tray = tray_builder
                 .on_menu_event(|app, event| despachar(app, event.id().as_ref()))
