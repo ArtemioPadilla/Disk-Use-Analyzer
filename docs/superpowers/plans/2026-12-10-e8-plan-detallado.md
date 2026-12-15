@@ -582,8 +582,8 @@ Puede ir en paralelo con PN.1: no necesita Mac.
 - [x] Test de presupuesto: el build del panel pasa de 150 KB comprimidos → falla
 - [x] `vite.panel.config.ts`, `panel.html`, scripts y fuentes
 - [x] Componentes base y una página de muestra con `fuenteFalsa`
-- [ ] Capturas con Playwright de la página de muestra en claro y oscuro (datos
-  sintéticos), adjuntas al PR
+- [x] Capturas con Playwright de la página de muestra en claro y oscuro (datos
+  sintéticos), generadas con `npm run panel:capturas` (no se suben al repo)
 
 **Hecho cuando**
 
@@ -706,7 +706,7 @@ El primer panel útil, sin ninguna métrica nueva.
   aparece); cada consecuencia con su estilo de botón; pulsar un botón llama a
   `accion` con el id de la fila
 - [x] `Disco.tsx` y su lugar en `App.tsx`
-- [ ] Capturas con Playwright sobre datos sintéticos, en claro y oscuro
+- [x] Capturas con Playwright sobre datos sintéticos, en claro y oscuro (`npm run panel:capturas`)
 - [ ] Revisar en un Mac real: una limpieza lanzada desde el panel pide la
   confirmación nativa, enseña el progreso y acaba con lo medido
 
@@ -1543,7 +1543,7 @@ Memoria y CPU, y para las secciones de Desarrollo del menú.
 - [x] Pruebas: cada preset → secciones; el marcador evita repetir; cerrar a mitad
   deja valores por defecto razonables
 - [x] Secciones en ajustes, menú y panel
-- [ ] `PrimeraVez.tsx`, con capturas sobre datos sintéticos
+- [x] `PrimeraVez.tsx`, con capturas sobre datos sintéticos
 - [ ] Revisar en un Mac real con un usuario nuevo
 
 **Hecho cuando**
