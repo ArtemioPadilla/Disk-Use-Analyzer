@@ -15,7 +15,17 @@ import {
   formatoTasa,
   formatoTotal,
 } from '../lib/format';
-import type { Consecuencia, Nivel, Pestana, Veredicto, VolumenPanel } from './tipos';
+import type {
+  Alimentacion,
+  CondicionBateria,
+  Consecuencia,
+  GrupoTemperatura,
+  Nivel,
+  Pestana,
+  TipoInterfaz,
+  Veredicto,
+  VolumenPanel,
+} from './tipos';
 
 export type Idioma = 'es' | 'en';
 
@@ -48,7 +58,14 @@ const es = {
 
   // Tabs
   secciones: 'Secciones',
-  pestana: { disco: 'Disco', actividad: 'Actividad', memoria: 'Memoria', cpu: 'CPU' } as Record<Pestana, string>,
+  pestana: {
+    disco: 'Disco',
+    actividad: 'Actividad',
+    memoria: 'Memoria',
+    cpu: 'CPU',
+    red: 'Red',
+    sistema: 'Sistema',
+  } as Record<Pestana, string>,
 
   // Rows and buttons
   nivel: {
@@ -167,6 +184,38 @@ const es = {
   appsQueMasConsumen: 'Apps que más consumen',
   appsQueMasProcesador: 'Apps que más procesador consumen',
 
+  // GPU (S6), in the Cpu tab
+  gpu: 'GPU',
+  gpuN: (n: number) => `GPU ${n}`,
+  usoGpuReciente: (nombre: string) => `Uso reciente de ${nombre}`,
+  renderizado: 'Renderizado',
+  teselado: 'Teselado',
+  consumoGpu: 'Consumo de la GPU',
+  neuralEngine: 'Neural Engine',
+  vatios: (w: string) => `${w} W`,
+
+  // Temperatures and fans (S5), in the Sistema tab
+  temperaturas: 'Temperaturas',
+  grupoTemperatura: {
+    cpu: 'CPU',
+    cpu_rendimiento: 'Núcleos de rendimiento',
+    cpu_eficiencia: 'Núcleos de eficiencia',
+    gpu: 'GPU',
+    chip: 'Chip',
+    ssd: 'SSD',
+    bateria: 'Batería',
+    otros: 'Otros',
+  } as Record<GrupoTemperatura, string>,
+  grados: (c: string) => `${c} °C`,
+  maximaDe: (c: string) => `máx. ${c}`,
+  temperaturaDe: (grupo: string, media: string, maxima: string) => `${grupo}: ${media}, la más alta ${maxima}`,
+  ventiladores: 'Ventiladores',
+  ventilador: 'Ventilador',
+  ventiladorN: (n: number) => `Ventilador ${n}`,
+  rpm: (n: string) => `${n} rpm`,
+  rangoRpm: (min: string, max: string) => `de ${min} a ${max} rpm`,
+  sinSensores: 'Este Mac no informa de sus temperaturas ni de sus ventiladores.',
+
   // Memoria
   presion: {
     normal: { texto: 'Normal', tono: 'ok' },
@@ -186,6 +235,72 @@ const es = {
   repartoMemoria: (partes: string) => `Reparto de la memoria: ${partes}`,
   appsQueMasUsan: 'Apps que más usan',
   appsQueMasMemoria: 'Apps que más memoria usan',
+
+  // Sistema: battery (S4) and devices (S7)
+  bateria: 'Batería',
+  alimentacion: {
+    cargando: 'Cargando',
+    adaptador: 'Con adaptador',
+    bateria: 'Con batería',
+  } as Record<Alimentacion, string>,
+  alimentacionCorta: {
+    cargando: 'cargando',
+    adaptador: 'conectada',
+    bateria: 'con batería',
+  } as Record<Alimentacion, string>,
+  etiquetaBateria: (pct: string, estado: string | null) => `Batería: ${pct}${estado ? `, ${estado}` : ''}`,
+  hastaVaciarse: 'Hasta vaciarse',
+  hastaLlenarse: 'Hasta llenarse',
+  calculando: 'Calculando…',
+  duracion: (min: number) => {
+    const h = Math.floor(min / 60);
+    const m = Math.round(min % 60);
+    return h ? `${h} h ${m} min` : `${m} min`;
+  },
+  saludBateria: 'Salud de la batería',
+  capacidadMaximaMinuscula: 'capacidad máxima',
+  capacidad: 'Capacidad',
+  mahDe: (max: string, diseno: string) => `${max} de ${diseno} mAh`,
+  mah: (n: string) => `${n} mAh`,
+  ciclos: 'Ciclos',
+  adaptador: 'Adaptador',
+  condicion: 'Condición',
+  condicionValor: {
+    normal: { texto: 'Normal', tono: 'ok' },
+    revisar: { texto: 'Se recomienda revisión', tono: 'aviso' },
+    fallo: { texto: 'Fallo permanente', tono: 'critico' },
+  } as Record<CondicionBateria, { texto: string; tono: Tono }>,
+  dispositivos: 'Dispositivos',
+  izquierdo: 'Izq.',
+  derecho: 'Der.',
+  estuche: 'Estuche',
+  nivelesDe: (nombre: string, niveles: string) => `${nombre}: ${niveles}`,
+  sinBateriaNiDispositivos: 'Este Mac no tiene batería y ningún dispositivo conectado informa de la suya.',
+  sinDispositivos: 'Ningún dispositivo conectado informa de su batería.',
+  pistaAuriculares: 'Para ver los auriculares: Ajustes › Sistema › Incluir auriculares.',
+  // Red
+  bajada: 'Bajada',
+  subida: 'Subida',
+  traficoDeRed: 'Tráfico de red en los últimos 2 min',
+  resumenRed: (que: string, bajada: string, subida: string) => `${que}: bajada hasta ${bajada}, subida hasta ${subida}`,
+  sinConexion: 'Sin conexión',
+  interfaz: 'Interfaz',
+  tipoInterfaz: { wifi: 'Wi-Fi', ethernet: 'Ethernet', otra: 'Otra' } as Record<TipoInterfaz, string>,
+  redWifi: 'Red Wi-Fi',
+  sinPermisoUbicacion: 'Sin permiso de Ubicación',
+  sinWifi: 'Sin red Wi-Fi',
+  router: 'Router',
+  latencia: 'Latencia al router',
+  milisegundos: (n: string) => `${n} ms`,
+  sinRespuesta: 'sin respuesta',
+  ipPublica: 'IP pública',
+  consultando: 'consultando…',
+  interfaces: 'Interfaces',
+  principal: 'principal',
+  enTotal: (bajados: string, subidos: string) => `En total: ${bajados} recibidos · ${subidos} enviados`,
+  quienUsaLaRed: 'Quién usa la red',
+  ningunaAppRed: 'Ninguna app usa la red ahora',
+  appsQueMasRed: 'Apps que más usan la red',
 
   // Welcome
   pasos: ['Bienvenida', 'Acceso total al disco', 'Avisos', 'Actualizaciones', 'Qué enseñar'],
@@ -225,7 +340,14 @@ const en: Textos = {
   version: (v: string) => `Version ${v}`,
 
   secciones: 'Sections',
-  pestana: { disco: 'Disk', actividad: 'Activity', memoria: 'Memory', cpu: 'CPU' },
+  pestana: {
+    disco: 'Disk',
+    actividad: 'Activity',
+    memoria: 'Memory',
+    cpu: 'CPU',
+    red: 'Network',
+    sistema: 'System',
+  },
 
   nivel: {
     ok: { texto: 'Good', tono: 'ok' },
@@ -340,6 +462,36 @@ const en: Textos = {
   appsQueMasConsumen: 'Top apps',
   appsQueMasProcesador: 'Apps using the most processor',
 
+  gpu: 'GPU',
+  gpuN: (n: number) => `GPU ${n}`,
+  usoGpuReciente: (nombre: string) => `Recent ${nombre} usage`,
+  renderizado: 'Renderer',
+  teselado: 'Tiler',
+  consumoGpu: 'GPU power',
+  neuralEngine: 'Neural Engine',
+  vatios: (w: string) => `${w} W`,
+
+  temperaturas: 'Temperatures',
+  grupoTemperatura: {
+    cpu: 'CPU',
+    cpu_rendimiento: 'Performance cores',
+    cpu_eficiencia: 'Efficiency cores',
+    gpu: 'GPU',
+    chip: 'Chip',
+    ssd: 'SSD',
+    bateria: 'Battery',
+    otros: 'Other',
+  },
+  grados: (c: string) => `${c} °C`,
+  maximaDe: (c: string) => `max. ${c}`,
+  temperaturaDe: (grupo: string, media: string, maxima: string) => `${grupo}: ${media}, hottest ${maxima}`,
+  ventiladores: 'Fans',
+  ventilador: 'Fan',
+  ventiladorN: (n: number) => `Fan ${n}`,
+  rpm: (n: string) => `${n} rpm`,
+  rangoRpm: (min: string, max: string) => `${min} to ${max} rpm`,
+  sinSensores: 'This Mac does not report its temperatures or its fans.',
+
   presion: {
     normal: { texto: 'Normal', tono: 'ok' },
     aviso: { texto: 'High', tono: 'aviso' },
@@ -358,6 +510,70 @@ const en: Textos = {
   repartoMemoria: (partes: string) => `Memory breakdown: ${partes}`,
   appsQueMasUsan: 'Top apps',
   appsQueMasMemoria: 'Apps using the most memory',
+
+  bateria: 'Battery',
+  alimentacion: {
+    cargando: 'Charging',
+    adaptador: 'On power adapter',
+    bateria: 'On battery',
+  },
+  alimentacionCorta: {
+    cargando: 'charging',
+    adaptador: 'plugged in',
+    bateria: 'on battery',
+  },
+  etiquetaBateria: (pct: string, estado: string | null) => `Battery: ${pct}${estado ? `, ${estado}` : ''}`,
+  hastaVaciarse: 'Until empty',
+  hastaLlenarse: 'Until full',
+  calculando: 'Calculating…',
+  duracion: (min: number) => {
+    const h = Math.floor(min / 60);
+    const m = Math.round(min % 60);
+    return h ? `${h} h ${m} min` : `${m} min`;
+  },
+  saludBateria: 'Battery health',
+  capacidadMaximaMinuscula: 'maximum capacity',
+  capacidad: 'Capacity',
+  mahDe: (max: string, diseno: string) => `${max} of ${diseno} mAh`,
+  mah: (n: string) => `${n} mAh`,
+  ciclos: 'Cycle count',
+  adaptador: 'Power adapter',
+  condicion: 'Condition',
+  condicionValor: {
+    normal: { texto: 'Normal', tono: 'ok' },
+    revisar: { texto: 'Service recommended', tono: 'aviso' },
+    fallo: { texto: 'Permanent failure', tono: 'critico' },
+  },
+  dispositivos: 'Devices',
+  izquierdo: 'L',
+  derecho: 'R',
+  estuche: 'Case',
+  nivelesDe: (nombre: string, niveles: string) => `${nombre}: ${niveles}`,
+  sinBateriaNiDispositivos: 'This Mac has no battery, and no connected device reports one.',
+  sinDispositivos: 'No connected device reports its battery.',
+  pistaAuriculares: 'To see headphones: Settings › System › Include Headphones.',
+  bajada: 'Download',
+  subida: 'Upload',
+  traficoDeRed: 'Network traffic over the last 2 min',
+  resumenRed: (que: string, bajada: string, subida: string) => `${que}: download up to ${bajada}, upload up to ${subida}`,
+  sinConexion: 'Not connected',
+  interfaz: 'Interface',
+  tipoInterfaz: { wifi: 'Wi-Fi', ethernet: 'Ethernet', otra: 'Other' },
+  redWifi: 'Wi-Fi network',
+  sinPermisoUbicacion: 'No Location permission',
+  sinWifi: 'Not on Wi-Fi',
+  router: 'Router',
+  latencia: 'Latency to router',
+  milisegundos: (n: string) => `${n} ms`,
+  sinRespuesta: 'no reply',
+  ipPublica: 'Public IP',
+  consultando: 'asking…',
+  interfaces: 'Interfaces',
+  principal: 'primary',
+  enTotal: (bajados: string, subidos: string) => `In total: ${bajados} received · ${subidos} sent`,
+  quienUsaLaRed: 'Who is using the network',
+  ningunaAppRed: 'No app is using the network right now',
+  appsQueMasRed: 'Apps using the network the most',
 
   pasos: ['Welcome', 'Full Disk Access', 'Alerts', 'Updates', 'What to show'],
   pasoDe: (n: number, total: number) => `Step ${n} of ${total}`,

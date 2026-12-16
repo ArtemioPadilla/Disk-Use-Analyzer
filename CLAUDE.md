@@ -260,7 +260,28 @@ The project has three interfaces: CLI, GUI, and Web.
     and the app holding it), `volumenes.rs` + `volumenes_app.rs` (every mounted
     volume, its submenu), `actividad.rs` (read/write rates per physical disk),
     `procesos.rs` (who reads and writes, per app), `ram.rs`, `cpu.rs`, `smart.rs`
-    (NVMe health), `desglose.rs` (what "Sistema y otros" is made of; read-only)
+    (NVMe health), `desglose.rs` (what "Sistema y otros" is made of; read-only),
+    `bateria.rs` (charge, time left and health of the battery; `None` on a desktop),
+    `bluetooth.rs` (device batteries from the IORegistry; headphones through
+    `system_profiler` only with Ajustes › Sistema › "Incluir auriculares", off by
+    default), `ioreg.rs` (registry properties as plain values, for pure parsing),
+    `red.rs` (network rates per interface, the primary interface, its addresses and
+    router), `latencia.rs` (unprivileged ICMP echo to the router), `red_apps.rs`
+    (`nettop`, per app, only while the Red tab is open), `red_opciones.rs` +
+    `red_menu.rs` (public IP and Wi-Fi name: Ajustes › Red, off by default, because
+    one calls an outside service and the other asks for Location permission),
+    `sensores.rs` (S5: temperatures grouped as CPU/cores/GPU/chip/SSD/battery and
+    fans; Sistema tab, `$temp`), `gpu.rs` (S6: GPU use per accelerator, and on Apple
+    Silicon GPU and Neural Engine watts; CPU tab, `$gpu%`). Private APIs, all looked
+    up at run time with `dlopen`/`dlsym` so a missing symbol means "no reading", never
+    a launch failure, and only on Apple Silicon: `IOHIDEventSystemClientCreate`,
+    `…SetMatching`, `…CopyServices`, `IOHIDServiceClientCopyProperty`,
+    `IOHIDServiceClientCopyEvent`, `IOHIDEventGetFloatValue` (IOKit) and
+    `IOReportCopyChannelsInGroup`, `IOReportCreateSubscription`,
+    `IOReportCreateSamples`, `IOReportChannelGet{Group,ChannelName,UnitLabel}`,
+    `IOReportSimpleGetIntegerValue` (`/usr/lib/libIOReport.dylib`). The SMC
+    (`AppleSMC` user client, both architectures) is undocumented but reached through
+    public IOKit calls, and only ever read: `sensores::Orden` has no write variant.
   - Memory of the past: `historial.rs` + `historial.sql` (SQLite, written by one
     thread; the web's `/monitor` reads it read-only), `prediccion.rs` ("se llena en…")
   - Alerts: `reglas.rs` (the alert rules, `reglas.json` in the app's config dir,

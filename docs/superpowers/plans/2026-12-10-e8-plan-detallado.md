@@ -68,6 +68,10 @@ de disco, plataforma y distribución, más S1 (memoria completa) y S2 (CPU míni
 Para S3–S7 y B12, solo deja el diseño ([§10](#10-diseño-sin-tareas-s3s7-y-b12)). La
 Fase 5 queda fuera.
 
+**Actualización del 16 de diciembre de 2026:** E8.a se decidió por el monitor completo
+(«implementa absolutamente todo») y S3–S7 están implementadas; la §10 dice cómo y qué
+falta comprobar en un Mac. B12 sigue bloqueada por R5.
+
 **Cómo usar este plan.** Épica: #107. Cada historia es un issue y un PR. Al abrir el PR, escribe
 su número en la línea **PR**; al mergearlo, marca la historia y sus tareas. El PR
 lleva `Closes #N`. Las tareas van en orden: la primera de cada historia es una
@@ -203,7 +207,7 @@ y pueden ir en paralelo.
 | | Decisión | Lo que asume el plan | Si eliges otra cosa |
 |---|---|---|---|
 | E4.3a | Ventana de la rebanada C | **Decidida:** panel con webview anclado al icono; clic izquierdo para el panel, derecho para el menú | — |
-| E8.a | Alcance | Panel + disco + plataforma + distribución + S1 + S2 | Se desarrollan S3–S7 y B12 |
+| E8.a | Alcance | Panel + disco + plataforma + distribución + S1 + S2. **Decidida el 16 de diciembre de 2026: monitor completo**, S3–S7 incluidas | B12 espera a R5 |
 | E8.b | Dónde viven los ajustes nuevos | Valores sueltos: menú nativo (clic derecho) y `NSAlert` con campo de texto. Reglas: la página `/settings` de la web, que escribe `reglas.json` en el directorio de config de la app | Un editor de reglas dentro del panel, que es posible pero agranda PN.x |
 | E8.c | Llamadas externas | Ninguna, salvo comprobar actualizaciones en `github.com` (desactivable; B9 pregunta) | Sin R2, o solo manual |
 | E8.d | Almacén del historial | SQLite: Rust escribe, Python lee con `sqlite3` de la biblioteca estándar | P0.3 y D7 |
@@ -1687,17 +1691,31 @@ rellena; el repositorio del tap lo creas tú.
 
 ## 10. Diseño sin tareas: S3–S7 y B12
 
-Para desarrollar solo si E8.a se decide por el monitor completo. Cada uno sería una
-pestaña o sección del panel.
+E8.a se decidió por el monitor completo: S3–S7 están implementadas, cada una como
+pestaña o sección del panel (Red; Sistema con batería, temperaturas, ventiladores y
+dispositivos; la GPU en la pestaña CPU). B12 no: necesita R5 (cuenta de desarrollador
+de Apple, decisión E5.2). La IP pública es la única llamada externa además de las
+actualizaciones, y está apagada salvo que se encienda en Ajustes › Red (E8.c).
 
 | | Qué | Cómo | Bloqueos |
 |---|---|---|---|
-| S3 | Red: subida, bajada, IP local, latencia | `getifaddrs` y `sysctl NET_RT_IFLIST2`; interfaz primaria con `SCDynamicStore`. IP pública solo si E8.c lo permite. SSID con CoreWLAN, que pide Ubicación: apagado por defecto | E8.c |
-| S4 | Batería | `IOPSCopyPowerSourcesInfo` (en `objc2-io-kit`, feature `ps`) y `AppleSmartBattery`: ciclos, capacidad de diseño y máxima, temperatura, adaptador | — |
+| S3 | Red: subida, bajada, IP local, latencia | `getifaddrs` y `sysctl NET_RT_IFLIST2`; interfaz primaria con `SCDynamicStore`. IP pública solo si E8.c lo permite. SSID con CoreWLAN, que pide Ubicación: apagado por defecto | E8.c · **Implementado** (ver abajo) |
+| S4 | Batería | `IOPSCopyPowerSourcesInfo` (en `objc2-io-kit`, feature `ps`) y `AppleSmartBattery`: ciclos, capacidad de diseño y máxima, temperatura, adaptador | — · **Implementado** (`bateria.rs`, pestaña Sistema, `$bateria%`): IOPS declarado a mano; «Capacidad máxima» = `NominalChargeCapacity` / `DesignCapacity`, tope 100 % como Ajustes del Sistema. Cada 30 s solo con la pestaña o la etiqueta. Sin aviso (no cabe en `reglas.rs` sin interfaz) ni apps por energía (no es público). Falta un Mac: claves, esa capacidad, «sin batería» en un sobremesa |
 | S5 | Temperaturas | Apple Silicon: `IOHIDEventSystemClient` (API privada). Intel: SMC. La del SSD ya la da D5 | API privada |
+| | **S5 implementado** (`sensores.rs`, `Sensores.tsx`, sección de la pestaña Sistema; `$temp` en la barra) | Grupos CPU (núcleos de rendimiento y eficiencia), GPU, chip, SSD (la SMART de D5 si no hay sensor vivo), batería, otros; ventiladores del SMC (rpm, mín., máx.), solo lectura. Las funciones privadas se buscan con `dlsym`: si faltan, no hay lectura | **Falta un Mac:** que los grupos cuadren con Stats en Apple Silicon M1–M4 y en Intel; ventiladores en un portátil con ventilador y en uno sin él |
 | S6 | GPU, ANE, FPS | `IOAccelerator` › `PerformanceStatistics`; ANE y FPS con IOReport (privada) | API privada |
-| S7 | Batería de Bluetooth | IOBluetooth y `system_profiler` (lento, en caché); pide permiso de Bluetooth | Permiso TCC |
+| | **S6 implementado** (`gpu.rs`, sección GPU de la pestaña CPU; `$gpu%` en la barra) | Uso por acelerador con su serie de 2 min, renderizado y teselado; vatios de GPU y ANE por IOReport solo en Apple Silicon. FPS fuera: no hay API estable | **Falta un Mac:** uso frente a Monitor de Actividad › GPU; vatios frente a `powermetrics`; Intel con gráfica dedicada (dos filas) |
+| S7 | Batería de Bluetooth | IOBluetooth y `system_profiler` (lento, en caché); pide permiso de Bluetooth | Permiso TCC · **Implementado** (`bluetooth.rs`): `BatteryPercent` del IORegistry sin permiso; auriculares con `system_profiler` solo con Ajustes › Sistema › «Incluir auriculares» (apagado), en su hilo, cada 10 min como mucho, tope 20 s; `NSBluetoothAlwaysUsageDescription` en `Info.plist`. Falta un Mac: qué clases publican la batería, el JSON real, si sale el diálogo |
 | B12 | Widget de escritorio | Extensión WidgetKit en Swift; la app escribe `widget.json` en un App Group | **R5** |
+
+- **S3 hecho** (pestaña Red): tasas por interfaz y total (`red.rs`, `NET_RT_IFLIST2`),
+  interfaz primaria, IP local y router (`SCDynamicStore`, `getifaddrs`), latencia al
+  router con ICMP sin privilegios (`latencia.rs`), apps que más usan la red con
+  `nettop` cada 3 s solo con la pestaña abierta (`red_apps.rs`), `$bajada` y `$subida`
+  en la plantilla. IP pública y SSID son ajustes del menú (Ajustes › Red), apagados por
+  defecto (`red_opciones.rs`, `red_menu.rs`). Falta comprobar en un Mac: el formato de
+  `nettop`, el eco ICMP, las llamadas a SystemConfiguration, CoreWLAN y CoreLocation, y
+  que el aviso de Ubicación salga en una app sin Dock.
 
 ## 11. Al cerrar la épica
 

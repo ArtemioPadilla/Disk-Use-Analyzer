@@ -10,7 +10,7 @@ async function arrancar() {
     fuente = fuenteTauri;
   } else {
     // In a plain browser (panel:dev, screenshots): synthetic data, chosen
-    // with ?escenario=primera-vez|sin-acceso|limpiando|vacio|critico, and
+    // with ?escenario=primera-vez|sin-acceso|limpiando|vacio|critico|sin-bateria, and
     // ?idioma=en for the English texts.
     const { crearFuenteFalsa, escenario } = await import('./fuenteFalsa');
     const params = new URLSearchParams(location.search);

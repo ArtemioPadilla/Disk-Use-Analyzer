@@ -259,6 +259,168 @@ pub struct CpuPanel {
     pub apps: Option<Vec<AppCpu>>,
     pub historial: Option<Vec<Punto>>,
     pub monitor: Option<String>,
+    /// S6: the GPU section, `None` until read or on a Mac without one.
+    pub gpu: Option<GpuPanel>,
+}
+
+/// S6: one GPU. `id` is opaque (a React key); `nombre` is the model, `None`
+/// when the registry did not say.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GpuFilaPanel {
+    pub id: String,
+    pub nombre: Option<String>,
+    pub uso: Option<f64>,
+    pub renderizado: Option<f64>,
+    pub teselado: Option<f64>,
+    pub serie: Vec<Option<f64>>,
+}
+
+/// S6: the GPUs and, on Apple Silicon, the GPU's and Neural Engine's watts.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GpuPanel {
+    pub gpus: Vec<GpuFilaPanel>,
+    pub vatios_gpu: Option<f64>,
+    pub vatios_ane: Option<f64>,
+}
+
+pub use crate::sensores::Grupo as GrupoTemperatura;
+
+/// S5: a group of temperature sensors: average, hottest, how many.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TemperaturaPanel {
+    pub grupo: GrupoTemperatura,
+    pub celsius: f64,
+    pub maxima: f64,
+    pub sensores: u32,
+}
+
+/// S5: a fan, 1-based. Figures in rpm, `None` where the SMC did not say.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct VentiladorPanel {
+    pub numero: u32,
+    pub rpm: Option<f64>,
+    pub minimo: Option<f64>,
+    pub maximo: Option<f64>,
+}
+
+/// S5: the Sistema tab's temperatures and fans. Both empty: this Mac
+/// reports neither.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SensoresPanel {
+    pub temperaturas: Vec<TemperaturaPanel>,
+    pub ventiladores: Vec<VentiladorPanel>,
+}
+
+pub use crate::bateria::{Alimentacion, Condicion};
+
+/// The battery section of the Sistema tab (S4). Absent on a Mac without one.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BateriaPanel {
+    pub porcentaje: Option<f64>,
+    pub alimentacion: Option<Alimentacion>,
+    /// To empty on battery, to full while charging; `null` while macOS
+    /// estimates.
+    pub minutos: Option<u32>,
+    pub ciclos: Option<u32>,
+    /// mAh.
+    pub capacidad_diseno: Option<u32>,
+    pub capacidad_maxima: Option<u32>,
+    /// Maximum over design capacity, percent, at most 100.
+    pub salud: Option<f64>,
+    pub temperatura_c: Option<f64>,
+    pub adaptador_w: Option<u32>,
+    pub condicion: Option<Condicion>,
+}
+
+/// A device with a battery, in the Sistema tab (S7). Headphones give left,
+/// right and case; the rest `bateria`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DispositivoBt {
+    pub nombre: String,
+    pub bateria: Option<u8>,
+    pub izquierda: Option<u8>,
+    pub derecha: Option<u8>,
+    pub estuche: Option<u8>,
+}
+
+/// Bytes per second received and sent (S3).
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
+pub struct TasaRed {
+    pub bajada: f64,
+    pub subida: f64,
+}
+
+impl std::ops::AddAssign for TasaRed {
+    fn add_assign(&mut self, o: TasaRed) {
+        self.bajada += o.bajada;
+        self.subida += o.subida;
+    }
+}
+
+/// What kind of link an interface is. `Otra`: anything else, or not known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TipoInterfaz {
+    Wifi,
+    Ethernet,
+    Otra,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct InterfazPanel {
+    /// Its BSD name ("en0"), which is no path.
+    pub id: String,
+    /// The name System Settings gives it ("Wi-Fi"), or the BSD name.
+    pub nombre: String,
+    pub tipo: TipoInterfaz,
+    pub principal: bool,
+    pub actual: Option<TasaRed>,
+    pub bajados_total: u64,
+    pub subidos_total: u64,
+}
+
+/// The interface the Mac reaches the internet through.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ConexionPanel {
+    pub interfaz: String,
+    pub nombre: String,
+    pub tipo: TipoInterfaz,
+    pub ipv4: Option<String>,
+    pub ipv6: Option<String>,
+    pub router: Option<String>,
+}
+
+/// The Wi-Fi network's name, when the setting is on. `nombre` null and
+/// `sin_permiso` false: not on a Wi-Fi network.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SsidPanel {
+    pub nombre: Option<String>,
+    pub sin_permiso: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AppRed {
+    pub id: String,
+    pub nombre: String,
+    pub bajada: f64,
+    pub subida: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RedPanel {
+    pub actual: Option<TasaRed>,
+    pub serie: Vec<Option<TasaRed>>,
+    pub interfaces: Vec<InterfazPanel>,
+    /// None: not connected, or not read yet.
+    pub conexion: Option<ConexionPanel>,
+    pub latencia_ms: Option<f64>,
+    /// Only with Ajustes › Red › IP pública on.
+    pub ip_publica: Option<String>,
+    pub ip_publica_activa: bool,
+    /// Only with Ajustes › Red › nombre de la red Wi-Fi on.
+    pub ssid: Option<SsidPanel>,
+    pub apps: Option<Vec<AppRed>>,
+    pub monitor: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -312,6 +474,11 @@ pub struct EstadoPanel {
     pub historial: Option<HistorialPanel>,
     pub memoria: Option<MemoriaPanel>,
     pub cpu: Option<CpuPanel>,
+    pub bateria: Option<BateriaPanel>,
+    /// `null` until read; an empty list when no device reports a battery.
+    pub bluetooth: Option<Vec<DispositivoBt>>,
+    pub red: Option<RedPanel>,
+    pub sensores: Option<SensoresPanel>,
     pub pie: PiePanel,
     pub primera_vez: Option<PrimeraVezPanel>,
 }
@@ -326,6 +493,10 @@ pub struct Extras {
     pub historial: Option<HistorialPanel>,
     pub memoria: Option<MemoriaPanel>,
     pub cpu: Option<CpuPanel>,
+    pub bateria: Option<BateriaPanel>,
+    pub bluetooth: Option<Vec<DispositivoBt>>,
+    pub red: Option<RedPanel>,
+    pub sensores: Option<SensoresPanel>,
     pub primera_vez: Option<PrimeraVezPanel>,
     pub actualizacion: Option<AccionPanel>,
     /// Menu id of the analyzer's alert rules page (B4).
@@ -553,6 +724,10 @@ pub fn construir(e: Entrada) -> EstadoPanel {
         historial: e.extras.historial,
         memoria: e.extras.memoria,
         cpu: e.extras.cpu,
+        bateria: e.extras.bateria,
+        bluetooth: e.extras.bluetooth,
+        red: e.extras.red,
+        sensores: e.extras.sensores,
         pie: PiePanel {
             analizador,
             avisos: e.extras.avisos,
@@ -840,6 +1015,95 @@ pub mod ejemplo {
                 }]),
                 historial: Some(serie()),
                 monitor: Some("externo:monitor:cpu".into()),
+                gpu: Some(GpuPanel {
+                    gpus: vec![GpuFilaPanel {
+                        id: "1".into(),
+                        nombre: Some("GPU".into()),
+                        uso: Some(30.0),
+                        renderizado: Some(28.0),
+                        teselado: Some(9.0),
+                        serie: vec![Some(30.0), None],
+                    }],
+                    vatios_gpu: Some(1.5),
+                    vatios_ane: Some(0.0),
+                }),
+            }),
+            sensores: Some(SensoresPanel {
+                temperaturas: vec![TemperaturaPanel {
+                    grupo: GrupoTemperatura::Cpu,
+                    celsius: 50.0,
+                    maxima: 60.0,
+                    sensores: 4,
+                }],
+                ventiladores: vec![VentiladorPanel {
+                    numero: 1,
+                    rpm: Some(1800.0),
+                    minimo: Some(1200.0),
+                    maximo: Some(5000.0),
+                }],
+            }),
+            bateria: Some(BateriaPanel {
+                porcentaje: Some(76.0),
+                alimentacion: Some(Alimentacion::Bateria),
+                minutos: Some(312),
+                ciclos: Some(123),
+                capacidad_diseno: Some(5000),
+                capacidad_maxima: Some(4600),
+                salud: Some(92.0),
+                temperatura_c: Some(30.5),
+                adaptador_w: None,
+                condicion: Some(Condicion::Normal),
+            }),
+            bluetooth: Some(vec![DispositivoBt {
+                nombre: "Auriculares".into(),
+                bateria: None,
+                izquierda: Some(90),
+                derecha: Some(88),
+                estuche: Some(40),
+            }]),
+            red: Some(RedPanel {
+                actual: Some(TasaRed {
+                    bajada: 1.0,
+                    subida: 2.0,
+                }),
+                serie: vec![
+                    Some(TasaRed {
+                        bajada: 1.0,
+                        subida: 2.0,
+                    }),
+                    None,
+                ],
+                interfaces: vec![InterfazPanel {
+                    id: "en0".into(),
+                    nombre: "Wi-Fi".into(),
+                    tipo: TipoInterfaz::Wifi,
+                    principal: true,
+                    actual: None,
+                    bajados_total: GB,
+                    subidos_total: GB,
+                }],
+                conexion: Some(ConexionPanel {
+                    interfaz: "en0".into(),
+                    nombre: "Wi-Fi".into(),
+                    tipo: TipoInterfaz::Wifi,
+                    ipv4: Some("192.0.2.10".into()),
+                    ipv6: Some("2001:db8::10".into()),
+                    router: Some("192.0.2.1".into()),
+                }),
+                latencia_ms: Some(3.5),
+                ip_publica: Some("198.51.100.7".into()),
+                ip_publica_activa: true,
+                ssid: Some(SsidPanel {
+                    nombre: Some("Casa".into()),
+                    sin_permiso: false,
+                }),
+                apps: Some(vec![AppRed {
+                    id: "app:1".into(),
+                    nombre: "Navegador".into(),
+                    bajada: 1.0,
+                    subida: 2.0,
+                }]),
+                monitor: Some("externo:monitor:red".into()),
             }),
             primera_vez: None,
             actualizacion: Some(accion("actualizar:instalar", "Instalar")),

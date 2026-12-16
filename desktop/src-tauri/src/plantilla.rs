@@ -21,12 +21,21 @@ pub struct Valores {
     pub swap: Option<u64>,
     pub memoria_pct: Option<f64>,
     pub cpu_pct: Option<f64>,
+    /// The battery's charge (S4). None too on a Mac without one.
+    pub bateria_pct: Option<f64>,
+    /// Network, bytes per second, all interfaces (S3).
+    pub bajada: Option<f64>,
+    pub subida: Option<f64>,
+    /// S5: the CPU's temperature, °C.
+    pub temp_c: Option<f64>,
+    /// S6: the busiest GPU's use, 0–100.
+    pub gpu_pct: Option<f64>,
 }
 
 /// The variables, longest first where one is the start of another, so
 /// `$usado%` wins over `$usado`. The names are the same in every language;
 /// what they show is translated by `ayuda`.
-pub const VARIABLES: [(&str, &str); 10] = [
+pub const VARIABLES: [(&str, &str); 15] = [
     ("$libre%", "porcentaje libre"),
     ("$libre", "espacio libre"),
     ("$usado%", "porcentaje usado"),
@@ -37,6 +46,11 @@ pub const VARIABLES: [(&str, &str); 10] = [
     ("$swap", "swap en uso"),
     ("$memoria%", "memoria usada"),
     ("$cpu%", "carga de CPU"),
+    ("$bateria%", "carga de la batería"),
+    ("$bajada", "bajada de red por segundo"),
+    ("$subida", "subida de red por segundo"),
+    ("$temp", "temperatura de la CPU"),
+    ("$gpu%", "uso de la GPU"),
 ];
 
 /// The three labels the menu has always offered, now as templates.
@@ -52,6 +66,10 @@ fn gb(bytes: u64) -> String {
 
 fn pct(v: f64) -> String {
     format!("{v:.0} %")
+}
+
+fn grados(c: f64) -> String {
+    format!("{c:.0} °C")
 }
 
 /// Bytes per second, as the panel and the menu show them.
@@ -75,6 +93,11 @@ fn valor(var: &str, v: &Valores) -> Option<String> {
         "$swap" => v.swap.map(tamano),
         "$memoria%" => v.memoria_pct.map(pct),
         "$cpu%" => v.cpu_pct.map(pct),
+        "$bateria%" => v.bateria_pct.map(pct),
+        "$bajada" => v.bajada.map(tasa),
+        "$subida" => v.subida.map(tasa),
+        "$temp" => v.temp_c.map(grados),
+        "$gpu%" => v.gpu_pct.map(pct),
         _ => None,
     }
 }
@@ -114,9 +137,36 @@ pub fn usa_actividad(plantilla: &str) -> bool {
     plantilla.contains("$lectura") || plantilla.contains("$escritura")
 }
 
+/// The template shows the battery: its reader runs with the panel closed (S4).
+pub fn usa_bateria(plantilla: &str) -> bool {
+    plantilla.contains("$bateria%")
+}
+
+/// The template shows network rates: the network reader keeps running with
+/// the panel closed (S3).
+pub fn usa_red(plantilla: &str) -> bool {
+    plantilla.contains("$bajada") || plantilla.contains("$subida")
+}
+
+/// The template shows the CPU's temperature, so sensors must be read with
+/// the panel closed (S5).
+pub fn usa_temp(plantilla: &str) -> bool {
+    plantilla.contains("$temp")
+}
+
+/// The template shows the GPU's use, so it must be read with the panel
+/// closed (S6).
+pub fn usa_gpu(plantilla: &str) -> bool {
+    plantilla.contains("$gpu%")
+}
+
 /// The template shows something besides the disk: redraw when it changes.
 pub fn usa_otras(plantilla: &str) -> bool {
     usa_actividad(plantilla)
+        || usa_bateria(plantilla)
+        || usa_red(plantilla)
+        || usa_temp(plantilla)
+        || usa_gpu(plantilla)
         || ["$swap", "$memoria%", "$cpu%"]
             .iter()
             .any(|v| plantilla.contains(v))
@@ -158,6 +208,11 @@ mod tests {
             swap: Some(GB),
             memoria_pct: Some(71.4),
             cpu_pct: Some(12.6),
+            bateria_pct: Some(76.4),
+            bajada: Some(2_621_440.0),
+            subida: Some(51_200.0),
+            temp_c: Some(52.4),
+            gpu_pct: Some(7.6),
         }
     }
 
@@ -174,6 +229,48 @@ mod tests {
         assert_eq!(r("$swap"), "1,0 GB");
         assert_eq!(r("$memoria%"), "71 %");
         assert_eq!(r("$cpu%"), "13 %");
+        assert_eq!(r("$bajada"), "2,5 MB/s");
+        assert_eq!(r("$subida"), "50 KB/s");
+        assert_eq!(r("$bateria%"), "76 %");
+        assert_eq!(r("$temp"), "52 °C");
+        assert_eq!(r("$gpu%"), "8 %");
+    }
+
+    #[test]
+    fn la_bateria_sin_bateria_es_una_raya_y_mantiene_vivo_su_lector() {
+        assert_eq!(render("🔋$bateria%", &Valores::default()), vec!["🔋—"]);
+        assert!(usa_bateria("$libre · $bateria%"));
+        assert!(usa_otras("$bateria%"));
+        assert!(!usa_bateria("$libre"));
+        assert!(ayuda().contains("$bateria%"));
+    }
+
+    #[test]
+    fn la_red_en_la_etiqueta_mantiene_vivo_su_lector() {
+        assert!(usa_red("↓$bajada ↑$subida"));
+        assert!(usa_red("$subida"));
+        assert!(!usa_red("$libre · $lectura"));
+        assert!(usa_otras("$bajada"), "redraw when it changes");
+        assert!(!usa_actividad("$bajada"), "not the disk's reader");
+        assert_eq!(
+            render("$bajada", &Valores::default()),
+            vec!["—"],
+            "not measured yet: a dash, never 0"
+        );
+        assert!(ayuda().contains("$bajada") && ayuda().contains("$subida"));
+    }
+
+    #[test]
+    fn temp_y_gpu_mantienen_su_lector_con_el_panel_cerrado() {
+        assert!(usa_temp("CPU $temp") && !usa_temp("$cpu%"));
+        assert!(usa_gpu("$gpu%") && !usa_gpu("$cpu%"));
+        assert!(usa_otras("$temp") && usa_otras("$gpu%"));
+        assert_eq!(
+            render("$temp · $gpu%", &Valores::default()),
+            vec!["— · —"],
+            "sin sensores, una raya: nunca 0 °C"
+        );
+        assert!(ayuda().contains("$temp") && ayuda().contains("$gpu%"));
     }
 
     #[test]

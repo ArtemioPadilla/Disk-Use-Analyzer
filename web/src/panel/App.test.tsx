@@ -12,6 +12,10 @@ async function pintar(e: EstadoPanel = estadoFalso()) {
   const fuente = fuenteEspia(e);
   const r = render(<App fuente={fuente} />);
   await r.findByRole('contentinfo').catch(() => r.findByRole('heading', { level: 2 }));
+  // The state arrives outside act(), so React runs passive effects in a later
+  // task than the commit findBy* sees: wait for the one that tells Rust which
+  // tab is visible (none while the welcome is up).
+  if (!e.primera_vez) await waitFor(() => expect(fuente.pestana).toHaveBeenCalled());
   return { ...r, fuente };
 }
 
@@ -24,7 +28,7 @@ describe('App: tabs', () => {
   it('shows the tabs from the data, Disco first, and tells Rust which is visible', async () => {
     const r = await pintar();
     const tabs = r.getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['Disco', 'Actividad', 'Memoria', 'CPU']);
+    expect(tabs.map((t) => t.textContent)).toEqual(['Disco', 'Actividad', 'Memoria', 'CPU', 'Red', 'Sistema']);
     expect(tabs[0].getAttribute('aria-selected')).toBe('true');
     expect(r.fuente.pestana).toHaveBeenLastCalledWith('disco');
     fireEvent.click(tabs[2]);
@@ -38,16 +42,20 @@ describe('App: tabs', () => {
     expect(pestanasVisibles(e)).toEqual(['disco', 'cpu']);
   });
 
-  it('switches tabs with ⌘1–⌘4 and with the arrows', async () => {
+  it('switches tabs with ⌘1–⌘6 and with the arrows', async () => {
     const r = await pintar();
     fireEvent.keyDown(window, { key: '3', metaKey: true });
     expect(r.getByRole('tab', { name: 'Memoria' }).getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(window, { key: '4', metaKey: true });
     expect(r.fuente.pestana).toHaveBeenLastCalledWith('cpu');
+    fireEvent.keyDown(window, { key: '5', metaKey: true });
+    expect(r.fuente.pestana).toHaveBeenLastCalledWith('red');
+    fireEvent.keyDown(window, { key: '6', metaKey: true });
+    expect(r.fuente.pestana).toHaveBeenLastCalledWith('sistema');
     // Without ⌘ a digit does nothing.
     fireEvent.keyDown(window, { key: '1' });
-    expect(r.getByRole('tab', { name: 'CPU' }).getAttribute('aria-selected')).toBe('true');
-    fireEvent.keyDown(r.getByRole('tab', { name: 'CPU' }), { key: 'ArrowRight' });
+    expect(r.getByRole('tab', { name: 'Sistema' }).getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(r.getByRole('tab', { name: 'Sistema' }), { key: 'ArrowRight' });
     expect(r.getByRole('tab', { name: 'Disco' }).getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(r.getByRole('tab', { name: 'Disco' }));
   });
@@ -78,7 +86,7 @@ describe('App: keyboard and screen readers', () => {
   it('focus follows the visual order: tabs, content, footer', async () => {
     const r = await pintar();
     const orden = enfocables(r.container).map((el) => el.getAttribute('aria-label') ?? el.textContent?.trim());
-    expect(orden.slice(0, 4)).toEqual(['Disco', 'Actividad', 'Memoria', 'CPU']);
+    expect(orden.slice(0, 5)).toEqual(['Disco', 'Actividad', 'Memoria', 'CPU', 'Red']);
     expect(orden.slice(-4)).toEqual(['Instalar la versión 0.2.0', 'Abrir analizador completo', 'Avisos…', 'Más opciones']);
     const i = (t: string) => orden.findIndex((x) => x?.startsWith(t));
     // Sections, top to bottom.
@@ -102,7 +110,7 @@ describe('App: keyboard and screen readers', () => {
   it('every chart on every tab is an image with a summary', async () => {
     const r = await pintar();
     let graficas = 0;
-    for (const tab of ['Disco', 'Actividad', 'Memoria', 'CPU']) {
+    for (const tab of ['Disco', 'Actividad', 'Memoria', 'CPU', 'Red']) {
       fireEvent.click(r.getByRole('tab', { name: tab }));
       const svgs = r.container.querySelectorAll('svg:not([aria-hidden="true"])');
       expect(svgs.length, tab).toBeGreaterThan(0);

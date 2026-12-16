@@ -58,10 +58,41 @@ export function escenario(nombre: string | null): EstadoPanel {
     case 'vacio':
       // What a fresh install shows before the later stories fill their sections.
       e.liberar_seguro = null;
-      e.volumenes = e.actividad = e.salud = e.historial = e.memoria = e.cpu = null;
+      e.volumenes = e.actividad = e.salud = e.historial = e.memoria = e.cpu = e.red = null;
+      e.bateria = null;
+      e.bluetooth = null;
+      e.sensores = null;
       e.disco.dias_hasta_lleno = null;
       e.pie.actualizacion = null;
       e.analisis = INACTIVO;
+      return e;
+    case 'sin-bateria':
+      // A desktop Mac with nothing on Bluetooth that reports a battery.
+      e.bateria = null;
+      e.bluetooth = [];
+      return e;
+    case 'intel':
+      // An Intel Mac with a discrete GPU: two GPUs, no power figures, SMC
+      // sensors without performance and efficiency cores (S5, S6).
+      if (e.cpu) {
+        e.cpu.gpu = {
+          gpus: [
+            { id: '1', nombre: 'Gráficos integrados', uso: 4, renderizado: null, teselado: null, serie: e.cpu.serie.map((v) => (v === null ? null : v / 5)) },
+            { id: '2', nombre: 'Gráficos dedicados', uso: 37, renderizado: null, teselado: null, serie: e.cpu.serie },
+          ],
+          vatios_gpu: null,
+          vatios_ane: null,
+        };
+      }
+      e.sensores = {
+        temperaturas: [
+          { grupo: 'cpu', celsius: 71.5, maxima: 78, sensores: 8 },
+          { grupo: 'gpu', celsius: 62, maxima: 62, sensores: 1 },
+          { grupo: 'ssd', celsius: 41, maxima: 43, sensores: 2 },
+          { grupo: 'otros', celsius: 55, maxima: 58, sensores: 2 },
+        ],
+        ventiladores: [{ numero: 1, rpm: 2600, minimo: 1200, maximo: 6000 }],
+      };
       return e;
     case 'critico':
       e.disco.libre = 8 * 1024 ** 3;

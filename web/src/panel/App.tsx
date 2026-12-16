@@ -1,6 +1,6 @@
 // The panel: header, tabs and the visible tab, or the welcome the first time.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Actividad } from './Actividad';
 import { Cpu } from './Cpu';
 import { Disco } from './Disco';
@@ -9,13 +9,15 @@ import { Memoria } from './Memoria';
 import { Midiendo } from './Midiendo';
 import { Pie } from './Pie';
 import { PrimeraVez } from './PrimeraVez';
+import { Sistema } from './Sistema';
+import { Red } from './Red';
 import { IdiomaContexto, idiomaDelSistema, TEXTOS } from './textos';
 import type { EstadoPanel, Pestana } from './tipos';
 import { Cabecera } from './ui/Cabecera';
 import { Pestanas } from './ui/Pestanas';
 import { validar } from './validar';
 
-const CONOCIDAS: Pestana[] = ['disco', 'actividad', 'memoria', 'cpu'];
+const CONOCIDAS: Pestana[] = ['disco', 'actividad', 'memoria', 'cpu', 'red', 'sistema'];
 
 /** Tabs to show: known ones, in Rust's order, Disco always first. */
 export function pestanasVisibles(e: EstadoPanel): Pestana[] {
@@ -31,6 +33,10 @@ function Contenido({ estado, pestana }: { estado: EstadoPanel; pestana: Pestana 
       return <Memoria estado={estado} />;
     case 'cpu':
       return <Cpu cpu={estado.cpu} />;
+    case 'sistema':
+      return <Sistema estado={estado} />;
+    case 'red':
+      return <Red red={estado.red} />;
     default:
       return <Disco estado={estado} />;
   }
@@ -70,7 +76,9 @@ export function App({ fuente }: { fuente: Fuente }) {
   // Rust's language once it arrives; the webview's (the Mac's) until then.
   const idioma = estado?.idioma ?? idiomaDelSistema();
   const t = TEXTOS[idioma];
-  useEffect(() => {
+  // In the same commit as the texts: a passive effect would run in a later
+  // task, and in between English text sits under lang="es".
+  useLayoutEffect(() => {
     document.documentElement.lang = idioma;
   }, [idioma]);
 
@@ -89,7 +97,7 @@ export function App({ fuente }: { fuente: Fuente }) {
         fuente.cerrar();
         return;
       }
-      if (e.metaKey && !e.altKey && !e.ctrlKey && /^[1-4]$/.test(e.key) && !bienvenida) {
+      if (e.metaKey && !e.altKey && !e.ctrlKey && /^[1-9]$/.test(e.key) && !bienvenida) {
         const p = pestanas[Number(e.key) - 1];
         if (p) {
           e.preventDefault();

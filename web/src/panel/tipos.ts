@@ -12,7 +12,7 @@
 // - `null` means "could not measure", never zero.
 // - Sections of later stories are `null` until the app measures them.
 
-export type Pestana = 'disco' | 'actividad' | 'memoria' | 'cpu';
+export type Pestana = 'disco' | 'actividad' | 'memoria' | 'cpu' | 'red' | 'sistema';
 export type Nivel = 'ok' | 'aviso' | 'critico';
 export type Consecuencia = 'regenera' | 'redescarga' | 'permanente';
 
@@ -225,6 +225,154 @@ export interface CpuPanel {
   apps: AppCpu[] | null;
   historial: Punto[] | null;
   monitor: string | null;
+  /** S6: the GPU section. `null` until read, or on a Mac without a GPU to show. */
+  gpu: GpuPanel | null;
+}
+
+/** S6: one GPU. `id` is opaque (a list key). Percentages 0–100. */
+export interface GpuFilaPanel {
+  id: string;
+  /** The model as the Mac names it; `null` when it did not say. */
+  nombre: string | null;
+  uso: number | null;
+  /** Apple Silicon only. */
+  renderizado: number | null;
+  teselado: number | null;
+  /** The last two minutes, oldest first; `null` = gap. */
+  serie: Array<number | null>;
+}
+
+export interface GpuPanel {
+  gpus: GpuFilaPanel[];
+  /** Watts, Apple Silicon only. `null` = not measured (never 0 for unknown). */
+  vatios_gpu: number | null;
+  /** Neural Engine watts, Apple Silicon only. */
+  vatios_ane: number | null;
+}
+
+/** S5: what a group of temperature sensors measures. */
+export type GrupoTemperatura =
+  | 'cpu'
+  | 'cpu_rendimiento'
+  | 'cpu_eficiencia'
+  | 'gpu'
+  | 'chip'
+  | 'ssd'
+  | 'bateria'
+  | 'otros';
+
+/** S5: a group's average and hottest sensor, °C. */
+export interface TemperaturaPanel {
+  grupo: GrupoTemperatura;
+  celsius: number;
+  maxima: number;
+  sensores: number;
+}
+
+/** S5: a fan, numbered from 1. rpm; `null` where the Mac did not say. */
+export interface VentiladorPanel {
+  numero: number;
+  rpm: number | null;
+  minimo: number | null;
+  maximo: number | null;
+}
+
+/** S5: the Sistema tab's temperatures and fans. Both empty: this Mac reports neither. */
+export interface SensoresPanel {
+  temperaturas: TemperaturaPanel[];
+  ventiladores: VentiladorPanel[];
+}
+
+/** What powers the Mac: charging, on the adapter without charging, on battery. */
+export type Alimentacion = 'cargando' | 'adaptador' | 'bateria';
+/** macOS's verdict on the battery, when it gives one. */
+export type CondicionBateria = 'normal' | 'revisar' | 'fallo';
+
+/** The battery (S4). The whole section is `null` on a Mac without one. */
+export interface BateriaPanel {
+  /** Charge, 0–100. */
+  porcentaje: number | null;
+  alimentacion: Alimentacion | null;
+  /** To empty on battery, to full while charging; `null` while macOS estimates. */
+  minutos: number | null;
+  ciclos: number | null;
+  /** mAh. */
+  capacidad_diseno: number | null;
+  capacidad_maxima: number | null;
+  /** Maximum over design capacity, percent, at most 100. */
+  salud: number | null;
+  temperatura_c: number | null;
+  /** Only while an adapter is connected. */
+  adaptador_w: number | null;
+  condicion: CondicionBateria | null;
+}
+
+/** A device with a battery (S7). Headphones give left, right and case. */
+export interface DispositivoBt {
+  /** The user's own name for it, shown as is. */
+  nombre: string;
+  bateria: number | null;
+  izquierda: number | null;
+  derecha: number | null;
+  estuche: number | null;
+}
+
+/** Bytes per second received and sent. */
+export interface TasaRed {
+  bajada: number;
+  subida: number;
+}
+
+export type TipoInterfaz = 'wifi' | 'ethernet' | 'otra';
+
+export interface InterfazPanel {
+  /** Its BSD name ("en0"). */
+  id: string;
+  /** The name System Settings gives it ("Wi-Fi"), or the BSD name. */
+  nombre: string;
+  tipo: TipoInterfaz;
+  principal: boolean;
+  actual: TasaRed | null;
+  bajados_total: number;
+  subidos_total: number;
+}
+
+/** The interface the Mac reaches the internet through. */
+export interface ConexionPanel {
+  interfaz: string;
+  nombre: string;
+  tipo: TipoInterfaz;
+  ipv4: string | null;
+  ipv6: string | null;
+  router: string | null;
+}
+
+export interface AppRed {
+  id: string;
+  nombre: string;
+  bajada: number;
+  subida: number;
+}
+
+export interface RedPanel {
+  actual: TasaRed | null;
+  /** One sample per second, oldest first; `null` = no sample. */
+  serie: Array<TasaRed | null>;
+  interfaces: InterfazPanel[];
+  /** `null`: not connected, or not read yet. */
+  conexion: ConexionPanel | null;
+  /** Round trip to the router; `null` when it did not answer. */
+  latencia_ms: number | null;
+  /** Only with Ajustes › Red › public IP on; `null` until it answers. */
+  ip_publica: string | null;
+  ip_publica_activa: boolean;
+  /** Only with Ajustes › Red › Wi-Fi name on. `nombre: null` and
+   * `sin_permiso: false`: not on a Wi-Fi network. */
+  ssid: { nombre: string | null; sin_permiso: boolean } | null;
+  /** `null` until measured; only measured with the tab open. */
+  apps: AppRed[] | null;
+  /** Opens Activity Monitor on its Network tab. */
+  monitor: string | null;
 }
 
 export interface PiePanel {
@@ -268,6 +416,12 @@ export interface EstadoPanel {
   historial: HistorialPanel | null;
   memoria: MemoriaPanel | null;
   cpu: CpuPanel | null;
+  bateria: BateriaPanel | null;
+  /** `null` until read; empty when no device reports a battery. */
+  bluetooth: DispositivoBt[] | null;
+  red: RedPanel | null;
+  /** S5: `null` until the Sistema tab (or `$temp`) has read them once. */
+  sensores: SensoresPanel | null;
   pie: PiePanel;
   /** The welcome replaces the tabs the first time (B9). */
   primera_vez: PrimeraVezPanel | null;

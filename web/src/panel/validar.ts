@@ -25,7 +25,7 @@ const objeto = (o: Record<string, Esquema>): Esquema => ({ objeto: o });
 const uno = (...v: (string | number)[]): Esquema => ({ uno: v });
 
 const CONSECUENCIA = uno('regenera', 'redescarga', 'permanente');
-const PESTANA = uno('disco', 'actividad', 'memoria', 'cpu');
+const PESTANA = uno('disco', 'actividad', 'memoria', 'cpu', 'red', 'sistema');
 
 const ACCION = objeto({
   id: 'texto',
@@ -48,6 +48,8 @@ const FILA: Esquema = {
 
 const PUNTO = objeto({ t: 'numero', v: nulo('numero') });
 const TASA = objeto({ lectura: 'numero', escritura: 'numero' });
+const TASA_RED = objeto({ bajada: 'numero', subida: 'numero' });
+const TIPO_INTERFAZ = uno('wifi', 'ethernet', 'otra');
 
 const ESTADO: Esquema = objeto({
   version: uno(1),
@@ -191,6 +193,95 @@ const ESTADO: Esquema = objeto({
       serie: lista(nulo('numero')),
       apps: nulo(lista(objeto({ id: 'texto', nombre: 'texto', porcentaje: 'numero' }))),
       historial: nulo(lista(PUNTO)),
+      monitor: nulo('texto'),
+      gpu: nulo(
+        objeto({
+          gpus: lista(
+            objeto({
+              id: 'texto',
+              nombre: nulo('texto'),
+              uso: nulo('numero'),
+              renderizado: nulo('numero'),
+              teselado: nulo('numero'),
+              serie: lista(nulo('numero')),
+            }),
+          ),
+          vatios_gpu: nulo('numero'),
+          vatios_ane: nulo('numero'),
+        }),
+      ),
+    }),
+  ),
+  sensores: nulo(
+    objeto({
+      temperaturas: lista(
+        objeto({
+          grupo: uno('cpu', 'cpu_rendimiento', 'cpu_eficiencia', 'gpu', 'chip', 'ssd', 'bateria', 'otros'),
+          celsius: 'numero',
+          maxima: 'numero',
+          sensores: 'numero',
+        }),
+      ),
+      ventiladores: lista(
+        objeto({ numero: 'numero', rpm: nulo('numero'), minimo: nulo('numero'), maximo: nulo('numero') }),
+      ),
+    }),
+  ),
+  bateria: nulo(
+    objeto({
+      porcentaje: nulo('numero'),
+      alimentacion: nulo(uno('cargando', 'adaptador', 'bateria')),
+      minutos: nulo('numero'),
+      ciclos: nulo('numero'),
+      capacidad_diseno: nulo('numero'),
+      capacidad_maxima: nulo('numero'),
+      salud: nulo('numero'),
+      temperatura_c: nulo('numero'),
+      adaptador_w: nulo('numero'),
+      condicion: nulo(uno('normal', 'revisar', 'fallo')),
+    }),
+  ),
+  bluetooth: nulo(
+    lista(
+      objeto({
+        nombre: 'texto',
+        bateria: nulo('numero'),
+        izquierda: nulo('numero'),
+        derecha: nulo('numero'),
+        estuche: nulo('numero'),
+      }),
+    ),
+  ),
+  red: nulo(
+    objeto({
+      actual: nulo(TASA_RED),
+      serie: lista(nulo(TASA_RED)),
+      interfaces: lista(
+        objeto({
+          id: 'texto',
+          nombre: 'texto',
+          tipo: TIPO_INTERFAZ,
+          principal: 'booleano',
+          actual: nulo(TASA_RED),
+          bajados_total: 'numero',
+          subidos_total: 'numero',
+        }),
+      ),
+      conexion: nulo(
+        objeto({
+          interfaz: 'texto',
+          nombre: 'texto',
+          tipo: TIPO_INTERFAZ,
+          ipv4: nulo('texto'),
+          ipv6: nulo('texto'),
+          router: nulo('texto'),
+        }),
+      ),
+      latencia_ms: nulo('numero'),
+      ip_publica: nulo('texto'),
+      ip_publica_activa: 'booleano',
+      ssid: nulo(objeto({ nombre: nulo('texto'), sin_permiso: 'booleano' })),
+      apps: nulo(lista(objeto({ id: 'texto', nombre: 'texto', bajada: 'numero', subida: 'numero' }))),
       monitor: nulo('texto'),
     }),
   ),

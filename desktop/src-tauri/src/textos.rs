@@ -476,8 +476,8 @@ const EN: &[(&str, &str)] = &[
     ("Añade la actividad y la pestaña Memoria.", "Adds activity and the Memory tab."),
     ("Desarrollador", "Developer"),
     (
-        "Todo, con CPU, proyectos, worktrees y ambientes.",
-        "Everything, with CPU, projects, worktrees and environments.",
+        "Actividad, memoria, CPU, proyectos, worktrees y ambientes.",
+        "Activity, memory, CPU, projects, worktrees and environments.",
     ),
     ("Pestaña Actividad", "Activity Tab"),
     ("Pestaña Memoria", "Memory Tab"),
@@ -615,6 +615,31 @@ const EN: &[(&str, &str)] = &[
         "No se pudo descargar o instalar. Sigues con la versión que tenías.\n\n{}",
         "Could not download or install. You still have the version you had.\n\n{}",
     ),
+    // S4, S7: battery and Bluetooth (the Sistema tab).
+    ("Pestaña Red", "Network Tab"),
+    ("Pestaña Sistema", "System Tab"),
+    ("Completo", "Everything"),
+    ("Todo: también las pestañas Red y Sistema.", "All of it: the Network and System tabs too."),
+    ("carga de la batería", "battery charge"),
+    (
+        "Incluir auriculares (lento: usa system_profiler)",
+        "Include Headphones (Slow: Uses system_profiler)",
+    ),
+    // S3: network.
+    ("Red", "Network"),
+    (
+        "Mostrar la IP pública (consulta un servicio externo)",
+        "Show the public IP (asks an outside service)",
+    ),
+    (
+        "Mostrar el nombre de la red Wi-Fi (pide permiso de Ubicación)",
+        "Show the Wi-Fi network name (asks for Location permission)",
+    ),
+    ("bajada de red por segundo", "network download per second"),
+    ("subida de red por segundo", "network upload per second"),
+    // S5 and S6: temperatures, fans and GPU (the bar template's help).
+    ("temperatura de la CPU", "CPU temperature"),
+    ("uso de la GPU", "GPU use"),
 ];
 
 #[cfg(test)]

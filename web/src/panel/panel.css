@@ -213,13 +213,17 @@ button {
   background: var(--relleno-fuerte);
   margin-bottom: 4px;
 }
+/* Six tabs fit 340 px in both languages: each takes its label's width and
+   the spare room is shared, so a long label never runs into the next. */
 .pestana {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
   border: 0;
   background: transparent;
   border-radius: 5px;
-  padding: 3px 0;
-  font-size: 11.5px;
+  padding: 3px 4px;
+  font-size: 11px;
   font-weight: 500;
   color: var(--texto-2);
   transition: background 120ms ease, color 120ms ease;
@@ -559,6 +563,10 @@ button {
 .fila-detalle-valor {
   font-weight: 500;
   text-align: right;
+}
+/* An IPv6 address can be wider than the value's half of the row. */
+.texto-ip {
+  overflow-wrap: anywhere;
 }
 
 /* --- Categories and groups ------------------------------------------- */
@@ -1136,4 +1144,67 @@ button {
   text-align: center;
   font-size: 10px;
   color: var(--texto-3);
+}
+
+/* --- Sistema: devices with a battery (S7) ------------------------------ */
+
+.dispositivos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dispositivo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 17px;
+}
+.dispositivo-nombre {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--texto-2);
+}
+.dispositivo-barra {
+  flex: none;
+  width: 56px;
+}
+.dispositivo-valor {
+  flex: none;
+  font-weight: 500;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.sistema-vacio {
+  padding: 10px 0 4px;
+}
+
+/* --- Temperatures, fans (S5) and GPU (S6) ------------------------------ */
+
+.sensor-sub .fila-detalle-nombre {
+  padding-left: 12px;
+}
+.sensor-maxima {
+  margin-right: 6px;
+  font-weight: 400;
+  font-size: 10.5px;
+  color: var(--texto-2);
+}
+.sensor-ventilador {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.sensor-rango {
+  font-size: 10px;
+  color: var(--texto-3);
+}
+.gpu + .gpu {
+  margin-top: 10px;
 }
