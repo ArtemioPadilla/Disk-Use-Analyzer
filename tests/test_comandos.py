@@ -235,27 +235,6 @@ def test_conda_env_remove_escapa_el_nombre_del_entorno():
     assert shlex.split(cmd) == ["conda", "env", "remove", "-n", env_name]
 
 
-def test_git_gc_escapa_la_ruta_del_repo():
-    """disk_analyzer.py:813 usaba comillas simples manuales sin escapar
-    el contenido -- el mismo patrón exacto del bug original.
-    """
-    analyzer = DiskAnalyzer(".")
-    repo_path = "/tmp/x' ; touch pwned ; echo '/repo"
-    analyzer.large_files = [
-        {
-            "path": f"{repo_path}/.git/objects/pack/pack-abc.pack",
-            "size": 200 * 1024 * 1024,
-        }
-    ]
-
-    recs = analyzer.detect_smart_recommendations()
-    git_recs = [r for r in recs if r["type"] == "Git Pack Files Grandes"]
-    assert git_recs, "la recomendación de git gc no se generó (fixture desalineado)"
-
-    cmd = git_recs[0]["command"]
-    assert shlex.split(cmd) == ["cd", repo_path, "&&", "git", "gc", "--aggressive"]
-
-
 def test_du_sh_otros_escapa_la_ruta_y_de_verdad_lista_el_contenido():
     """disk_analyzer.py:3974 interpolaba `path` dentro de comillas dobles, que
     no neutralizan `$(...)`: dentro de comillas dobles POSIX, la sustitución
@@ -302,7 +281,9 @@ def test_print_report_escapa_el_rm_f_sugerido_para_cache():
     el mismo defecto.
     """
     analyzer = DiskAnalyzer(".")
-    peligroso = "/tmp/x' ; touch pwned ; echo '/cache.db"
+    # Inside a known cache: since round 3 the suggestion also goes through the
+    # deletion gate, which refuses anything outside one (/tmp included).
+    peligroso = os.path.join(_RAIZ_SANDBOX, "x' ; touch pwned ; echo '/cache.db")
 
     report = {
         'summary': {

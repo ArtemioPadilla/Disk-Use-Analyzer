@@ -83,6 +83,9 @@ def _estado_sintetico(home=None):
         # Deliberadamente también incluye Archives, clasificado igual (XCODE)
         # que DerivedData -- ver test_xcode_deriveddata_no_incluye_archives.
         {'path': f'{home}/Library/Developer/Xcode/Archives', 'size': 2 * GB, 'type': 'Xcode Cache'},
+        # What the `simuladores` rule empties (round 3, E1.3): it no longer
+        # fires from the large files under CoreSimulator/Devices below.
+        {'path': f'{home}/Library/Developer/CoreSimulator/Caches', 'size': 300 * MB, 'type': 'Cache General'},
     ]
     large_files = [
         {'path': f'{home}/Library/Caches/Homebrew/downloads/foo.tar.gz', 'size': 300 * MB,
@@ -180,11 +183,15 @@ def test_la_delegacion_preserva_detect_smart_recommendations():
     cli.cache_locations = []
     cli.large_files = []
     cli.docker_stats = None
-    cli.directory_sizes['/ruta_de_prueba_que_no_existe_xyz/proyecto/node_modules'] = 300 * MB
+    # Homebrew and Anaconda Python, both over 100 MB: the one smart rule that
+    # fires from directory_sizes alone (the orphan node_modules rule that used
+    # to be the probe here was removed in round 3, E1.1).
+    cli.directory_sizes['/opt/homebrew/lib/python3.11'] = 150 * MB
+    cli.directory_sizes['/opt/anaconda3/lib/python3.11'] = 150 * MB
 
     recs = cli.generate_recommendations()
     tipos = [r['type'] for r in recs]
-    assert 'node_modules Huerfano' in tipos, (
+    assert 'Multiples Instalaciones Python' in tipos, (
         "detect_smart_recommendations() ya no se refleja en "
         "generate_recommendations(): la delegación perdió la trampa 1"
     )
