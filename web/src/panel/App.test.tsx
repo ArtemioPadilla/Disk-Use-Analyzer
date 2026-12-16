@@ -44,6 +44,8 @@ describe('App: tabs', () => {
     expect(r.getByRole('tab', { name: 'Memoria' }).getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(window, { key: '4', metaKey: true });
     expect(r.fuente.pestana).toHaveBeenLastCalledWith('cpu');
+    fireEvent.keyDown(window, { key: '5', metaKey: true });
+    expect(r.fuente.pestana).toHaveBeenLastCalledWith('red');
     fireEvent.keyDown(window, { key: '6', metaKey: true });
     expect(r.fuente.pestana).toHaveBeenLastCalledWith('sistema');
     // Without ⌘ a digit does nothing.
@@ -80,7 +82,7 @@ describe('App: keyboard and screen readers', () => {
   it('focus follows the visual order: tabs, content, footer', async () => {
     const r = await pintar();
     const orden = enfocables(r.container).map((el) => el.getAttribute('aria-label') ?? el.textContent?.trim());
-    expect(orden.slice(0, 4)).toEqual(['Disco', 'Actividad', 'Memoria', 'CPU']);
+    expect(orden.slice(0, 5)).toEqual(['Disco', 'Actividad', 'Memoria', 'CPU', 'Red']);
     expect(orden.slice(-4)).toEqual(['Instalar la versión 0.2.0', 'Abrir analizador completo', 'Avisos…', 'Más opciones']);
     const i = (t: string) => orden.findIndex((x) => x?.startsWith(t));
     // Sections, top to bottom.
@@ -104,7 +106,7 @@ describe('App: keyboard and screen readers', () => {
   it('every chart on every tab is an image with a summary', async () => {
     const r = await pintar();
     let graficas = 0;
-    for (const tab of ['Disco', 'Actividad', 'Memoria', 'CPU']) {
+    for (const tab of ['Disco', 'Actividad', 'Memoria', 'CPU', 'Red']) {
       fireEvent.click(r.getByRole('tab', { name: tab }));
       const svgs = r.container.querySelectorAll('svg:not([aria-hidden="true"])');
       expect(svgs.length, tab).toBeGreaterThan(0);

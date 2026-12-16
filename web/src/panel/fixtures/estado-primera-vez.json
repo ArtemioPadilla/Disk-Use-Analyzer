@@ -1654,6 +1654,7 @@
   },
   "bateria": null,
   "bluetooth": null,
+  "red": null,
   "pie": {
     "analizador": "abrir_analizador",
     "avisos": "ir:avisos",

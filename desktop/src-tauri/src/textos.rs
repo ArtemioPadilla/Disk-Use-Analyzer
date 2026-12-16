@@ -625,6 +625,18 @@ const EN: &[(&str, &str)] = &[
         "Incluir auriculares (lento: usa system_profiler)",
         "Include Headphones (Slow: Uses system_profiler)",
     ),
+    // S3: network.
+    ("Red", "Network"),
+    (
+        "Mostrar la IP pública (consulta un servicio externo)",
+        "Show the public IP (asks an outside service)",
+    ),
+    (
+        "Mostrar el nombre de la red Wi-Fi (pide permiso de Ubicación)",
+        "Show the Wi-Fi network name (asks for Location permission)",
+    ),
+    ("bajada de red por segundo", "network download per second"),
+    ("subida de red por segundo", "network upload per second"),
 ];
 
 #[cfg(test)]

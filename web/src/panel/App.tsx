@@ -10,6 +10,7 @@ import { Midiendo } from './Midiendo';
 import { Pie } from './Pie';
 import { PrimeraVez } from './PrimeraVez';
 import { Sistema } from './Sistema';
+import { Red } from './Red';
 import { IdiomaContexto, idiomaDelSistema, TEXTOS } from './textos';
 import type { EstadoPanel, Pestana } from './tipos';
 import { Cabecera } from './ui/Cabecera';
@@ -34,6 +35,8 @@ function Contenido({ estado, pestana }: { estado: EstadoPanel; pestana: Pestana 
       return <Cpu cpu={estado.cpu} />;
     case 'sistema':
       return <Sistema estado={estado} />;
+    case 'red':
+      return <Red red={estado.red} />;
     default:
       return <Disco estado={estado} />;
   }

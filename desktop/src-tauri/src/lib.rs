@@ -30,6 +30,7 @@ pub mod historial;
 pub mod iconos;
 pub mod ioreg;
 pub mod item_actividad;
+pub mod latencia;
 pub mod liberar;
 pub mod memoria;
 pub mod menu_nativo;
@@ -43,6 +44,10 @@ pub mod primera_vez;
 pub mod procesos;
 pub mod progreso;
 pub mod ram;
+pub mod red;
+pub mod red_apps;
+pub mod red_menu;
+pub mod red_opciones;
 pub mod reglas;
 pub mod servidor;
 pub mod smart;
@@ -476,6 +481,8 @@ fn valores_etiqueta(uso: &DiskUsage, u: &Ultimas) -> plantilla::Valores {
             .map(|m| m.desglose.usada as f64 / m.desglose.total as f64 * 100.0),
         cpu_pct: u.cpu.as_ref().map(|c| c.total),
         bateria_pct: u.bateria.as_ref().and_then(|b| b.porcentaje),
+        bajada: red::tasas_etiqueta(u.red.as_ref()).map(|t| t.bajada),
+        subida: red::tasas_etiqueta(u.red.as_ref()).map(|t| t.subida),
     }
 }
 
@@ -673,6 +680,11 @@ pub struct Muestreo {
     pub bateria_en_barra: Arc<AtomicBool>,
     /// S7: Ajustes › Sistema › "Incluir auriculares" (`system_profiler`).
     pub auriculares: Arc<AtomicBool>,
+    /// The label shows `$bajada`/`$subida`: network rates with the panel
+    /// closed (S3).
+    pub etiqueta_red: Arc<AtomicBool>,
+    /// Ajustes › Red: public IP and Wi-Fi name, both off unless turned on.
+    pub red_opciones: red_opciones::Opciones,
     planificador: Mutex<Option<Planificador>>,
 }
 
@@ -688,6 +700,8 @@ impl Muestreo {
         let crecimiento = Arc::new(AtomicBool::new(false));
         let bateria_en_barra = Arc::new(AtomicBool::new(false));
         let auriculares = Arc::new(AtomicBool::new(false));
+        let etiqueta_red = Arc::new(AtomicBool::new(false));
+        let red_opciones = red_opciones::Opciones::default();
         let lectores: Vec<Box<dyn Lector>> = vec![
             Box::new(muestreo::LectorDisco {
                 leer: disk::read,
@@ -717,6 +731,10 @@ impl Muestreo {
             // S4, S7: the Sistema tab.
             Box::new(bateria::LectorBateria::nuevo(Arc::clone(&bateria_en_barra))),
             Box::new(bluetooth::LectorBluetooth::nuevo(Arc::clone(&auriculares))),
+            // S3: network.
+            Box::new(red::LectorRed::nuevo(Arc::clone(&etiqueta_red))),
+            Box::new(red::LectorRedInfo::nuevo(red_opciones.clone())),
+            Box::new(red_apps::LectorRedApps::nuevo()),
         ];
         let planificador =
             Planificador::nuevo(lectores, Arc::clone(&pausado), Arc::clone(&demanda));
@@ -729,6 +747,8 @@ impl Muestreo {
             crecimiento,
             bateria_en_barra,
             auriculares,
+            etiqueta_red,
+            red_opciones,
             planificador: Mutex::new(Some(planificador)),
         }
     }
@@ -771,7 +791,7 @@ fn id_cerrar(app: &procesos::AppDe) -> Option<String> {
 /// The actions the Actividad, Memoria and CPU tabs may ask for, offered as a
 /// menu group so the panel's tokens resolve to them and to nothing else.
 fn poner_vista_procesos(vista: &Vista, iconos: &iconos::Iconos, u: &Ultimas) {
-    let mut filas: Vec<vista::FilaVista> = ["disco", "memoria", "cpu"]
+    let mut filas: Vec<vista::FilaVista> = ["disco", "memoria", "cpu", "red"]
         .into_iter()
         .map(|s| vista::accion(&monitor::id(s), t("Abrir Monitor de Actividad"), true))
         .collect();
@@ -911,6 +931,12 @@ fn estado_actual(app: &tauri::AppHandle) -> Option<EstadoPanel> {
                 .cpu
                 .as_ref()
                 .map(|t| cpu::cpu_panel(t, ultimas.cpu_apps.as_deref(), leido.cpu.clone(), &icono));
+            let red = red::red_panel(
+                ultimas.red.as_ref(),
+                ultimas.red_info.as_ref(),
+                ultimas.red_apps.as_deref(),
+                &icono,
+            );
             estado_panel::Extras {
                 dias_hasta_lleno: leido.tendencia.map(|t| t.dias),
                 historial: leido.panel,
@@ -919,6 +945,7 @@ fn estado_actual(app: &tauri::AppHandle) -> Option<EstadoPanel> {
                 cpu,
                 bateria: ultimas.bateria.as_ref().map(bateria::bateria_panel),
                 bluetooth: ultimas.bluetooth.as_deref().map(bluetooth::bluetooth_panel),
+                red,
                 volumenes,
                 salud: estado_panel::salud_de(&ultimas),
                 avisos: Some(estado_panel::id_panel(ID_REGLAS)),
@@ -1118,11 +1145,12 @@ fn poner_demanda_etiqueta(app: &tauri::AppHandle) {
     ) else {
         return;
     };
-    let (si, bateria) = {
+    let (si, bateria, red) = {
         let a = pintor.ajustes.lock().unwrap();
         (
             a.actividad_en_barra || plantilla::usa_actividad(a.plantilla()),
             plantilla::usa_bateria(a.plantilla()),
+            plantilla::usa_red(a.plantilla()),
         )
     };
     let antes = muestreo.bateria_en_barra.swap(bateria, Ordering::Relaxed);
@@ -1132,6 +1160,7 @@ fn poner_demanda_etiqueta(app: &tauri::AppHandle) {
         d.etiqueta_actividad = si;
         cambio
     };
+    let cambio = muestreo.etiqueta_red.swap(red, Ordering::Relaxed) != red || cambio;
     if cambio || antes != bateria {
         muestreo.despertador.despertar();
     }
@@ -1891,6 +1920,12 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
         }
         return;
     }
+    if let Some(r) = app.try_state::<Arc<red_menu::MenuRed>>() {
+        if r.despachar(app, id, &m.ajustes, m.dir_ajustes.as_deref()) {
+            avisar_panel(app);
+            return;
+        }
+    }
     if let Some(i) = eleccion("atajo:").filter(|i| *i < Atajo::TODOS.len()) {
         let quiere = Atajo::TODOS[i];
         let (puesto, en_uso) = match registrar_atajo(app, quiere) {
@@ -2580,6 +2615,8 @@ pub fn run() {
                 dir_ajustes.clone(),
             )?);
             app.manage(Arc::clone(&menu_volumenes));
+            let menu_red = Arc::new(red_menu::MenuRed::nuevo(app.handle(), &ajustes_iniciales)?);
+            app.manage(Arc::clone(&menu_red));
             let ajustes_menu = Submenu::with_items(
                 app,
                 t("Ajustes"),
@@ -2594,6 +2631,7 @@ pub fn run() {
                     &sistema_menu,
                     &atajo_menu,
                     &menu_volumenes.ajustes_sub,
+                    &menu_red.sub,
                     &historial_menu,
                     &reglas_item,
                     &arranque_item,
@@ -2821,6 +2859,14 @@ pub fn run() {
             muestreo
                 .auriculares
                 .store(ajustes_iniciales.auriculares_bt, Ordering::Relaxed);
+            muestreo
+                .red_opciones
+                .ip_publica
+                .store(ajustes_iniciales.ip_publica, Ordering::Relaxed);
+            muestreo
+                .red_opciones
+                .ssid
+                .store(ajustes_iniciales.ssid_wifi, Ordering::Relaxed);
             app.manage(Arc::clone(&muestreo));
             let (pide_remedir, pedidos_remedir) = mpsc::sync_channel(1);
             let pintor = Arc::new(Pintor {
@@ -3083,6 +3129,10 @@ pub fn run() {
                                     repintar_si(&pintor, &muestreo, plantilla::usa_bateria);
                                 }
                                 Muestra::Bluetooth(_) => {}
+                                Muestra::Red(_) => {
+                                    repintar_si(&pintor, &muestreo, plantilla::usa_red);
+                                }
+                                Muestra::RedInfo(_) | Muestra::RedApps(_) => {}
                                 Muestra::MemoriaApps(_) | Muestra::CpuApps(_) => {
                                     if let Some(i) = app_poller.try_state::<Arc<iconos::Iconos>>() {
                                         let u = muestreo.ultimas.lock().unwrap().clone();

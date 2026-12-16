@@ -19,5 +19,11 @@
 	     key it would refuse it outright instead of asking. -->
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Disk Use Analyzer lee el nivel de batería de tus auriculares solo si activas Ajustes › Sistema › Incluir auriculares.</string>
+	<!-- Shown by macOS when the user turns on Ajustes › Red › "Mostrar el
+	     nombre de la red Wi-Fi": since macOS 14 CoreWLAN only returns the
+	     SSID to an app with Location permission. The app never asks for it
+	     unless that setting is turned on, and never reads the location. -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Disk Use Analyzer solo usa este permiso para mostrarte el nombre de la red Wi-Fi a la que estás conectado. No lee tu ubicación.</string>
 </dict>
 </plist>

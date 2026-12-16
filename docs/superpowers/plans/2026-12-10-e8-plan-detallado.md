@@ -1699,6 +1699,15 @@ pestaña o sección del panel.
 | S7 | Batería de Bluetooth | IOBluetooth y `system_profiler` (lento, en caché); pide permiso de Bluetooth | Permiso TCC · **Implementado** (`bluetooth.rs`): `BatteryPercent` del IORegistry sin permiso; auriculares con `system_profiler` solo con Ajustes › Sistema › «Incluir auriculares» (apagado), en su hilo, cada 10 min como mucho, tope 20 s; `NSBluetoothAlwaysUsageDescription` en `Info.plist`. Falta un Mac: qué clases publican la batería, el JSON real, si sale el diálogo |
 | B12 | Widget de escritorio | Extensión WidgetKit en Swift; la app escribe `widget.json` en un App Group | **R5** |
 
+- **S3 hecho** (pestaña Red): tasas por interfaz y total (`red.rs`, `NET_RT_IFLIST2`),
+  interfaz primaria, IP local y router (`SCDynamicStore`, `getifaddrs`), latencia al
+  router con ICMP sin privilegios (`latencia.rs`), apps que más usan la red con
+  `nettop` cada 3 s solo con la pestaña abierta (`red_apps.rs`), `$bajada` y `$subida`
+  en la plantilla. IP pública y SSID son ajustes del menú (Ajustes › Red), apagados por
+  defecto (`red_opciones.rs`, `red_menu.rs`). Falta comprobar en un Mac: el formato de
+  `nettop`, el eco ICMP, las llamadas a SystemConfiguration, CoreWLAN y CoreLocation, y
+  que el aviso de Ubicación salga en una app sin Dock.
+
 ## 11. Al cerrar la épica
 
 - [x] El mapa comparativo actualizado con lo hecho (nota de estado al principio;

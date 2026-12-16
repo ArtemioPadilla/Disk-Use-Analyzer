@@ -293,6 +293,86 @@ pub struct DispositivoBt {
     pub estuche: Option<u8>,
 }
 
+/// Bytes per second received and sent (S3).
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
+pub struct TasaRed {
+    pub bajada: f64,
+    pub subida: f64,
+}
+
+impl std::ops::AddAssign for TasaRed {
+    fn add_assign(&mut self, o: TasaRed) {
+        self.bajada += o.bajada;
+        self.subida += o.subida;
+    }
+}
+
+/// What kind of link an interface is. `Otra`: anything else, or not known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TipoInterfaz {
+    Wifi,
+    Ethernet,
+    Otra,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct InterfazPanel {
+    /// Its BSD name ("en0"), which is no path.
+    pub id: String,
+    /// The name System Settings gives it ("Wi-Fi"), or the BSD name.
+    pub nombre: String,
+    pub tipo: TipoInterfaz,
+    pub principal: bool,
+    pub actual: Option<TasaRed>,
+    pub bajados_total: u64,
+    pub subidos_total: u64,
+}
+
+/// The interface the Mac reaches the internet through.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ConexionPanel {
+    pub interfaz: String,
+    pub nombre: String,
+    pub tipo: TipoInterfaz,
+    pub ipv4: Option<String>,
+    pub ipv6: Option<String>,
+    pub router: Option<String>,
+}
+
+/// The Wi-Fi network's name, when the setting is on. `nombre` null and
+/// `sin_permiso` false: not on a Wi-Fi network.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SsidPanel {
+    pub nombre: Option<String>,
+    pub sin_permiso: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AppRed {
+    pub id: String,
+    pub nombre: String,
+    pub bajada: f64,
+    pub subida: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RedPanel {
+    pub actual: Option<TasaRed>,
+    pub serie: Vec<Option<TasaRed>>,
+    pub interfaces: Vec<InterfazPanel>,
+    /// None: not connected, or not read yet.
+    pub conexion: Option<ConexionPanel>,
+    pub latencia_ms: Option<f64>,
+    /// Only with Ajustes › Red › IP pública on.
+    pub ip_publica: Option<String>,
+    pub ip_publica_activa: bool,
+    /// Only with Ajustes › Red › nombre de la red Wi-Fi on.
+    pub ssid: Option<SsidPanel>,
+    pub apps: Option<Vec<AppRed>>,
+    pub monitor: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PiePanel {
     pub analizador: Option<String>,
@@ -347,6 +427,7 @@ pub struct EstadoPanel {
     pub bateria: Option<BateriaPanel>,
     /// `null` until read; an empty list when no device reports a battery.
     pub bluetooth: Option<Vec<DispositivoBt>>,
+    pub red: Option<RedPanel>,
     pub pie: PiePanel,
     pub primera_vez: Option<PrimeraVezPanel>,
 }
@@ -363,6 +444,7 @@ pub struct Extras {
     pub cpu: Option<CpuPanel>,
     pub bateria: Option<BateriaPanel>,
     pub bluetooth: Option<Vec<DispositivoBt>>,
+    pub red: Option<RedPanel>,
     pub primera_vez: Option<PrimeraVezPanel>,
     pub actualizacion: Option<AccionPanel>,
     /// Menu id of the analyzer's alert rules page (B4).
@@ -592,6 +674,7 @@ pub fn construir(e: Entrada) -> EstadoPanel {
         cpu: e.extras.cpu,
         bateria: e.extras.bateria,
         bluetooth: e.extras.bluetooth,
+        red: e.extras.red,
         pie: PiePanel {
             analizador,
             avisos: e.extras.avisos,
@@ -899,6 +982,50 @@ pub mod ejemplo {
                 derecha: Some(88),
                 estuche: Some(40),
             }]),
+            red: Some(RedPanel {
+                actual: Some(TasaRed {
+                    bajada: 1.0,
+                    subida: 2.0,
+                }),
+                serie: vec![
+                    Some(TasaRed {
+                        bajada: 1.0,
+                        subida: 2.0,
+                    }),
+                    None,
+                ],
+                interfaces: vec![InterfazPanel {
+                    id: "en0".into(),
+                    nombre: "Wi-Fi".into(),
+                    tipo: TipoInterfaz::Wifi,
+                    principal: true,
+                    actual: None,
+                    bajados_total: GB,
+                    subidos_total: GB,
+                }],
+                conexion: Some(ConexionPanel {
+                    interfaz: "en0".into(),
+                    nombre: "Wi-Fi".into(),
+                    tipo: TipoInterfaz::Wifi,
+                    ipv4: Some("192.0.2.10".into()),
+                    ipv6: Some("2001:db8::10".into()),
+                    router: Some("192.0.2.1".into()),
+                }),
+                latencia_ms: Some(3.5),
+                ip_publica: Some("198.51.100.7".into()),
+                ip_publica_activa: true,
+                ssid: Some(SsidPanel {
+                    nombre: Some("Casa".into()),
+                    sin_permiso: false,
+                }),
+                apps: Some(vec![AppRed {
+                    id: "app:1".into(),
+                    nombre: "Navegador".into(),
+                    bajada: 1.0,
+                    subida: 2.0,
+                }]),
+                monitor: Some("externo:monitor:red".into()),
+            }),
             primera_vez: None,
             actualizacion: Some(accion("actualizar:instalar", "Instalar")),
             avisos: Some("ir:/settings#avisos".into()),

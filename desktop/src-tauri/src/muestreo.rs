@@ -77,6 +77,12 @@ pub enum Muestra {
     Bateria(Option<crate::bateria::Bateria>),
     /// Bluetooth devices with a battery level (S7).
     Bluetooth(Vec<crate::bluetooth::Dispositivo>),
+    /// Network throughput per interface and in total (S3).
+    Red(crate::red::RedTotales),
+    /// The primary interface, router, latency and the opt-in figures (S3).
+    RedInfo(crate::red::InfoRed),
+    /// The apps using the network the most (only with the Red tab open).
+    RedApps(Vec<(crate::procesos::AppDe, crate::estado_panel::TasaRed)>),
 }
 
 pub trait Lector: Send {
@@ -266,6 +272,9 @@ pub struct Ultimas {
     /// `None` also when read and this Mac has no battery.
     pub bateria: Option<crate::bateria::Bateria>,
     pub bluetooth: Option<Vec<crate::bluetooth::Dispositivo>>,
+    pub red: Option<crate::red::RedTotales>,
+    pub red_info: Option<crate::red::InfoRed>,
+    pub red_apps: Option<Vec<(crate::procesos::AppDe, crate::estado_panel::TasaRed)>>,
 }
 
 impl Ultimas {
@@ -284,6 +293,9 @@ impl Ultimas {
             Muestra::CpuApps(a) => self.cpu_apps = Some(a.clone()),
             Muestra::Bateria(b) => self.bateria = b.clone(),
             Muestra::Bluetooth(d) => self.bluetooth = Some(d.clone()),
+            Muestra::Red(r) => self.red = Some(r.clone()),
+            Muestra::RedInfo(i) => self.red_info = Some(i.clone()),
+            Muestra::RedApps(a) => self.red_apps = Some(a.clone()),
         }
     }
 }

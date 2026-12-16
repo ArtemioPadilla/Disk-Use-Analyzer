@@ -237,6 +237,8 @@ mod tests {
         // Nothing chosen: what the app showed before B9.
         let s = Ajustes::default().secciones;
         assert_eq!(pestanas(&s).len(), 6);
+        assert!(pestanas(&s).contains(&Pestana::Red));
+        assert!(pestanas(&s).contains(&Pestana::Sistema));
         assert!(s.desarrollo);
     }
 

@@ -156,6 +156,12 @@ pub struct Ajustes {
     /// S7: the Sistema tab also asks `system_profiler` for headphones' levels.
     /// Off by default: slow, and macOS may ask for Bluetooth permission.
     pub auriculares_bt: bool,
+    /// Show the public IP in the Red tab: asks an outside service (S3). Off
+    /// unless turned on.
+    pub ip_publica: bool,
+    /// Show the Wi-Fi network's name: needs Location permission (S3). Off
+    /// unless turned on.
+    pub ssid_wifi: bool,
 }
 
 fn verdadero() -> bool {
@@ -329,6 +335,8 @@ impl Default for Ajustes {
             primera_vez_hecha: false,
             actualizar_auto: true,
             auriculares_bt: false,
+            ip_publica: false,
+            ssid_wifi: false,
         }
     }
 }
@@ -493,6 +501,8 @@ mod tests {
             primera_vez_hecha: true,
             actualizar_auto: false,
             auriculares_bt: true,
+            ip_publica: true,
+            ssid_wifi: true,
         };
         a.guardar(&d).unwrap();
         assert_eq!(Ajustes::cargar(&d), a);
@@ -542,6 +552,17 @@ mod tests {
         assert!(viejo.secciones.red && viejo.secciones.sistema);
         assert!(!viejo.auriculares_bt);
         assert!(!Ajustes::default().auriculares_bt);
+    }
+
+    #[test]
+    fn lo_que_sale_de_la_red_o_pide_permiso_viene_apagado() {
+        let a = Ajustes::default();
+        assert!(!a.ip_publica && !a.ssid_wifi);
+        let viejo: Ajustes = serde_json::from_str(r#"{"etiqueta":"Gb"}"#).unwrap();
+        assert!(
+            !viejo.ip_publica && !viejo.ssid_wifi,
+            "un fichero de antes de S3"
+        );
     }
 
     #[test]

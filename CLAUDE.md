@@ -264,7 +264,12 @@ The project has three interfaces: CLI, GUI, and Web.
     `bateria.rs` (charge, time left and health of the battery; `None` on a desktop),
     `bluetooth.rs` (device batteries from the IORegistry; headphones through
     `system_profiler` only with Ajustes › Sistema › "Incluir auriculares", off by
-    default), `ioreg.rs` (registry properties as plain values, for pure parsing)
+    default), `ioreg.rs` (registry properties as plain values, for pure parsing),
+    `red.rs` (network rates per interface, the primary interface, its addresses and
+    router), `latencia.rs` (unprivileged ICMP echo to the router), `red_apps.rs`
+    (`nettop`, per app, only while the Red tab is open), `red_opciones.rs` +
+    `red_menu.rs` (public IP and Wi-Fi name: Ajustes › Red, off by default, because
+    one calls an outside service and the other asks for Location permission)
   - Memory of the past: `historial.rs` + `historial.sql` (SQLite, written by one
     thread; the web's `/monitor` reads it read-only), `prediccion.rs` ("se llena en…")
   - Alerts: `reglas.rs` (the alert rules, `reglas.json` in the app's config dir,

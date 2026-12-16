@@ -261,6 +261,64 @@ export interface DispositivoBt {
   estuche: number | null;
 }
 
+/** Bytes per second received and sent. */
+export interface TasaRed {
+  bajada: number;
+  subida: number;
+}
+
+export type TipoInterfaz = 'wifi' | 'ethernet' | 'otra';
+
+export interface InterfazPanel {
+  /** Its BSD name ("en0"). */
+  id: string;
+  /** The name System Settings gives it ("Wi-Fi"), or the BSD name. */
+  nombre: string;
+  tipo: TipoInterfaz;
+  principal: boolean;
+  actual: TasaRed | null;
+  bajados_total: number;
+  subidos_total: number;
+}
+
+/** The interface the Mac reaches the internet through. */
+export interface ConexionPanel {
+  interfaz: string;
+  nombre: string;
+  tipo: TipoInterfaz;
+  ipv4: string | null;
+  ipv6: string | null;
+  router: string | null;
+}
+
+export interface AppRed {
+  id: string;
+  nombre: string;
+  bajada: number;
+  subida: number;
+}
+
+export interface RedPanel {
+  actual: TasaRed | null;
+  /** One sample per second, oldest first; `null` = no sample. */
+  serie: Array<TasaRed | null>;
+  interfaces: InterfazPanel[];
+  /** `null`: not connected, or not read yet. */
+  conexion: ConexionPanel | null;
+  /** Round trip to the router; `null` when it did not answer. */
+  latencia_ms: number | null;
+  /** Only with Ajustes › Red › public IP on; `null` until it answers. */
+  ip_publica: string | null;
+  ip_publica_activa: boolean;
+  /** Only with Ajustes › Red › Wi-Fi name on. `nombre: null` and
+   * `sin_permiso: false`: not on a Wi-Fi network. */
+  ssid: { nombre: string | null; sin_permiso: boolean } | null;
+  /** `null` until measured; only measured with the tab open. */
+  apps: AppRed[] | null;
+  /** Opens Activity Monitor on its Network tab. */
+  monitor: string | null;
+}
+
 export interface PiePanel {
   /** "Abrir analizador completo". */
   analizador: string | null;
@@ -305,6 +363,7 @@ export interface EstadoPanel {
   bateria: BateriaPanel | null;
   /** `null` until read; empty when no device reports a battery. */
   bluetooth: DispositivoBt[] | null;
+  red: RedPanel | null;
   pie: PiePanel;
   /** The welcome replaces the tabs the first time (B9). */
   primera_vez: PrimeraVezPanel | null;
