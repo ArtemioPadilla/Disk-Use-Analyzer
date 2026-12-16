@@ -17,10 +17,10 @@ beforeEach(() => {
   vi.useRealTimers();
   __resetCleanupRunnerForTests();
   mockedCreate.mockResolvedValue({ pty_id: 'pty-1', created_at: '2026-01-01T00:00:00Z' } as any);
-  // Default: the disk measurement is unavailable, so completed jobs fall
-  // back to the recommendation's own estimate — this is what every test
-  // below that doesn't care about disk measurement relies on. Tests that
-  // do care override this per-call with mockResolvedValueOnce.
+  // Default: the disk measurement is unavailable, so completed jobs are
+  // credited as "not measured" (space: null) — never the estimate. Tests
+  // that care about the figure override this per-call with
+  // mockResolvedValueOnce.
   mockedGetSystemInfo.mockRejectedValue(new Error('getSystemInfo not mocked in this test'));
 });
 
@@ -29,7 +29,7 @@ beforeEach(() => {
  * test overrides it), fire its exit with `code`, and wait for the queue to
  * settle before returning.
  */
-async function ejecutarYCompletar(job: { command: string; space: number }, code: number): Promise<void> {
+async function ejecutarYCompletar(job: { command: string }, code: number): Promise<void> {
   const { result } = renderHook(() => useCleanupRunner());
   act(() => { result.current.run(job); });
   await waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
@@ -39,11 +39,14 @@ async function ejecutarYCompletar(job: { command: string; space: number }, code:
 
 describe('useCleanupRunner', () => {
   it('credits the saving only after the command exits with code 0', async () => {
+    mockedGetSystemInfo
+      .mockResolvedValueOnce({ disk_usage: { free: 10e9 } } as any)
+      .mockResolvedValueOnce({ disk_usage: { free: 10e9 + 1024 } } as any);
     const onCompleted = vi.fn();
     window.addEventListener('cleanup:completed', onCompleted);
 
     const { result } = renderHook(() => useCleanupRunner());
-    act(() => { result.current.run({ command: 'rm -rf /tmp/x', space: 1024 }); });
+    act(() => { result.current.run({ command: 'rm -rf /tmp/x' }); });
     await waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
 
     // Nothing credited while the command is still running
@@ -63,7 +66,7 @@ describe('useCleanupRunner', () => {
     window.addEventListener('cleanup:completed', onCompleted);
 
     const { result } = renderHook(() => useCleanupRunner());
-    act(() => { result.current.run({ command: 'false', space: 999 }); });
+    act(() => { result.current.run({ command: 'false' }); });
     await waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
     act(() => { emit('terminal:exited', { pty_id: 'pty-1', code: 1 }); });
 
@@ -78,7 +81,7 @@ describe('useCleanupRunner', () => {
     window.addEventListener('cleanup:completed', onCompleted);
 
     const { result } = renderHook(() => useCleanupRunner());
-    act(() => { result.current.run({ command: 'echo hi', space: 10 }); });
+    act(() => { result.current.run({ command: 'echo hi' }); });
     await waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
     act(() => { emit('terminal:exited', { pty_id: 'pty-1', code: 0 }); });
     // A duplicate exit event for the same pty must not double-credit
@@ -90,13 +93,13 @@ describe('useCleanupRunner', () => {
 
   it('does not re-run a command already completed', async () => {
     const { result } = renderHook(() => useCleanupRunner());
-    act(() => { result.current.run({ command: 'brew cleanup', space: 5 }); });
+    act(() => { result.current.run({ command: 'brew cleanup' }); });
     await waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
     act(() => { emit('terminal:exited', { pty_id: 'pty-1', code: 0 }); });
     await waitFor(() => expect(result.current.completed.has('brew cleanup')).toBe(true));
 
     mockedCreate.mockClear();
-    act(() => { result.current.run({ command: 'brew cleanup', space: 5 }); });
+    act(() => { result.current.run({ command: 'brew cleanup' }); });
     expect(mockedCreate).not.toHaveBeenCalled();
   });
 
@@ -106,7 +109,7 @@ describe('useCleanupRunner', () => {
   // full page reload, which is what this test verifies directly.
   it('persists completed commands to localStorage so they survive a page reload', async () => {
     const { result } = renderHook(() => useCleanupRunner());
-    act(() => { result.current.run({ command: 'npm cache clean', space: 7 }); });
+    act(() => { result.current.run({ command: 'npm cache clean' }); });
     await waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
     act(() => { emit('terminal:exited', { pty_id: 'pty-1', code: 0 }); });
     await waitFor(() => expect(result.current.completed.has('npm cache clean')).toBe(true));
@@ -118,13 +121,13 @@ describe('useCleanupRunner', () => {
   it('surfaces an error when the terminal cannot be created', async () => {
     mockedCreate.mockRejectedValue(new Error('429 too many sessions'));
     const { result } = renderHook(() => useCleanupRunner());
-    act(() => { result.current.run({ command: 'whatever', space: 1 }); });
+    act(() => { result.current.run({ command: 'whatever' }); });
     await waitFor(() => expect(result.current.error).toContain('429'));
   });
 
   it('clears the completed set in memory and in storage on reset()', async () => {
     const { result } = renderHook(() => useCleanupRunner());
-    act(() => { result.current.run({ command: 'brew cleanup', space: 5 }); });
+    act(() => { result.current.run({ command: 'brew cleanup' }); });
     await waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
     act(() => { emit('terminal:exited', { pty_id: 'pty-1', code: 0 }); });
     await waitFor(() => expect(result.current.completed.has('brew cleanup')).toBe(true));
@@ -136,13 +139,13 @@ describe('useCleanupRunner', () => {
 
     // A command that was "done" before the reset can run again afterward.
     mockedCreate.mockClear();
-    act(() => { result.current.run({ command: 'brew cleanup', space: 5 }); });
+    act(() => { result.current.run({ command: 'brew cleanup' }); });
     await waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
   });
 
   it('resets automatically when a fresh analysis completes, invisible to a mounted instance otherwise', async () => {
     const { result } = renderHook(() => useCleanupRunner());
-    act(() => { result.current.run({ command: 'npm cache clean', space: 7 }); });
+    act(() => { result.current.run({ command: 'npm cache clean' }); });
     await waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
     act(() => { emit('terminal:exited', { pty_id: 'pty-1', code: 0 }); });
     await waitFor(() => expect(result.current.completed.has('npm cache clean')).toBe(true));
@@ -161,9 +164,9 @@ describe('useCleanupRunner', () => {
 
     const { result } = renderHook(() => useCleanupRunner());
     act(() => {
-      result.current.run({ command: 'cmd-1', space: 10 });
-      result.current.run({ command: 'cmd-2', space: 20 });
-      result.current.run({ command: 'cmd-3', space: 30 });
+      result.current.run({ command: 'cmd-1' });
+      result.current.run({ command: 'cmd-2' });
+      result.current.run({ command: 'cmd-3' });
     });
 
     // Only the first command's PTY is created up front — #2 and #3 are
@@ -195,8 +198,8 @@ describe('useCleanupRunner', () => {
     const b = renderHook(() => useCleanupRunner());
 
     act(() => {
-      a.result.current.run({ command: 'shared-cmd', space: 5 });
-      b.result.current.run({ command: 'shared-cmd', space: 5 });
+      a.result.current.run({ command: 'shared-cmd' });
+      b.result.current.run({ command: 'shared-cmd' });
     });
 
     await waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
@@ -221,7 +224,7 @@ describe('useCleanupRunner', () => {
 
   it('a second instance treats a command the first instance already completed as already done', async () => {
     const a = renderHook(() => useCleanupRunner());
-    act(() => { a.result.current.run({ command: 'brew cleanup', space: 5 }); });
+    act(() => { a.result.current.run({ command: 'brew cleanup' }); });
     await waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
     act(() => { emit('terminal:exited', { pty_id: 'pty-1', code: 0 }); });
     await waitFor(() => expect(a.result.current.completed.has('brew cleanup')).toBe(true));
@@ -230,7 +233,7 @@ describe('useCleanupRunner', () => {
     const b = renderHook(() => useCleanupRunner());
     expect(b.result.current.completed.has('brew cleanup')).toBe(true);
 
-    act(() => { b.result.current.run({ command: 'brew cleanup', space: 5 }); });
+    act(() => { b.result.current.run({ command: 'brew cleanup' }); });
     expect(mockedCreate).not.toHaveBeenCalled();
   });
 
@@ -240,9 +243,9 @@ describe('useCleanupRunner', () => {
 
     const { result } = renderHook(() => useCleanupRunner());
     act(() => {
-      result.current.run({ command: 'ok-1', space: 1, label: 'First' });
-      result.current.run({ command: 'fails', space: 2, label: 'Middle' });
-      result.current.run({ command: 'ok-2', space: 3, label: 'Last' });
+      result.current.run({ command: 'ok-1', label: 'First' });
+      result.current.run({ command: 'fails', label: 'Middle' });
+      result.current.run({ command: 'ok-2', label: 'Last' });
     });
 
     await waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
@@ -268,12 +271,12 @@ describe('useCleanupRunner', () => {
 
     const { result } = renderHook(() => useCleanupRunner());
     act(() => {
-      result.current.run({ command: 'real-cmd-1', space: 9 });
+      result.current.run({ command: 'real-cmd-1' });
       // A second real job queued behind the first — this is what makes the
       // guard observable: with an empty queue, a broken "advance on any
       // exit" implementation has nothing to wrongly start, so it passes
       // trivially. With something queued, it doesn't.
-      result.current.run({ command: 'real-cmd-2', space: 11 });
+      result.current.run({ command: 'real-cmd-2' });
     });
     await waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
 
@@ -307,8 +310,8 @@ describe('useCleanupRunner', () => {
 
     const { result } = renderHook(() => useCleanupRunner());
     act(() => {
-      result.current.run({ command: 'stuck-cmd', space: 4, label: 'Stuck' });
-      result.current.run({ command: 'next-cmd', space: 6 });
+      result.current.run({ command: 'stuck-cmd', label: 'Stuck' });
+      result.current.run({ command: 'next-cmd' });
     });
 
     await waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
@@ -342,11 +345,22 @@ describe('useCleanupRunner', () => {
 
     const visto = vi.fn();
     on('cleanup:completed', visto);
-    await ejecutarYCompletar({ command: 'rm -rf x', space: 99e9 }, 0);
+    await ejecutarYCompletar({ command: 'rm -rf x' }, 0);
 
-    expect(visto).toHaveBeenCalledWith(
-      expect.objectContaining({ space: 2e9, estimado: 99e9 }),
-    );
+    expect(visto).toHaveBeenCalledWith(expect.objectContaining({ space: 2e9 }));
+  });
+
+  it('el evento no lleva la estimación: nadie puede mostrarla como liberado', async () => {
+    mockedGetSystemInfo
+      .mockResolvedValueOnce({ disk_usage: { free: 10e9 } } as any)
+      .mockResolvedValueOnce({ disk_usage: { free: 12e9 } } as any);
+
+    const visto = vi.fn();
+    on('cleanup:completed', visto);
+    await ejecutarYCompletar({ command: 'rm -rf x' }, 0);
+
+    expect(visto.mock.calls[0][0]).toEqual({ command: 'rm -rf x', space: 2e9 });
+    expect(Object.keys(visto.mock.calls[0][0]).sort()).toEqual(['command', 'space']);
   });
 
   it('un comando que no libera nada acredita cero, no su estimación', async () => {
@@ -356,7 +370,7 @@ describe('useCleanupRunner', () => {
 
     const visto = vi.fn();
     on('cleanup:completed', visto);
-    await ejecutarYCompletar({ command: "rm -rf 'x/*'", space: 85e6 }, 0);
+    await ejecutarYCompletar({ command: "rm -rf 'x/*'" }, 0);
 
     expect(visto).toHaveBeenCalledWith(expect.objectContaining({ space: 0 }));
   });
@@ -369,42 +383,49 @@ describe('useCleanupRunner', () => {
 
     const visto = vi.fn();
     on('cleanup:completed', visto);
-    await ejecutarYCompletar({ command: 'rm -rf x', space: 1e9 }, 0);
+    await ejecutarYCompletar({ command: 'rm -rf x' }, 0);
 
     expect(visto).toHaveBeenCalledWith(expect.objectContaining({ space: 0 }));
   });
 
-  it('si getSystemInfo falla, cae al espacio estimado sin romper la cola', async () => {
+  // ── Sin medición no hay cifra ─────────────────────────────────────────
+  //
+  // Una limpieza que solo lista (`find -ls`) sale con 0. Si además la
+  // medición fallaba, el runner acreditaba la estimación del análisis: los
+  // GB de "descargas antiguas" aparecían como liberados sin haber borrado
+  // nada. Sin medición, `space` es null ("sin medir"), nunca la estimación.
+
+  it('si getSystemInfo falla, no acredita la estimación y la cola sigue', async () => {
     // Ambas llamadas (antes y después) fallan — comportamiento por defecto
-    // del beforeEach de este archivo. La limpieza debe seguir acreditándose
-    // con la estimación, no quedar colgada ni lanzar.
+    // del beforeEach de este archivo. La limpieza se da por terminada, sin
+    // cifra: ni colgada, ni lanzando, ni inventando un ahorro.
     const visto = vi.fn();
     on('cleanup:completed', visto);
-    await ejecutarYCompletar({ command: 'rm -rf x', space: 42 }, 0);
+    await ejecutarYCompletar({ command: 'rm -rf x' }, 0);
 
-    expect(visto).toHaveBeenCalledWith(expect.objectContaining({ space: 42, estimado: 42 }));
+    expect(visto).toHaveBeenCalledWith(expect.objectContaining({ space: null }));
   });
 
-  it('si la medición "antes" va bien pero "después" falla, cae al estimado', async () => {
+  it('si la medición "antes" va bien pero "después" falla, queda sin medir', async () => {
     mockedGetSystemInfo
       .mockResolvedValueOnce({ disk_usage: { free: 10e9 } } as any)
       .mockRejectedValueOnce(new Error('offline'));
 
     const visto = vi.fn();
     on('cleanup:completed', visto);
-    await ejecutarYCompletar({ command: 'rm -rf x', space: 20 }, 0);
+    await ejecutarYCompletar({ command: 'rm -rf x' }, 0);
 
-    expect(visto).toHaveBeenCalledWith(expect.objectContaining({ space: 20, estimado: 20 }));
+    expect(visto).toHaveBeenCalledWith(expect.objectContaining({ space: null }));
   });
 
-  it('si la medición "antes" falla, no se intenta medir "después" y cae al estimado', async () => {
+  it('si la medición "antes" falla, no se intenta medir "después" y queda sin medir', async () => {
     mockedGetSystemInfo.mockRejectedValueOnce(new Error('offline'));
 
     const visto = vi.fn();
     on('cleanup:completed', visto);
-    await ejecutarYCompletar({ command: 'rm -rf x', space: 15 }, 0);
+    await ejecutarYCompletar({ command: 'rm -rf x' }, 0);
 
-    expect(visto).toHaveBeenCalledWith(expect.objectContaining({ space: 15, estimado: 15 }));
+    expect(visto).toHaveBeenCalledWith(expect.objectContaining({ space: null }));
     // libreAntes quedó en null, así que finishActiveJob nunca intenta la
     // segunda medición — solo se llamó a getSystemInfo una vez.
     expect(mockedGetSystemInfo).toHaveBeenCalledTimes(1);
@@ -412,11 +433,11 @@ describe('useCleanupRunner', () => {
 
   // ── Fix round 6: la medición no puede colgar la cola ─────────────────────
   //
-  // request() (web/src/lib/api.ts) no tiene timeout ni AbortController: un
-  // servidor que acepta la conexión y nunca responde (ocupado con un scan,
-  // por ejemplo) dejaría el await de la medición sin resolver para siempre.
-  // conLimite() acota ambas mediciones a MEASURE_TIMEOUT_MS (3000ms aquí)
-  // para que ese escenario caiga al estimado en vez de colgar la cola.
+  // request() (web/src/lib/api.ts) tiene su propio límite, pero de 30 s:
+  // demasiado para esperar a medir el disco. conLimite() acota ambas
+  // mediciones a MEASURE_TIMEOUT_MS (3000ms aquí); si expira, la limpieza
+  // queda "sin medir" en vez de colgar la cola, y nunca se acredita la
+  // estimación.
 
   it('si la medición "antes" se cuelga, expira y no bloquea la cola', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -426,7 +447,7 @@ describe('useCleanupRunner', () => {
     on('cleanup:completed', visto);
 
     const { result } = renderHook(() => useCleanupRunner());
-    act(() => { result.current.run({ command: 'rm -rf x', space: 7 }); });
+    act(() => { result.current.run({ command: 'rm -rf x' }); });
 
     // La medición "antes" nunca resuelve — avanza más allá de su propio
     // límite para que startJob() pueda seguir y crear el terminal.
@@ -436,12 +457,12 @@ describe('useCleanupRunner', () => {
     act(() => { emit('terminal:exited', { pty_id: 'pty-1', code: 0 }); });
     await waitFor(() => expect(visto).toHaveBeenCalled());
 
-    expect(visto).toHaveBeenCalledWith(expect.objectContaining({ space: 7, estimado: 7 }));
+    expect(visto).toHaveBeenCalledWith(expect.objectContaining({ space: null }));
 
     vi.useRealTimers();
   });
 
-  it('si la medición "después" se cuelga, expira, credita el estimado y la cola sigue', async () => {
+  it('si la medición "después" se cuelga, expira, no acredita la estimación y la cola sigue', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     mockedGetSystemInfo
       .mockResolvedValueOnce({ disk_usage: { free: 10e9 } } as any) // "antes" ok
@@ -451,21 +472,21 @@ describe('useCleanupRunner', () => {
     on('cleanup:completed', visto);
 
     const { result } = renderHook(() => useCleanupRunner());
-    act(() => { result.current.run({ command: 'rm -rf x', space: 9 }); });
+    act(() => { result.current.run({ command: 'rm -rf x' }); });
     await waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
 
     act(() => { emit('terminal:exited', { pty_id: 'pty-1', code: 0 }); });
 
     // La medición "después" nunca resuelve — avanza más allá de su límite
-    // para que se acredite en vez de quedarse colgado para siempre.
+    // para que la limpieza termine (sin cifra) en vez de quedarse colgada.
     await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
 
     await waitFor(() => expect(visto).toHaveBeenCalled());
-    expect(visto).toHaveBeenCalledWith(expect.objectContaining({ space: 9, estimado: 9 }));
+    expect(visto).toHaveBeenCalledWith(expect.objectContaining({ space: null }));
 
     // La cola no quedó atascada: un trabajo encolado detrás sigue pudiendo arrancar.
     mockedGetSystemInfo.mockRejectedValue(new Error('offline'));
-    act(() => { result.current.run({ command: 'rm -rf y', space: 3 }); });
+    act(() => { result.current.run({ command: 'rm -rf y' }); });
     await waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(2));
 
     vi.useRealTimers();

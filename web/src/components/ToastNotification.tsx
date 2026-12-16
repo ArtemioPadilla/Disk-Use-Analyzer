@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { on } from '../lib/events';
 import { formatBytes } from '../lib/format';
 import { t } from '../lib/i18n';
+import { recuperable } from '../lib/limpieza';
+import type { LimpiezaCompletada } from '../hooks/useCleanupRunner';
 
 interface Toast {
   id: number;
@@ -16,7 +18,8 @@ export default function ToastNotification() {
 
   useEffect(() => {
     const offs = [
-      on('cleanup:completed', (data: any) => {
+      // `space` is what the disk gained, measured; null (not measured) shows no figure.
+      on('cleanup:completed', (data: LimpiezaCompletada) => {
         const id = nextId++;
         setToasts(prev => [...prev, {
           id,
@@ -26,7 +29,7 @@ export default function ToastNotification() {
         setTimeout(() => setToasts(prev => prev.filter(x => x.id !== id)), 4000);
       }),
       on('analysis:completed', (data: any) => {
-        const total = data.results?.[0]?.report?.summary?.recoverable_space;
+        const total = recuperable(data);
         if (total) {
           const id = nextId++;
           setToasts(prev => [...prev, {

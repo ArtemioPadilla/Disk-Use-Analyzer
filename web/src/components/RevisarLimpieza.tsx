@@ -3,10 +3,10 @@ import { emit, on } from '../lib/events';
 import { api, type Recommendation, type SessionResults } from '../lib/api';
 import { authHeaders } from '../lib/auth';
 import { formatBytes } from '../lib/format';
-import { useCleanupRunner } from '../hooks/useCleanupRunner';
+import { useCleanupRunner, type LimpiezaCompletada } from '../hooks/useCleanupRunner';
 import { t } from '../lib/i18n';
 import {
-  CONSECUENCIAS, TEXTO_CONSECUENCIA, planDe, preseleccion, totalEstimado,
+  CONSECUENCIAS, TEXTO_CONSECUENCIA, enlaceRevision, ofrecible, planDe, preseleccion, totalEstimado,
   type Accion, type PeticionLimpieza,
 } from '../lib/limpieza';
 
@@ -21,11 +21,16 @@ import {
  *
  * Nothing is deleted until the user presses the button that states the total.
  * Afterwards each item shows what the disk actually gained, measured by the
- * runner before and after the command, never the estimate.
+ * runner before and after the command, never the estimate; when the
+ * measurement failed it says so instead of showing a figure.
+ *
+ * What only lists (`solo_lista`) is never an action here: it links to the
+ * File Browser, filtered to what it is about.
  */
 
 type Fase = 'revisar' | 'ejecutando' | 'hecho';
-type Resultado = { estado: 'esperando' } | { estado: 'ok'; medido: number } | { estado: 'fallo'; motivo: string };
+// `medido` is null when the runner could not measure the disk: "not measured".
+type Resultado = { estado: 'esperando' } | { estado: 'ok'; medido: number | null } | { estado: 'fallo'; motivo: string };
 
 export default function RevisarLimpieza({ modo = 'hoja' }: { modo?: 'hoja' | 'pagina' }) {
   const { run, completed } = useCleanupRunner();
@@ -42,7 +47,8 @@ export default function RevisarLimpieza({ modo = 'hoja' }: { modo?: 'hoja' | 'pa
   const primerBoton = useRef<HTMLButtonElement>(null);
 
   const cargar = (lista: Accion[], marcar: Iterable<string>) => {
-    setAcciones(lista);
+    // Whatever a screen asks for, only what deletes something is offered.
+    setAcciones(lista.filter(ofrecible));
     setMarcadas(new Set(marcar));
     setComandos(new Set());
     setResultados({});
@@ -51,14 +57,17 @@ export default function RevisarLimpieza({ modo = 'hoja' }: { modo?: 'hoja' | 'pa
 
   useEffect(() => {
     const offs = [
-      on('cleanup:completed', (d: { command: string; space: number }) =>
-        setResultados(prev => (prev[d.command] ? { ...prev, [d.command]: { estado: 'ok', medido: d.space || 0 } } : prev))),
+      on('cleanup:completed', (d: LimpiezaCompletada) =>
+        setResultados(prev => (prev[d.command]
+          ? { ...prev, [d.command]: { estado: 'ok', medido: typeof d.space === 'number' ? Math.max(0, d.space) : null } }
+          : prev))),
       on('cleanup:failed', (d: { command: string; motivo: string }) =>
         setResultados(prev => (prev[d.command] ? { ...prev, [d.command]: { estado: 'fallo', motivo: d.motivo } } : prev))),
     ];
     if (modo === 'hoja') {
       offs.push(on('cleanup:review', (p: PeticionLimpieza) => {
-        cargar(p.acciones, p.marcadas ?? preseleccion(p.acciones));
+        const lista = p.acciones.filter(ofrecible);
+        cargar(lista, p.marcadas ?? preseleccion(lista));
         setParaRevisar([]);
         setInformeAntiguo(false);
         setAbierta(true);
@@ -108,7 +117,8 @@ export default function RevisarLimpieza({ modo = 'hoja' }: { modo?: 'hoja' | 'pa
   );
   const estimado = totalEstimado(seleccion);
   const hayPermanente = seleccion.some(a => a.consecuencia === 'permanente');
-  const medido = Object.values(resultados).reduce((s, r) => s + (r.estado === 'ok' ? r.medido : 0), 0);
+  const medido = Object.values(resultados).reduce((s, r) => s + (r.estado === 'ok' ? r.medido ?? 0 : 0), 0);
+  const sinMedir = Object.values(resultados).filter(r => r.estado === 'ok' && r.medido === null).length;
   const fallos = Object.values(resultados).filter(r => r.estado === 'fallo').length;
 
   const alternar = (clave: string) => setMarcadas(prev => {
@@ -126,7 +136,8 @@ export default function RevisarLimpieza({ modo = 'hoja' }: { modo?: 'hoja' | 'pa
     if (seleccion.length === 0) return;
     setResultados(Object.fromEntries(seleccion.map(a => [a.command, { estado: 'esperando' } as Resultado])));
     setFase('ejecutando');
-    for (const a of seleccion) run({ command: a.command, space: a.estimado, label: a.titulo });
+    // The estimate stays here: the runner reports only what it measured.
+    for (const a of seleccion) run({ command: a.command, label: a.titulo });
   };
 
   if (!abierta) return null;
@@ -177,8 +188,10 @@ export default function RevisarLimpieza({ modo = 'hoja' }: { modo?: 'hoja' | 'pa
             {antes && <span style={{ color: 'var(--text-muted)' }}>{t('revisar.hechoAntes')}</span>}
             {r?.estado === 'esperando' && <span style={{ color: 'var(--text-muted)' }}>{t('revisar.ejecutando')}</span>}
             {r?.estado === 'ok' && (
-              <span style={{ color: 'var(--success)', fontWeight: 600 }}>
-                {r.medido > 0 ? t('revisar.liberado', { cifra: formatBytes(r.medido) }) : t('revisar.nadaMedible')}
+              <span style={{ color: r.medido === null ? 'var(--text-muted)' : 'var(--success)', fontWeight: 600 }}>
+                {r.medido === null
+                  ? t('revisar.sinMedir')
+                  : r.medido > 0 ? t('revisar.liberado', { cifra: formatBytes(r.medido) }) : t('revisar.nadaMedible')}
               </span>
             )}
             {r?.estado === 'fallo' && <span style={{ color: 'var(--danger)', fontWeight: 600 }}>{`✗ ${r.motivo}`}</span>}
@@ -220,9 +233,10 @@ export default function RevisarLimpieza({ modo = 'hoja' }: { modo?: 'hoja' | 'pa
             {t('revisar.paraRevisarAyuda')}
           </div>
           {paraRevisar.map((r, i) => (
-            <div key={r.id ?? i} style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', padding: '0.4rem 0', borderTop: '1px solid var(--border)', fontSize: '0.8rem' }}>
-              <span><b>{r.type}</b> <span style={{ color: 'var(--text-muted)' }}>{r.description}</span></span>
+            <div key={r.id ?? i} style={{ display: 'flex', alignItems: 'baseline', gap: '1rem', padding: '0.4rem 0', borderTop: '1px solid var(--border)', fontSize: '0.8rem' }}>
+              <span style={{ flex: 1, minWidth: 0 }}><b>{r.type}</b> <span style={{ color: 'var(--text-muted)' }}>{r.description}</span></span>
               {r.space > 0 && <span style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>~{formatBytes(r.space)}</span>}
+              <a href={enlaceRevision(r)} style={{ whiteSpace: 'nowrap', color: 'var(--primary)' }}>{t('revisar.verEnArchivos')}</a>
             </div>
           ))}
         </section>
@@ -242,6 +256,7 @@ export default function RevisarLimpieza({ modo = 'hoja' }: { modo?: 'hoja' | 'pa
         {fase !== 'revisar' && (
           <span style={{ color: 'var(--success)', fontWeight: 600 }}>
             {t('revisar.liberadoMedido', { cifra: formatBytes(medido) })}{fase === 'ejecutando' ? t('revisar.porAhora') : ''}
+            {sinMedir > 0 && <span style={{ color: 'var(--text-muted)' }}>{t('revisar.sinMedirN', { n: sinMedir })}</span>}
             {fallos > 0 && <span style={{ color: 'var(--danger)' }}>{t('revisar.fallos', { n: fallos })}</span>}
           </span>
         )}

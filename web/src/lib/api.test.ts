@@ -14,7 +14,7 @@
  * puerto muerto.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { api, SERVER_DOWN_EVENT } from './api';
+import { api, SERVER_DOWN_EVENT, TIEMPO_MAXIMO_MS } from './api';
 import { AUTH_INVALID_EVENT } from './auth';
 
 function espiarEvento(nombre: string) {
@@ -84,4 +84,57 @@ describe('request cuando el API no responde', () => {
     }
   });
 
+  // Un servidor que acepta la conexión y no contesta (ocupado con un
+  // análisis, colgado) dejaba cada `await api.x()` esperando para siempre:
+  // la página no avisaba de nada. Ahora cada petición tiene un límite.
+  it('una petición que no recibe respuesta expira con un error claro', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetch = vi.fn((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      }));
+      vi.stubGlobal('fetch', fetch);
+      const { espia: espiaCaido, quitar } = espiarEvento(SERVER_DOWN_EVENT);
+      try {
+        const promesa = api.getSystemInfo();
+        const comprobacion = expect(promesa).rejects.toThrow(/no respondió en 30 s/);
+        await vi.advanceTimersByTimeAsync(TIEMPO_MAXIMO_MS);
+        await comprobacion;
+        // Busy is not down: the "server is gone" banner stays for refused connections.
+        expect(espiaCaido).not.toHaveBeenCalled();
+      } finally {
+        quitar();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('el límite no corta una respuesta que llega a tiempo, y se puede ampliar por llamada', async () => {
+    vi.useFakeTimers();
+    try {
+      let senal: AbortSignal | undefined;
+      vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+        senal = init?.signal ?? undefined;
+        return { ok: true, status: 200, json: async () => ({ ok: 1 }) };
+      }));
+      await expect(api.getSystemInfo()).resolves.toEqual({ ok: 1 });
+      await vi.advanceTimersByTimeAsync(TIEMPO_MAXIMO_MS * 2);
+      expect(senal?.aborted).toBe(false);
+
+      // Deleting on the server can take minutes: that call waits longer.
+      let rechazada = false;
+      vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      })));
+      const borrado = api.executeCleanup(['/x']).catch(() => { rechazada = true; });
+      await vi.advanceTimersByTimeAsync(TIEMPO_MAXIMO_MS);
+      expect(rechazada).toBe(false);
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+      await borrado;
+      expect(rechazada).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

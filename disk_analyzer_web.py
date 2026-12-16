@@ -1022,7 +1022,16 @@ async def preview_cleanup(request: CleanupRequest):
 async def execute_cleanup(request: CleanupRequest):
     """Execute cleanup actions"""
     if request.dry_run:
-        return await preview_cleanup(request)
+        # Answer in the real run's shape (nothing deleted, nothing freed, and
+        # the paths the deletion gate would refuse), keeping the preview's
+        # fields alongside, so a dry run predicts the real one.
+        preview = await preview_cleanup(request)
+        rechazadas = [
+            {"path": str(Path(a["path"]).resolve()), "error": "Ruta protegida del sistema"}
+            for a in preview.get("actions", [])
+            if not puede_borrarse(str(Path(a["path"]).resolve()))
+        ]
+        return {**preview, "deleted": [], "errors": rechazadas, "freed_size": 0, "dry_run": True}
 
     # Safety: always preview first so callers see what would be deleted
     preview = await preview_cleanup(

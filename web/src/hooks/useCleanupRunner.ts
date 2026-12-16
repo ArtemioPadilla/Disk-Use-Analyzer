@@ -15,14 +15,14 @@ const STORAGE_KEY = 'disk-analyzer-cleaned';
 const STUCK_JOB_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
 
 // The disk-space measurement must never hang the queue. `request()` (see
-// web/src/lib/api.ts) has no timeout or AbortController, so a server that
-// accepts the connection and never responds — busy with a scan, say — would
-// leave that await unresolved forever. In startJob() this happens before the
-// watchdog above is even armed (it's only set once createTerminal resolves);
-// in finishActiveJob() the watchdog for the job that just exited has already
-// been cleared. A few seconds is plenty for a call to localhost; if we don't
-// hear back in time, fall back to the estimate — the same outcome as any
-// other measurement failure.
+// web/src/lib/api.ts) gives up after 30 s, far too long to hold a cleanup
+// for: a server busy with a scan can accept the connection and sit on it. In
+// startJob() this happens before the watchdog above is even armed (it's only
+// set once createTerminal resolves); in finishActiveJob() the watchdog for
+// the job that just exited has already been cleared. A few seconds is plenty
+// for a call to localhost; if we don't hear back in time, the cleanup is
+// reported as not measured — the same outcome as any other measurement
+// failure. Never the estimate: a command that only lists files exits 0 too.
 const MEASURE_TIMEOUT_MS = 3000;
 
 /** Race `p` against a timeout, resolving to `null` (never rejecting) if the timeout wins. */
@@ -36,10 +36,23 @@ function conLimite<T>(p: Promise<T>, ms: number): Promise<T | null> {
   });
 }
 
+/**
+ * What to run. There is deliberately no estimate here: the runner only ever
+ * reports what it measured on disk, so it has no figure to fall back to.
+ */
 export interface CleanupJob {
   command: string;
-  space: number;
   label?: string;
+}
+
+/**
+ * `cleanup:completed`'s payload. `space` is the free space the disk gained,
+ * measured before and after; null when either measurement failed or timed
+ * out ("not measured"), never an estimate.
+ */
+export interface LimpiezaCompletada {
+  command: string;
+  space: number | null;
 }
 
 // Internal, queue-only shape: adds the free-space measurement taken right
@@ -80,12 +93,11 @@ function persist(completed: Set<string>): void {
 
 // ── Module-level shared store ────────────────────────────────────────────
 // Every call site of useCleanupRunner() reads and mutates this same state.
-// It has to be a singleton rather than per-hook-instance state: index.astro
-// mounts QuickActions + ReverseView + DockerPanel together, and cleanup.astro
-// mounts several more — their recommendation lists overlap (the same "safe"
-// tier commands appear in more than one component from the same analysis),
+// It has to be a singleton rather than per-hook-instance state: MainLayout
+// mounts the review sheet on every page and cleanup.astro mounts the same
+// component inline, and both can offer the same commands from one analysis,
 // so the "is this command already running?" guard in run() only prevents a
-// destructive command from firing twice if every component is checking the
+// destructive command from firing twice if every instance is checking the
 // same running set.
 interface CleanupState {
   running: Set<string>;
@@ -128,9 +140,8 @@ function getServerSnapshot(): CleanupState {
 // The floating terminal can only ever display one PTY at a time
 // (useTerminal.attach() tears down the previous socket before connecting the
 // next), so the PTY this module tracks for an exit code must always be the
-// one the user can see. Bulk actions (GuidedDeclutter, WhatIfSandbox,
-// ReverseView, CleanupWizard's "clean safe items") call run() in tight,
-// un-awaited loops; run() enqueues rather than starting immediately, and
+// one the user can see. The review sheet (RevisarLimpieza, the only caller)
+// calls run() for every ticked item in a tight, un-awaited loop; run() enqueues rather than starting immediately, and
 // this module starts at most one command at a time, crediting (or failing)
 // each before starting the next.
 const queue: CleanupJob[] = [];
@@ -216,10 +227,10 @@ async function finishActiveJob(ptyId: string, code: number | null): Promise<void
     setState({ running: nextRunning, completed: nextCompleted });
 
     // The exit code proves nothing about the space freed: `rm -f` returns 0
-    // whether it deleted everything or nothing. Measure the disk instead,
-    // and only fall back to the recommendation's own estimate when the
-    // measurement itself isn't available.
-    let liberado = job.space;
+    // whether it deleted everything or nothing, and `find -ls` exits 0
+    // without deleting anything at all. Measure the disk instead; when the
+    // measurement isn't available the result is "not measured" (null).
+    let liberado: number | null = null;
     if (job.libreAntes != null) {
       const libreDespues = await conLimite(
         api.getSystemInfo().then(i => i.disk_usage?.free ?? null),
@@ -231,7 +242,8 @@ async function finishActiveJob(ptyId: string, code: number | null): Promise<void
         liberado = Math.max(0, libreDespues - job.libreAntes);
       }
     }
-    emit('cleanup:completed', { command: job.command, space: liberado, estimado: job.space });
+    const completada: LimpiezaCompletada = { command: job.command, space: liberado };
+    emit('cleanup:completed', completada);
   } else {
     setState({ running: nextRunning, error: t('runner.salioConDe', { etiqueta: job.label ?? job.command, codigo: String(code) }) });
     emit('cleanup:failed', { command: job.command, motivo: t('runner.salioCon', { codigo: String(code) }) });

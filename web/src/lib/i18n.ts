@@ -79,6 +79,7 @@ const es = {
   "api.exportarFallo": "La exportación falló ({estado}): {detalle}",
   "api.exportarToken": "La exportación falló (401): token no válido o caducado",
   "api.sinConexion": "No se pudo conectar con el servidor: {error}",
+  "api.sinRespuesta": "El servidor no respondió en {segundos} s. Puede estar ocupado con un análisis: inténtalo de nuevo en un momento.",
   "api.tokenBandeja": "Token no válido o caducado",
   "api.tokenInvalido": "API 401: token no válido o caducado",
 
@@ -118,6 +119,13 @@ const es = {
   "barra.libreCifra": " · {cifra} libres",
   "barra.usadoDe": "{usado} usados de {total}",
 
+  "categoria.biblioteca": "Biblioteca del sistema",
+  "categoria.caches": "Cachés y registros",
+  "categoria.desarrollo": "Desarrollo",
+  "categoria.docker": "Docker",
+  "categoria.documentos": "Documentos",
+  "categoria.multimedia": "Multimedia",
+  "categoria.otros": "Otros",
   "categorias.haceFalta": "Haz un análisis para ver resultados",
   "categorias.pulsa": "Pulsa para entrar",
   "categorias.raiz": "Raíz",
@@ -348,11 +356,14 @@ const es = {
   "revisar.porAhora": " por ahora…",
   "revisar.seleccion": "{n} elegidos · ~{cifra} estimados",
   "revisar.sinAnalisis": "Todavía no hay análisis",
+  "revisar.sinMedir": "✓ Hecho · sin medir",
+  "revisar.sinMedirN": " · {n} sin medir",
   "revisar.titulo": "Liberar espacio",
   "revisar.tituloHecho": "Hecho",
   "revisar.tituloLiberando": "Liberando espacio…",
   "revisar.tituloRevisar": "Revisa antes de liberar espacio",
   "revisar.verComando": "Ver comando",
+  "revisar.verEnArchivos": "Ver en Archivos →",
 
   "runner.noArranca": "No se pudo lanzar el comando de limpieza",
   "runner.salioCon": "Terminó con código {codigo}",
@@ -408,7 +419,7 @@ const es = {
 
   "toast.analisis": "¡Análisis terminado! Se pueden recuperar {cifra}.",
   "toast.archivos": "archivos",
-  "toast.liberados": " · ~{cifra} liberados",
+  "toast.liberados": " · {cifra} liberados",
   "toast.limpiado": "Limpiado: {que}",
 };
 
@@ -471,6 +482,7 @@ const en: Textos = {
   "api.exportarFallo": "Export failed ({estado}): {detalle}",
   "api.exportarToken": "Export failed (401): invalid or expired token",
   "api.sinConexion": "Could not connect to the server: {error}",
+  "api.sinRespuesta": "The server did not answer within {segundos} s. It may be busy with an analysis: try again in a moment.",
   "api.tokenBandeja": "Invalid or expired token",
   "api.tokenInvalido": "API 401: invalid or expired token",
 
@@ -510,6 +522,13 @@ const en: Textos = {
   "barra.libreCifra": " · {cifra} free",
   "barra.usadoDe": "{usado} used of {total}",
 
+  "categoria.biblioteca": "System Library",
+  "categoria.caches": "Caches & Logs",
+  "categoria.desarrollo": "Development",
+  "categoria.docker": "Docker",
+  "categoria.documentos": "Documents",
+  "categoria.multimedia": "Media",
+  "categoria.otros": "Other",
   "categorias.haceFalta": "Run an analysis to see results",
   "categorias.pulsa": "Click to drill down",
   "categorias.raiz": "Root",
@@ -740,11 +759,14 @@ const en: Textos = {
   "revisar.porAhora": " so far…",
   "revisar.seleccion": "{n} selected · ~{cifra} estimated",
   "revisar.sinAnalisis": "No analysis yet",
+  "revisar.sinMedir": "✓ Done · not measured",
+  "revisar.sinMedirN": " · {n} not measured",
   "revisar.titulo": "Free up space",
   "revisar.tituloHecho": "Done",
   "revisar.tituloLiberando": "Freeing space…",
   "revisar.tituloRevisar": "Review before freeing space",
   "revisar.verComando": "Show command",
+  "revisar.verEnArchivos": "See in Files →",
 
   "runner.noArranca": "Could not start the cleanup command",
   "runner.salioCon": "Exited with code {codigo}",
@@ -800,7 +822,7 @@ const en: Textos = {
 
   "toast.analisis": "Analysis complete! {cifra} recoverable space found.",
   "toast.archivos": "files",
-  "toast.liberados": " · ~{cifra} freed",
+  "toast.liberados": " · {cifra} freed",
   "toast.limpiado": "Cleaned: {que}",
 };
 
