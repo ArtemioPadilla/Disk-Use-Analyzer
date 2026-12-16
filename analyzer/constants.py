@@ -45,6 +45,9 @@ elif IS_MACOS:
         "~/Library/Developer/Xcode/DerivedData",
         "~/Library/Developer/Xcode/Archives",
         "~/Library/Developer/CoreSimulator/Devices",
+        # What the `simuladores` rule empties: measured on its own so the rule
+        # promises this folder, not all of CoreSimulator.
+        "~/Library/Developer/CoreSimulator/Caches",
         "~/.npm/_cacache",
         "~/.npm/_npx",
         "~/.cache",

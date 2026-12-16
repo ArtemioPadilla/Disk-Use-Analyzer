@@ -139,12 +139,84 @@ CACHE_SIMULADORES_SISTEMA = '/Library/Developer/CoreSimulator/Caches'
 COMANDO_SIMULADORES_SISTEMA = (
     f'find {CACHE_SIMULADORES_SISTEMA} -mindepth 1 -maxdepth 1 -exec rm -rf {{}} +')
 
+# The user's own simulator caches, which Simulator rebuilds, and where the
+# installed simulators live. The `simuladores` rule empties the first through
+# the deletion gate; of the second it only removes, through `simctl`, the
+# simulators whose runtime is gone.
+CACHE_SIMULADORES_USUARIO = '~/Library/Developer/CoreSimulator/Caches'
+DISPOSITIVOS_SIMULADOR = '~/Library/Developer/CoreSimulator/Devices'
+
+
+def simuladores_no_disponibles(base: str = DISPOSITIVOS_SIMULADOR) -> List[str]:
+    """The folders `xcrun simctl delete unavailable` removes: simulators whose
+    runtime is no longer installed, so they cannot boot.
+
+    Empty when `xcrun` is missing or does not answer, and the rule then leaves
+    that command out. The folder is built from the device's id under `base`,
+    never taken from `simctl`'s output, and only an existing real folder counts.
+    """
+    if shutil.which('xcrun') is None:
+        return []
+    try:
+        r = subprocess.run(['xcrun', 'simctl', 'list', 'devices', 'unavailable', '--json'],
+                           capture_output=True, text=True, timeout=30)
+        datos = json.loads(r.stdout) if r.returncode == 0 else {}
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return []
+    raiz = os.path.realpath(os.path.expanduser(base))
+    carpetas = []
+    for dispositivos in (datos.get('devices') or {}).values():
+        for d in dispositivos or []:
+            udid = str(d.get('udid') or '')
+            if d.get('isAvailable', True) or not udid or udid in ('.', '..') or '/' in udid:
+                continue
+            carpeta = os.path.join(raiz, udid)
+            if os.path.isdir(carpeta) and not os.path.islink(carpeta) and carpeta not in carpetas:
+                carpetas.append(carpeta)
+    return carpetas
+
+
 # Cache dirs that only feed rules the menu never offers (lists, Docker), or
 # that are protected anyway. Skipping them is what makes the quick mode take
 # seconds: measuring Docker's disk image or ~/Downloads alone can take longer
 # than everything else together.
 _NO_RAPIDOS = ('Downloads', 'Archives', 'CoreSimulator', '/private/var/folders',
                'docker', '~/.cache')
+
+
+def se_ofrece(r: Dict) -> bool:
+    """Whether a recommendation is offered as a cleanup, as the web's review
+    sheet decides it (`planDe` in web/src/lib/limpieza.ts): it declares what it
+    does, it is not a list to review, and its command is a real command, not
+    empty and not a shell comment."""
+    comando = (r.get('command') or '').strip()
+    return (bool(r.get('efecto'))
+            and r.get('efecto') != 'solo_lista'
+            and r.get('consecuencia') != 'solo_lista'
+            and bool(comando) and not comando.startswith('#'))
+
+
+def cifras_de_lo_ofrecido(recomendaciones: List[Dict]) -> Dict[str, int]:
+    """The headline figures, summed only over what is offered.
+
+    `recoverable_space` is what every offered cleanup promises together;
+    `cache_size` the part that comes back by itself ('regenera'). They used to
+    add up every known cache folder -- ~/Downloads, Docker's data, macOS's
+    /private/var/folders, installed simulators -- plus every large file older
+    than six months: folders no rule offers to clean, and the user's own
+    files. Two rules with the same command count once, as the review sheet
+    shows them once.
+    """
+    vistos = set()
+    recuperable = cache = 0
+    for r in recomendaciones:
+        if not se_ofrece(r) or r['command'] in vistos:
+            continue
+        vistos.add(r['command'])
+        recuperable += r.get('space') or 0
+        if r.get('consecuencia') == 'regenera':
+            cache += r.get('space') or 0
+    return {'recoverable_space': recuperable, 'cache_size': cache}
 
 
 def limpiezas_rapidas(recomendaciones: List[Dict]) -> List[Dict]:
@@ -162,9 +234,7 @@ def limpiezas_rapidas(recomendaciones: List[Dict]) -> List[Dict]:
         r for r in recomendaciones
         if r.get('consecuencia') in CONSECUENCIAS_RAPIDAS
         and r.get('id') in CATEGORIAS_RAPIDAS
-        and r.get('efecto') != 'solo_lista'
-        and (r.get('command') or '').strip()
-        and not r['command'].lstrip().startswith('#')
+        and se_ofrece(r)
     ]
     elegidas.sort(key=lambda r: (CONSECUENCIAS_RAPIDAS.index(r['consecuencia']), -r['space']))
     return [{'id': r['id'], 'titulo': textos.titulo_regla(r['id'], alternativa=r['type']),
@@ -760,19 +830,18 @@ class DiskAnalyzerCore:
         # Ordenar archivos grandes por tamaño
         self.large_files.sort(key=lambda x: x['size'], reverse=True)
         
-        # Calcular espacio recuperable
-        cache_size = sum(loc['size'] for loc in self.cache_locations)
+        # Headline figures: only what a cleanup is offered for (Docker's
+        # reclaimable space comes in through the 'docker' rule when offered).
+        # Old large files stay a figure of their own: they are the user's.
+        recommendations = self.generate_recommendations()
+        cifras = cifras_de_lo_ofrecido(recommendations)
+        cache_size = cifras['cache_size']
+        recoverable_space = cifras['recoverable_space']
         old_files_size = sum(
-            f['size'] for f in self.large_files 
+            f['size'] for f in self.large_files
             if f['age_days'] > 180
         )
-        
-        recoverable_space = cache_size + old_files_size
-        
-        # Agregar espacio recuperable de Docker
-        if self.docker_stats and self.docker_stats['available']:
-            recoverable_space += self.docker_stats['reclaimable']
-        
+
         # Top directorios por tamaño
         top_dirs = sorted(
             self.directory_sizes.items(), 
@@ -786,9 +855,6 @@ class DiskAnalyzerCore:
             key=lambda x: x[1]['size'],
             reverse=True
         )[:10]
-        
-        # Generar recomendaciones
-        recommendations = self.generate_recommendations()
         
         return {
             'summary': {
@@ -823,7 +889,7 @@ class DiskAnalyzerCore:
         copies had already drifted -- the web UI and the menu-bar app could
         recommend different things for the same disk. disk_analyzer.py now
         delegates here; its own detect_smart_recommendations() (advanced
-        pattern-based detections: stale conda envs, orphan node_modules,
+        pattern-based detections: stale conda envs, Time Machine snapshots,
         etc.) stays CLI-only and is appended on top of what this returns.
 
         Every recommendation carries a stable 'id' slug so callers (and
@@ -913,18 +979,33 @@ class DiskAnalyzerCore:
                 'command': comandos.borrar_contenido([l['path'] for l in papelera])})
 
         # TIER 2: Moderado
-        # This rule used to exist in both copies under different display
-        # names ('Cache de Simuladores' here, 'Cache de Simuladores iOS' in
-        # the CLI) but with the identical condition, tier and command --
-        # same rule, drifted label. Unified under the core's label.
-        sim_files = [f for f in self.large_files
-                     if 'CoreSimulator' in f['path'] and not self.is_protected_path(f['path'])]
-        if sim_files:
+        # Its space is what its command removes: the contents of
+        # CoreSimulator/Caches (measured as its own cache location) and the
+        # simulators `simctl delete unavailable` removes. It used to add up
+        # every large file under CoreSimulator, installed simulators included,
+        # which nothing here deletes. `simctl` is only asked when the scan saw
+        # CoreSimulator at all, so a quick measure never runs it.
+        caches_sim = str(Path(CACHE_SIMULADORES_USUARIO).expanduser())
+        sim_caches = [l for l in self.cache_locations if l['path'] == caches_sim]
+        vio_simuladores = sim_caches or any(
+            '/CoreSimulator/' in x['path'] for x in self.cache_locations + self.large_files)
+        no_disponibles = simuladores_no_disponibles() if vio_simuladores else []
+        vaciar = comandos.borrar_contenido([caches_sim]) if sim_caches else ''
+        espacio_caches = sum(l['size'] for l in sim_caches) if vaciar else 0
+        espacio_no_disp = sum(self.get_directory_size(Path(d)) for d in no_disponibles)
+        pasos = (['xcrun simctl delete unavailable'] if no_disponibles else []) + ([vaciar] if vaciar else [])
+        if pasos and espacio_caches + espacio_no_disp > 100 * MB:
+            partes = []
+            if espacio_caches:
+                partes.append(f'{self.format_size(espacio_caches)} en cachés de simuladores')
+            if no_disponibles:
+                partes.append(f'{len(no_disponibles)} simuladores no disponibles '
+                              f'({self.format_size(espacio_no_disp)})')
             recommendations.append({'id': 'simuladores', 'tier': 2, 'priority': 'Moderado', 'type': 'Cache de Simuladores',
-                'description': f'{len(sim_files)} archivos ({self.format_size(sum(f["size"] for f in sim_files))})',
-                'space': sum(f['size'] for f in sim_files),
-                'command': 'xcrun simctl delete unavailable && rm -rf ~/Library/Developer/CoreSimulator/Caches/',
-                'efecto': 'irreversible'})
+                'description': ', '.join(partes),
+                'space': espacio_caches + espacio_no_disp,
+                'command': ' ; '.join(pasos),
+                'efecto': 'irreversible' if no_disponibles else 'borra'})
 
         old_downloads = [f for f in self.large_files if '/Downloads/' in f['path'] and f['age_days'] > 30]
         if old_downloads:
@@ -1039,10 +1120,3 @@ class DiskAnalyzerCore:
         for r in recommendations:
             r['consecuencia'] = CONSECUENCIAS[r['id']]
         return sorted(recommendations, key=lambda x: (x['tier'], -x['space']))
-
-    def _get_cleanup_command_for_downloads(self) -> str:
-        """Get platform-specific cleanup command for downloads"""
-        if self.is_windows:
-            return f'forfiles /P "%USERPROFILE%\\Downloads" /D -30 /C "cmd /c if @fsize gtr {int(self.min_size)} del @path"'
-        else:
-            return f"find ~/Downloads -mtime +30 -size +{int(self.min_size/MB)}M -type f -delete"

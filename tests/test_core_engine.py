@@ -51,7 +51,7 @@ class TestRecommendationLabels:
         # `type`, not just `type` alone) -- an arbitrary '/fake/...' path
         # wouldn't fire either rule any more.
         self.core.cache_locations = [
-            {"path": "/fake/Library/Application Support/Code/Cache", "size": 2 * GB, "type": "VS Code Cache"},
+            {"path": str(Path.home() / "Library/Application Support/Code/Cache"), "size": 2 * GB, "type": "VS Code Cache"},
             {"path": "/fake/.npm", "size": 3 * GB, "type": "NPM Cache"},
         ]
         recs = self.core.generate_recommendations()

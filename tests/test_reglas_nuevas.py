@@ -121,33 +121,6 @@ def test_xcode_archives_sigue_generando_comando_con_la_verja_instalada():
     assert archives in comandos.borrar_contenido([archives])
 
 
-# -- Ronda de arreglo 1, punto 1: decisión de producto explícita -- node_modules
-# se borra por NOMBRE (segundo eje de la verja en protection.py), no porque
-# ~/Documents/repos/... esté en ninguna whitelist de rutas. La alternativa
-# (dejar el comando vacío) es peor que no tener la regla: una recomendación
-# que promete decenas de GB y cuyo botón no hace nada. --
-
-def test_node_modules_huerfano_genera_comando_real_con_la_verja_instalada():
-    """detect_smart_recommendations() (disk_analyzer.py, id
-    'node_modules_huerfano') construye su comando con comandos.borrar_rutas
-    sobre una ruta arbitraria del usuario -- no hay una ubicación fija que
-    añadir a protection.py, así que la verja necesitaba el eje por nombre
-    para no vaciar este comando en silencio."""
-    from disk_analyzer import DiskAnalyzer
-
-    analyzer = DiskAnalyzer('.')
-    home = os.path.expanduser('~')
-    dir_path = f'{home}/Documents/repos/proyecto-abandonado/node_modules'
-    analyzer.directory_sizes[dir_path] = 300 * MB
-    # Sin .git/HEAD ni package.json en el padre -> se considera huérfano.
-
-    recs = {r['id']: r for r in analyzer.detect_smart_recommendations()}
-    assert 'node_modules_huerfano' in recs
-    cmd = recs['node_modules_huerfano']['command']
-    assert cmd.strip(), "el comando salió vacío: la verja bloqueó la ruta"
-    assert dir_path in cmd
-
-
 # -- Ronda de arreglo 1, punto 2: la red de seguridad genérica. Si la verja
 # bloquea TODAS las rutas de una regla, la recomendación entera tiene que
 # desaparecer -- no quedarse en la lista con 'command': "", que es un botón

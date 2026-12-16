@@ -13,10 +13,11 @@ a producción y se reprodujeron:
 `shlex.quote` es biblioteca estándar, así que esto no rompe la promesa de que el
 motor no tiene dependencias.
 """
+import os
 import shlex
 from typing import List
 
-from analyzer.protection import puede_borrarse
+from analyzer.protection import is_protected_path, puede_borrarse
 
 # Rutas que jamás pueden ser el objetivo de un comando generado, por muy
 # protegida que esté la lógica que llama aquí. Es la última red, no la primera.
@@ -40,7 +41,10 @@ def _utiles(paths: List[str]) -> List[str]:
     """
     limpias = []
     for p in paths:
-        p = (p or "").rstrip("/") if (p or "").rstrip("/") else (p or "")
+        # Expanded here, before the gate, because the quoted path below is
+        # never expanded by the shell: what the gate approves is what runs.
+        p = os.path.expanduser(p or "")
+        p = p.rstrip("/") if p.rstrip("/") else p
         if p.strip() in _PROHIBIDAS or not p.strip():
             continue
         if not puede_borrarse(p):
@@ -78,3 +82,40 @@ def borrar_rutas(paths: List[str]) -> str:
     if not limpias:
         return ""
     return " && ".join(f"rm -rf {escapar(p)}" for p in limpias)
+
+
+def borrar_fichero(path: str) -> str:
+    """`rm -f` of one file, or "" when the gate refuses it.
+
+    For the HTML report's file table and the CLI's printed suggestions. A file
+    the user picks there is usually their own (Downloads, Movies), and the gate
+    refuses it: deleting the user's own files belongs in the Finder's trash,
+    not in a permanent `rm` script.
+    """
+    limpias = _utiles([path])
+    return f"rm -f {escapar(limpias[0])}" if limpias else ""
+
+
+def borrar_duplicado(conservar: str, copia: str) -> str:
+    """Deletes `copia` only if, when it runs, `conservar` is still a regular
+    file -- not a link, not the same file -- with exactly the same bytes.
+
+    Duplicates are the user's own files, so `puede_borrarse` would refuse
+    them all; what makes this safe instead is that the content survives in
+    `conservar`, and that is checked at run time with `cmp`. The scan finds
+    duplicates by size and a partial hash (the first and last 8 KB): two disk
+    images of the same size can match there and still differ inside. And the
+    files may have changed between the scan and the moment someone runs the
+    script. System paths are refused all the same.
+    """
+    rutas = []
+    for p in (conservar, copia):
+        p = os.path.expanduser(p or "")
+        if (not os.path.isabs(p) or p.rstrip("/") in _PROHIBIDAS
+                or is_protected_path(p)):
+            return ""
+        rutas.append(p)
+    if os.path.normpath(rutas[0]) == os.path.normpath(rutas[1]):
+        return ""
+    c, d = escapar(rutas[0]), escapar(rutas[1])
+    return f"[ -f {c} ] && [ ! -L {c} ] && ! [ {c} -ef {d} ] && cmp -s {c} {d} && rm -f {d}"

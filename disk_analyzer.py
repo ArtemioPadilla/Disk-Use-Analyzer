@@ -11,6 +11,7 @@ import time
 import hashlib
 import argparse
 import subprocess
+from html import escape as html_escape
 import platform
 import shutil
 import stat as stat_module
@@ -28,6 +29,19 @@ from analyzer import cache_types
 from analyzer import measurement
 from analyzer import comandos
 from analyzer import textos
+
+
+def _json_en_script(datos) -> str:
+    """JSON to paste inside an HTML <script>.
+
+    `json.dumps` leaves `<`, `>` and `&` as they are, and a path can hold
+    `</script>` across two folder names (`a<` / `script>`): the browser would
+    close the script there and read the rest as HTML. Their \\u escapes are
+    the same characters to JavaScript.
+    """
+    return (json.dumps(datos).replace('<', '\\u003c').replace('>', '\\u003e')
+            .replace('&', '\\u0026'))
+
 
 class DiskAnalyzer:
     def __init__(self, start_path: str, min_size_mb: float = 10):
@@ -715,12 +729,55 @@ class DiskAnalyzer:
         return sorted(result, key=lambda x: x['size'], reverse=True)
 
     def generate_delete_command(self, file_path: str) -> str:
-        """Genera comando seguro para borrar un archivo"""
-        if self.is_protected_path(file_path):
-            return f"# ⚠️ ARCHIVO DEL SISTEMA - NO BORRAR: {Path(file_path).name}"
-        # Escapar caracteres especiales en la ruta
-        escaped_path = file_path.replace("'", "'\"'\"'")
-        return f"rm -f '{escaped_path}'"
+        """`rm -f` for one file, built and gated by analyzer/comandos.py.
+
+        "" when the deletion gate refuses the path -- a system file, and also
+        the user's own files (Downloads, Documents...), which go to the
+        Finder's trash rather than into a permanent `rm` script.
+        """
+        return comandos.borrar_fichero(file_path)
+
+    def _script_duplicados(self, duplicates: List[Dict]) -> str:
+        """The "keep the first copy, delete the rest" script of the HTML report.
+
+        Built here and not in the page's JavaScript, which quoted each path by
+        hand and got it wrong: inside this file's f-string `'\\\\''` reached
+        the browser as `'\\''`, which JavaScript reads as three quotes, so a
+        name like `l'été` broke the command and `x' ; rm -rf victim ; '` ran.
+        Each line comes from `comandos.borrar_duplicado`, which also checks with
+        `cmp`, when the script runs, that the kept copy is still identical.
+        """
+        lineas = [
+            '#!/bin/bash',
+            '# Script generado por Disk Analyzer - Eliminación de duplicados',
+            '# Conserva la PRIMERA copia de cada grupo y borra el resto, solo si',
+            '# al ejecutarse sigue siendo idéntica byte a byte (cmp).',
+            '',
+            'echo "Este script borrará los archivos duplicados."',
+            'echo "La primera copia de cada grupo será conservada."',
+            'read -p "¿Continuar? (s/n): " confirm',
+            'if [ "$confirm" != "s" ]; then echo "Cancelado."; exit 1; fi',
+            '',
+        ]
+        for i, grupo in enumerate(duplicates[:50]):
+            # A scan of a relative path gives relative paths; the script runs
+            # from wherever it was saved, so it gets them absolute.
+            archivos = [os.path.abspath(f) for f in grupo.get('files', [])]
+            if len(archivos) < 2:
+                continue
+            # A path is one line of the script, so a newline in a name would
+            # turn the rest of this comment into a command.
+            conservar = archivos[0].replace('\n', '?')
+            lineas.append(f'# Grupo {i + 1} - {len(archivos)} copias - '
+                          f'{self.format_size(grupo.get("size", 0))} cada una')
+            lineas.append(f'# Conservar: {conservar}')
+            for copia in archivos[1:]:
+                cmd = comandos.borrar_duplicado(archivos[0], copia)
+                lineas.append(cmd if cmd else
+                              f'# Omitido (protegido): {copia.replace(chr(10), "?")}')
+            lineas.append('')
+        lineas.append('echo "Limpieza completada."')
+        return '\n'.join(lineas)
 
     def _get_file_group(self, path: str) -> Optional[str]:
         """Returns a logical group name for a file path, or None if ungrouped."""
@@ -786,45 +843,14 @@ class DiskAnalyzer:
         except Exception:
             pass
 
-        # -- 2. node_modules huerfanos --
-        try:
-            for dir_path, size in self.directory_sizes.items():
-                if not dir_path.endswith(os.sep + 'node_modules') and not dir_path.endswith('/node_modules'):
-                    continue
-                parent = str(Path(dir_path).parent)
-                git_head = os.path.join(parent, '.git', 'HEAD')
-                pkg_json = os.path.join(parent, 'package.json')
-                stale = False
-                try:
-                    for ref_file in (git_head, pkg_json):
-                        if os.path.exists(ref_file):
-                            age = self.get_file_age(Path(ref_file))
-                            if age > 60:
-                                stale = True
-                                break
-                    else:
-                        # Ni .git/HEAD ni package.json encontrados
-                        if not os.path.exists(git_head) and not os.path.exists(pkg_json):
-                            stale = True
-                except Exception:
-                    pass
-                if stale and size > 0:
-                    smart_recs.append({
-                        'tier': 2, 'priority': 'Moderado',
-                        'id': 'node_modules_huerfano',
-                        'type': 'node_modules Huerfano',
-                        'description': (
-                            f'node_modules sin actividad de proyecto en 60+ dias '
-                            f'({self.format_size(size)}) en {parent}'
-                        ),
-                        'space': size,
-                        'command': comandos.borrar_rutas([dir_path]),
-                        'efecto': 'borra',
-                    })
-        except Exception:
-            pass
+        # Orphan node_modules and large git packs used to be rules here
+        # (removed in round 3, E1.1): `node_modules` and `.git/objects` are in
+        # IGNORE_PATTERNS, so the scanner never sees them and neither rule
+        # could fire. What a project rebuilds is offered by the projects
+        # inventory (analyzer/proyectos.py), which looks for it on its own and
+        # asks for evidence (a package.json beside it, ignored by git).
 
-        # -- 3. Multiples instalaciones de Python --
+        # -- 2. Multiples instalaciones de Python --
         try:
             homebrew_python_size = 0
             anaconda_python_size = 0
@@ -856,33 +882,7 @@ class DiskAnalyzer:
         except Exception:
             pass
 
-        # -- 4. Repos Git con pack files grandes --
-        try:
-            pack_by_repo: Dict[str, int] = {}
-            for f_info in self.large_files:
-                fpath = f_info['path']
-                if '/.git/objects/pack/' in fpath and fpath.endswith('.pack') and f_info['size'] > 100 * MB:
-                    repo_path = fpath.split('/.git/objects/pack/')[0]
-                    pack_by_repo[repo_path] = pack_by_repo.get(repo_path, 0) + f_info['size']
-            for repo_path, total_pack in pack_by_repo.items():
-                repo_name = os.path.basename(repo_path)
-                smart_recs.append({
-                    'tier': 2, 'priority': 'Moderado',
-                    'id': 'git_pack_files',
-                    'type': 'Git Pack Files Grandes',
-                    'description': (
-                        f'Repositorio "{repo_name}" tiene pack files de '
-                        f'{self.format_size(total_pack)}. '
-                        f'Ejecuta gc para compactar.'
-                    ),
-                    'space': total_pack,
-                    'command': f'cd {comandos.escapar(repo_path)} && git gc --aggressive',
-                    'efecto': 'irreversible',
-                })
-        except Exception:
-            pass
-
-        # -- 5. Snapshots locales de Time Machine --
+        # -- 3. Snapshots locales de Time Machine --
         try:
             if self.is_macos:
                 result = subprocess.run(
@@ -904,7 +904,8 @@ class DiskAnalyzer:
                                 snapshot_dates.append(line)
                     if snapshot_dates:
                         commands = ' && '.join(
-                            f'sudo tmutil deletelocalsnapshots {d}' for d in snapshot_dates
+                            f'sudo tmutil deletelocalsnapshots {comandos.escapar(d)}'
+                            for d in snapshot_dates
                         )
                         smart_recs.append({
                             'tier': 3, 'priority': 'Agresivo',
@@ -923,7 +924,7 @@ class DiskAnalyzer:
         except Exception:
             pass
 
-        # -- 6. Archivos antiguos de Xcode Archives --
+        # -- 4. Archivos antiguos de Xcode Archives --
         try:
             xcode_archives_path = os.path.join(
                 home, 'Library', 'Developer', 'Xcode', 'Archives'
@@ -972,8 +973,8 @@ class DiskAnalyzer:
         interfaz pierda recomendaciones.
 
         detect_smart_recommendations() sigue siendo una fuente propia de la
-        CLI/app de bandeja (patrones avanzados: entornos conda, node_modules
-        huerfanos, etc.) y se anade encima, tal y como hacia el codigo
+        CLI/app de bandeja (patrones avanzados: entornos conda, snapshots de
+        Time Machine, etc.) y se anade encima, tal y como hacia el codigo
         anterior.
 
         prestado.generate_recommendations() ya descarta sus propias
@@ -1019,19 +1020,21 @@ class DiskAnalyzer:
             reverse=True
         )[:15]  # Top 15 tipos
         
-        # Calcular espacio recuperable como suma de todas las recomendaciones
+        # Headline figures from the shared engine, so the CLI, its HTML
+        # report, the web and a report the menu-bar app leaves for the web all
+        # say the same: only what a cleanup is offered for, never a list to
+        # review (old downloads, giant files) or a folder no rule cleans.
+        from disk_analyzer_core import cifras_de_lo_ofrecido
         recommendations = self.generate_recommendations()
-        recoverable_space = sum(r['space'] for r in recommendations)
-        old_downloads = 0  # Ya incluido en recomendaciones
-        
+        cifras = cifras_de_lo_ofrecido(recommendations)
+
         report = {
             'summary': {
                 'total_size': self.directory_sizes.get(str(self.start_path), 0),
                 'files_scanned': self.total_scanned,
                 'large_files_count': len(self.large_files),
-                'recoverable_space': recoverable_space + old_downloads,
-                'cache_space': recoverable_space,
-                'old_downloads_space': old_downloads,
+                'recoverable_space': cifras['recoverable_space'],
+                'cache_size': cifras['cache_size'],
                 'docker_space': self.docker_stats['total_size'] if self.docker_stats else 0,
                 'docker_reclaimable': self.docker_stats['reclaimable'] if self.docker_stats else 0
             },
@@ -1062,6 +1065,8 @@ class DiskAnalyzer:
         
         for f in files:
             cmd = self.generate_delete_command(f['path'])
+            if not cmd:
+                continue  # refused by the deletion gate
             commands['all_files'].append(cmd)
             
             if f['is_cache']:
@@ -1293,13 +1298,16 @@ class DiskAnalyzer:
         print(f"   # PRECAUCIÓN: Revisa los archivos antes de ejecutar estos comandos")
         
         # Comando para archivos de cache
-        cache_files = [f for f in report['large_files'][:20] if f['is_cache']]
-        if cache_files:
-            print(f"\n   # Limpiar archivos de cache grandes ({len(cache_files)} archivos)")
-            for f in cache_files[:5]:
-                print(f"   rm -f {comandos.escapar(f['path'])}")
-            if len(cache_files) > 5:
-                print(f"   # ... y {len(cache_files) - 5} archivos más de cache")
+        # `is_cache` is a substring guess ('log' matches catalog.zip), so each
+        # suggestion goes through the deletion gate like any other command.
+        cache_cmds = [c for c in (comandos.borrar_fichero(f['path'])
+                                  for f in report['large_files'][:20] if f['is_cache']) if c]
+        if cache_cmds:
+            print(f"\n   # Limpiar archivos de cache grandes ({len(cache_cmds)} archivos)")
+            for cmd in cache_cmds[:5]:
+                print(f"   {cmd}")
+            if len(cache_cmds) > 5:
+                print(f"   # ... y {len(cache_cmds) - 5} archivos más de cache")
         
         # Ubicaciones de cache
         if report['cache_locations']:
@@ -1814,9 +1822,8 @@ class DiskAnalyzer:
             _du = report['disk_usage']
             _pct = int(_du['used'] / _du['total'] * 100)
 
-            # Recoverable space = sum of tier 1 + tier 2 recommendations
-            _recs = report.get('recommendations', [])
-            _safe_bytes = sum(r['space'] for r in _recs if r.get('tier', 99) <= 2)
+            # "Safely" is what comes back by itself, among what is offered.
+            _safe_bytes = report['summary'].get('cache_size', 0)
             _safe_str = self.format_size(_safe_bytes) if _safe_bytes > 0 else '0 MB'
 
             # Top 3 apps
@@ -2103,10 +2110,13 @@ class DiskAnalyzer:
             </div>'''
 
             # ── Actionability bar (Task 6) ──────────────────────────────────
+            # Cleanable is what a cleanup is offered for; the lists to review
+            # (old downloads, giant files, VMs...) are what to investigate.
+            from disk_analyzer_core import se_ofrece
             _act_recs = report.get('recommendations', [])
             _act_total = disk_usage['total']
-            _cleanable  = sum(r['space'] for r in _act_recs if r.get('tier', 99) <= 2)
-            _investigate = sum(r['space'] for r in _act_recs if r.get('tier', 99) in (3, 4))
+            _cleanable  = report['summary'].get('recoverable_space', 0)
+            _investigate = sum(r['space'] for r in _act_recs if not se_ofrece(r))
             _skipped_sys = report.get('skipped_volumes_size', 0)
             _your_files  = max(0, disk_usage['used'] - _cleanable - _investigate - _skipped_sys)
 
@@ -2270,7 +2280,7 @@ class DiskAnalyzer:
 
             # Build the top-5 directory changes bar chart data
             top_changes = scan_diff.get('dir_changes', [])[:5]
-            bar_labels_json = json.dumps([Path(dc['path']).name or dc['path'] for dc in top_changes])
+            bar_labels_json = _json_en_script([Path(dc['path']).name or dc['path'] for dc in top_changes])
             bar_values = [dc['change'] for dc in top_changes]
             bar_values_json = json.dumps(bar_values)
             bar_colors_json = json.dumps(
@@ -2529,7 +2539,10 @@ class DiskAnalyzer:
             # Calculate cumulative savings per tier
             tier_savings = {}
             cumul = 0
+            from disk_analyzer_core import se_ofrece
             for r in recs:
+                if not se_ofrece(r):
+                    continue  # a list to review frees nothing by itself
                 t = r.get('tier', 9)
                 tier_savings.setdefault(t, 0)
                 tier_savings[t] += r['space']
@@ -2585,10 +2598,17 @@ class DiskAnalyzer:
         recs = report['recommendations']
         cumulative = 0
 
-        # Build "Copy all safe commands" button (tiers 1 & 2, non-comment commands)
-        safe_commands = [r['command'] for r in recs if r.get('tier', 9) <= 2 and r.get('command') and not r['command'].startswith('#')]
+        # "Copy all safe commands": what is offered and comes back by itself
+        # ('regenera'), the same set the web's review sheet pre-selects. It used
+        # to take tiers 1-2, which include a list (old downloads) and Docker's
+        # `system prune -a`, whose images have to be downloaded again.
+        from disk_analyzer_core import se_ofrece
+        safe_commands = [r['command'] for r in recs
+                         if se_ofrece(r) and r.get('consecuencia') == 'regenera']
         if safe_commands:
-            safe_cmds_json = json.dumps('\n'.join(safe_commands))
+            # Inside a double-quoted onclick attribute: the JSON string's own
+            # quotes closed the attribute, so the button never worked.
+            safe_cmds_json = html_escape(json.dumps('\n'.join(safe_commands)), quote=True)
             html += f'''
                 <div style="margin-bottom: 1rem; display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
                     <button id="copyAllSafeBtn" class="btn btn-primary" style="font-size: 0.875rem;"
@@ -2603,7 +2623,7 @@ class DiskAnalyzer:
                                     setTimeout(function(){{ btn.textContent = '📋 Copiar comandos seguros'; }}, 2000);
                                 }});
                             }})(this)">📋 Copiar comandos seguros</button>
-                    <span style="font-size: 0.8rem; color: var(--gray);">{len(safe_commands)} comandos de nivel 1-2</span>
+                    <span style="font-size: 0.8rem; color: var(--gray);">{len(safe_commands)} comandos de lo que se regenera solo</span>
                 </div>'''
 
         for tier_num, tier_recs in groupby(recs, key=lambda r: r['tier']):
@@ -2634,14 +2654,16 @@ class DiskAnalyzer:
                 html += f'''
                         <div style="padding: 0.75rem 0; border-bottom: 1px solid var(--border);">
                             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem;">
-                                <strong style="color: var(--dark); font-size: 0.9rem;">{rec['type']}</strong>
+                                <strong style="color: var(--dark); font-size: 0.9rem;">{html_escape(rec['type'])}</strong>
                                 <span style="color: var(--primary); font-weight: 600;">{self.format_size(rec['space'])}</span>
                             </div>
-                            <p style="margin: 0.25rem 0 0.5rem; color: var(--gray); font-size: 0.85rem;">{rec['description']}</p>'''
+                            <p style="margin: 0.25rem 0 0.5rem; color: var(--gray); font-size: 0.85rem;">{html_escape(rec['description'])}</p>'''
 
                 if command and not command.startswith('#'):
+                    # copyCommand() reads textContent, which decodes the
+                    # escapes back into the exact command.
                     html += f'''
-                            <div class="command-box">{command}<button class="copy-btn" onclick="copyCommand(this)">Copiar</button></div>'''
+                            <div class="command-box">{html_escape(command)}<button class="copy-btn" onclick="copyCommand(this)">Copiar</button></div>'''
 
                 html += '''
                         </div>'''
@@ -2752,17 +2774,26 @@ class DiskAnalyzer:
             cache_badge = '<span class="badge cache">Cache</span>' if file_data['is_cache'] else ''
             is_protected = file_data.get('is_protected', False)
 
-            if is_protected:
-                protected_badge = '<span class="badge" style="background: #ef4444; color: white;">🔒 Sistema</span>'
+            if is_protected or not file_data['delete_cmd']:
+                # No command: a system file, or one the deletion gate leaves
+                # to the user (their own files go to the Finder's trash).
+                if is_protected:
+                    protected_badge = '<span class="badge" style="background: #ef4444; color: white;">🔒 Sistema</span>'
+                    motivo = 'Archivo del sistema - no se puede borrar'
+                else:
+                    protected_badge = ''
+                    motivo = 'Fuera de las cachés conocidas: muévelo a la papelera desde el Finder'
                 checkbox_html = f'''<input type="checkbox" class="checkbox file-checkbox"
                                            data-id="{file_data['id']}"
                                            data-size="{file_data['size']}"
                                            data-cmd=""
-                                           disabled title="Archivo del sistema - no se puede borrar">'''
-                row_style = 'opacity: 0.6;'
+                                           disabled title="{motivo}">'''
+                row_style = 'opacity: 0.6;' if is_protected else ''
             else:
                 protected_badge = ''
-                delete_cmd_escaped = file_data['delete_cmd'].replace('"', '&quot;').replace("'", '&apos;')
+                # The browser decodes the attribute: dataset.cmd is the
+                # command byte for byte, whatever quotes or & the path holds.
+                delete_cmd_escaped = html_escape(file_data['delete_cmd'], quote=True)
                 checkbox_html = f'''<input type="checkbox" class="checkbox file-checkbox"
                                            data-id="{file_data['id']}"
                                            data-size="{file_data['size']}"
@@ -2770,7 +2801,7 @@ class DiskAnalyzer:
                                            onchange="updateSelection()">'''
                 row_style = ''
 
-            _group_attr = f'data-group="{file_data["group"]}"' if file_data.get('group') else ''
+            _group_attr = f'data-group="{html_escape(file_data["group"], quote=True)}"' if file_data.get('group') else ''
             _protected_attr = 'data-protected="true"' if is_protected else 'data-protected="false"'
             html += f'''
                             <tr style="{row_style}" {_protected_attr} {_group_attr}>
@@ -2778,12 +2809,12 @@ class DiskAnalyzer:
                                     {checkbox_html}
                                 </td>
                                 <td>
-                                    <div class="file-name">{file_data['name']} {protected_badge}</div>
-                                    <div class="file-path">{file_data['path']}</div>
+                                    <div class="file-name">{html_escape(file_data['name'])} {protected_badge}</div>
+                                    <div class="file-path">{html_escape(file_data['path'])}</div>
                                 </td>
                                 <td style="font-weight: 600; color: var(--primary);">{file_data['size_formatted']}</td>
                                 <td>{age_str}</td>
-                                <td>{file_data['extension'] or 'N/A'}</td>
+                                <td>{html_escape(file_data['extension'] or 'N/A')}</td>
                                 <td>{cache_badge}</td>
                             </tr>'''
         
@@ -2848,7 +2879,7 @@ class DiskAnalyzer:
                     html += f'''
                             <div style="padding: 0.25rem 0; font-size: 0.85rem; display: flex; align-items: center; gap: 0.5rem;">
                                 <span style="color: {label_color}; font-weight: 600; font-size: 0.75rem;">{label}</span>
-                                <span style="color: var(--gray); word-break: break-all;">{fpath}</span>
+                                <span style="color: var(--gray); word-break: break-all;">{html_escape(fpath)}</span>
                             </div>'''
 
                 html += '''
@@ -2939,14 +2970,15 @@ class DiskAnalyzer:
         html += f'''
     <script>
         // Datos para los gráficos
-        const allSankeyData = {json.dumps(all_sankey_data)};
-        const fileTypeData = {json.dumps(file_type_data)};
-        const ageData = {json.dumps([{"age": k, "size": v['size'], "count": v['count']} for k, v in age_distribution.items()])};
-        const filesData = {json.dumps(files_data)};
-        const duplicatesData = {json.dumps(report.get('duplicates', []))};
-        const treemapData = {json.dumps(treemap_data)};
-        const appUsageData = {json.dumps(report.get('app_usage', [])[:15])};
-        const wizardRecs = {json.dumps(report.get('recommendations', [])[:8])};
+        const allSankeyData = {_json_en_script(all_sankey_data)};
+        const fileTypeData = {_json_en_script(file_type_data)};
+        const ageData = {_json_en_script([{"age": k, "size": v['size'], "count": v['count']} for k, v in age_distribution.items()])};
+        const filesData = {_json_en_script(files_data)};
+        const duplicatesData = {_json_en_script(report.get('duplicates', []))};
+        const duplicatesScript = {_json_en_script(self._script_duplicados(report.get('duplicates', [])))};
+        const treemapData = {_json_en_script(treemap_data)};
+        const appUsageData = {_json_en_script(report.get('app_usage', [])[:15])};
+        const wizardRecs = {_json_en_script(report.get('recommendations', [])[:8])};
 
         // Render treemap
         if (treemapData.ids.length > 1) {{
@@ -3336,16 +3368,18 @@ class DiskAnalyzer:
             const rec = wizardRecs[wizardStep];
             const icon = tierIcons[rec.tier] || '⚪';
             const sizeStr = formatBytes(rec.space);
-            const cmdEscaped = rec.command.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+            const cmdEscaped = esc(rec.command);
 
             body.innerHTML = `
                 <div style="display: flex; align-items: flex-start; gap: 1rem;">
                     <div style="font-size: 2rem; line-height: 1;">${icon}</div>
                     <div style="flex: 1;">
                         <div style="font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--gray); margin-bottom: 0.25rem;">
-                            ${rec.type} · ${rec.priority || ''}
+                            ${esc(rec.type)} · ${esc(rec.priority)}
                         </div>
-                        <div style="font-size: 1rem; font-weight: 600; color: var(--dark); margin-bottom: 0.5rem;">${rec.description}</div>
+                        <div style="font-size: 1rem; font-weight: 600; color: var(--dark); margin-bottom: 0.5rem;">${esc(rec.description)}</div>
                         <div style="font-size: 0.875rem; color: var(--success); font-weight: 700; margin-bottom: 0.75rem;">
                             Liberar: ${sizeStr}
                         </div>
@@ -3465,7 +3499,7 @@ class DiskAnalyzer:
             ];
             
             selectedFiles.forEach(file => {
-                if (file.cmd) commands.push(file.cmd.replace(/&quot;/g, '"').replace(/&apos;/g, "'"));
+                if (file.cmd) commands.push(file.cmd);
             });
             
             const script = commands.join('\\n');
@@ -3479,9 +3513,7 @@ class DiskAnalyzer:
         }
         
         function showDeleteModal() {
-            const commands = Array.from(selectedFiles).map(f => 
-                f.cmd.replace(/&quot;/g, '"').replace(/&apos;/g, "'")
-            ).join('\\n');
+            const commands = Array.from(selectedFiles).filter(f => f.cmd).map(f => f.cmd).join('\\n');
             document.getElementById('deleteCommands').textContent = commands;
             document.getElementById('commandModal').style.display = 'flex';
         }
@@ -3523,37 +3555,10 @@ class DiskAnalyzer:
         }
 
         function generateDuplicateScript() {
-            const lines = [
-                '#!/bin/bash',
-                '# Script generado por Disk Analyzer - Eliminación de duplicados',
-                '# Fecha: ' + new Date().toLocaleString(),
-                '# Conserva la PRIMERA copia de cada grupo y borra el resto.',
-                '',
-                'set -e',
-                '',
-                'echo "Este script borrará los archivos duplicados."',
-                'echo "La primera copia de cada grupo será conservada."',
-                'read -p "¿Continuar? (s/n): " confirm',
-                'if [ "$confirm" != "s" ]; then echo "Cancelado."; exit 1; fi',
-                ''
-            ];
-
-            let totalWasted = 0;
-            duplicatesData.forEach(function(group, gi) {
-                lines.push('# Grupo ' + (gi + 1) + ' - ' + group.files.length + ' copias - ' + formatBytes(group.size) + ' cada una');
-                lines.push('# Conservar: ' + group.files[0]);
-                for (let i = 1; i < group.files.length; i++) {
-                    const escaped = group.files[i].replace(/'/g, "'\\''");
-                    lines.push("rm -f '" + escaped + "'");
-                }
-                totalWasted += group.wasted;
-                lines.push('');
-            });
-
-            lines.push('echo "Limpieza completada. Espacio liberado: ' + formatBytes(totalWasted) + '"');
-
-            const script = lines.join('\\n');
-            document.getElementById('dupScriptContent').textContent = script;
+            // Built by the engine (analyzer/comandos.py): every path is quoted
+            // there, and each copy is deleted only if `cmp` still finds the
+            // kept one identical when the script runs.
+            document.getElementById('dupScriptContent').textContent = duplicatesScript;
             document.getElementById('dupScriptModal').style.display = 'flex';
         }
 
@@ -3820,24 +3825,30 @@ class DiskAnalyzer:
                     }
                 ])
             else:
+                # Lists only. These folders are the user's: what can go is
+                # decided per project, where the Projects page checks that an
+                # artifact is rebuildable (package.json beside it, ignored by
+                # git) before offering it. The deletions that used to be here
+                # bypassed the deletion gate: `-delete` on every large *.log in
+                # the repos, and `rm -rf` on any folder named node_modules.
                 commands.extend([
                     {
-                        'description': 'Limpiar índices de Continue (archivos > 30 días)',
-                        'command': 'find ~/.continue/index -name "*.lance" -mtime +30 -exec rm -rf {} +',
-                        'risk': 'Bajo',
-                        'space_estimate': '5-10 GB'
+                        'description': 'Ver cuánto ocupan los índices de Continue',
+                        'command': 'du -sh ~/.continue/index',
+                        'risk': 'N/A',
+                        'space_estimate': 'Sin medir'
                     },
                     {
-                        'description': 'Limpiar logs antiguos',
-                        'command': 'find ~/Documents/repos -name "*.log" -mtime +7 -size +10M -delete',
-                        'risk': 'Bajo',
-                        'space_estimate': '1-5 GB'
+                        'description': 'Listar logs grandes en tus repos (revísalos antes de borrar)',
+                        'command': 'find ~/Documents/repos -name "*.log" -mtime +7 -size +10M -ls',
+                        'risk': 'N/A',
+                        'space_estimate': 'Sin medir'
                     },
                     {
-                        'description': 'Limpiar node_modules no utilizados',
-                        'command': 'find ~/Documents/repos -name "node_modules" -type d -mtime +30 -exec rm -rf {} +',
-                        'risk': 'Medio',
-                        'space_estimate': '500MB-2GB'
+                        'description': 'Ver qué ocupan los node_modules (se liberan desde Proyectos)',
+                        'command': 'find ~/Documents/repos -name node_modules -type d -prune -exec du -sh {} +',
+                        'risk': 'N/A',
+                        'space_estimate': 'Sin medir'
                     }
                 ])
         
@@ -3874,27 +3885,31 @@ class DiskAnalyzer:
                     }
                 ])
             elif self.is_macos:
-                commands.extend([
-                    {
-                        'description': 'Limpiar caches de aplicaciones',
-                        'command': 'rm -rf ~/Library/Caches/*',
-                        'risk': 'Bajo',
-                        'space_estimate': '1-5 GB'
-                    },
-                    {
-                        'description': 'Limpiar logs del sistema',
-                        'command': 'sudo rm -rf /var/log/*.log',
-                        'risk': 'Medio',
-                        'space_estimate': '100MB-1GB'
-                    }
-                ])
+                # Built by analyzer/comandos.py, so through the deletion gate,
+                # like the engine's own rules. `rm -rf ~/Library/Caches/*` left
+                # hidden files behind and failed on the first folder macOS
+                # keeps; `sudo rm -rf /var/log/*.log` deleted logs macOS
+                # rotates by itself, as root.
+                for descripcion, carpeta in (
+                        ('Limpiar caches de aplicaciones', '~/Library/Caches'),
+                        ('Limpiar tus logs', '~/Library/Logs')):
+                    comando = comandos.borrar_contenido([carpeta])
+                    if comando:
+                        commands.append({
+                            'description': descripcion,
+                            'command': comando,
+                            'risk': 'Bajo',
+                            'space_estimate': 'Sin medir'
+                        })
             else:  # Linux
                 commands.extend([
                     {
-                        'description': 'Limpiar caches de aplicaciones',
-                        'command': 'rm -rf ~/.cache/*',
-                        'risk': 'Bajo',
-                        'space_estimate': '1-5 GB'
+                        # A list: ~/.cache mixes tools, and Hugging Face keeps
+                        # the user's login token there beside its models.
+                        'description': 'Ver qué ocupa ~/.cache (se re-descarga)',
+                        'command': 'du -sh ~/.cache/*/ | sort -hr | head -20',
+                        'risk': 'N/A',
+                        'space_estimate': 'Sin medir'
                     },
                     {
                         'description': 'Limpiar logs del sistema',
@@ -3945,13 +3960,13 @@ class DiskAnalyzer:
             html += f'''
                     <div style="border: 1px solid var(--border); border-radius: 8px; padding: 1rem; background: var(--card-bg);">
                         <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 0.5rem;">
-                            <strong style="color: var(--dark); font-size: 0.9rem;">{cmd['description']}</strong>
+                            <strong style="color: var(--dark); font-size: 0.9rem;">{html_escape(cmd['description'])}</strong>
                             <span style="background: {risk_color}; color: white; padding: 0.25rem 0.5rem; border-radius: 4px; font-size: 0.75rem;">
                                 {cmd.get('risk', 'N/A')}
                             </span>
                         </div>
                         <div style="background: var(--dark); color: #f1f5f9; padding: 0.75rem; border-radius: 6px; font-family: monospace; font-size: 0.8rem; margin-bottom: 0.5rem;">
-                            {cmd['command']}
+                            {html_escape(cmd['command'])}
                         </div>
                         <div style="color: var(--gray); font-size: 0.8rem;">
                             💾 Espacio estimado: <strong>{cmd.get('space_estimate', 'Desconocido')}</strong>
