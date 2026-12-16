@@ -691,11 +691,20 @@ pub fn confirmacion_seguro() -> Confirmacion {
 }
 
 /// The text of the top-level "Liberar lo seguro" row, and whether it can be
-/// clicked.
-pub fn fila_seguro(lista: &[Limpieza]) -> (String, bool) {
-    let total: u64 = seguras(lista).map(|l| l.space).sum();
+/// clicked. The figure is what the dialog will start with checked: the rules
+/// in `excluidas` (left unchecked last time, E4.6) do not count. With all of
+/// them unchecked the row stays clickable, without a figure, so they can be
+/// checked again.
+pub fn fila_seguro(lista: &[Limpieza], excluidas: &[String]) -> (String, bool) {
+    if seguras(lista).next().is_none() {
+        return (t("Nada que liberar ahora mismo").into(), false);
+    }
+    let total: u64 = seguras(lista)
+        .filter(|l| !excluidas.contains(&l.id))
+        .map(|l| l.space)
+        .sum();
     if total == 0 {
-        (t("Nada que liberar ahora mismo").into(), false)
+        (t("Liberar lo seguro…").into(), true)
     } else {
         (
             format!("{}\t{}", t("Liberar lo seguro…"), tamano(total)),
@@ -1241,6 +1250,10 @@ pub struct Liberador {
     /// Whether the caches were measured at least once.
     caches_medidas: AtomicBool,
     ocupado: AtomicBool,
+    /// E4.6: the rule ids the user left unchecked last time
+    /// (`Ajustes::seguro_excluidas`), so the "Liberar lo seguro" row adds up
+    /// what the dialog will start with checked.
+    excluidas: Mutex<Vec<String>>,
 }
 
 impl Liberador {
@@ -1274,6 +1287,7 @@ impl Liberador {
             medidos: Mutex::new(Vec::new()),
             caches_medidas: AtomicBool::new(false),
             ocupado: AtomicBool::new(false),
+            excluidas: Mutex::new(Vec::new()),
         });
         let texto = if l.motor.is_some() {
             t("Midiendo lo que se puede liberar…")
@@ -1312,7 +1326,7 @@ impl Liberador {
         }
         let (texto, activa) = match aviso {
             Some(a) => (a.to_string(), false),
-            None => fila_seguro(lista),
+            None => fila_seguro(lista, &self.excluidas.lock().unwrap()),
         };
         let _ = self.fila_seguro.set_text(&texto);
         let _ = self.fila_seguro.set_enabled(activa);
@@ -1337,6 +1351,12 @@ impl Liberador {
             .iter()
             .find(|l| l.id == id && l.categoria == CATEGORIA_APPS)
             .map(|l| l.descripcion.clone())
+    }
+
+    /// E4.6: the rule ids left unchecked last time, from the settings at
+    /// start; `pedir` keeps it in step afterwards.
+    pub fn poner_excluidas(&self, excluidas: Vec<String>) {
+        *self.excluidas.lock().unwrap() = excluidas;
     }
 
     /// Keeps what "Sistema y otros" is made of, and shows it. It takes a while to
@@ -1510,6 +1530,7 @@ impl Liberador {
                 a.seguro_excluidas = e.excluidas;
                 a.clone()
             };
+            *self.excluidas.lock().unwrap() = copia.seguro_excluidas.clone();
             if let Some(dir) = dir_ajustes {
                 let _ = copia.guardar(dir);
             }
@@ -1679,11 +1700,29 @@ mod tests {
         assert!(ids(&filas(Categoria::Tuyo, &lista, None)).contains(&"liberar:papelera".into()));
 
         assert_eq!(
-            fila_seguro(&lista),
+            fila_seguro(&lista, &[]),
             ("Liberar lo seguro…\t6,5 GB".to_string(), true)
         );
         let todo: Vec<String> = elegir(&lista, TODO).into_iter().map(|l| l.id).collect();
         assert_eq!(todo, vec!["caches_de_apps", "logs"]);
+    }
+
+    #[test]
+    fn la_fila_de_lo_seguro_no_suma_lo_que_se_desmarco() {
+        let lista = vec![l("logs", REGENERA, GB), l("npm", REGENERA, 2 * GB)];
+        assert_eq!(
+            fila_seguro(&lista, &["npm".into()]),
+            ("Liberar lo seguro…\t1,0 GB".to_string(), true)
+        );
+        assert_eq!(
+            fila_seguro(&lista, &["npm".into(), "logs".into()]),
+            ("Liberar lo seguro…".to_string(), true),
+            "all unchecked: still clickable, to check them again"
+        );
+        assert_eq!(
+            fila_seguro(&[], &["npm".into()]),
+            ("Nada que liberar ahora mismo".to_string(), false)
+        );
     }
 
     #[test]
@@ -1692,7 +1731,7 @@ mod tests {
         build.categoria = "docker".into();
         let lista = vec![build, l("logs", REGENERA, GB)];
         assert_eq!(elegir(&lista, TODO).len(), 1);
-        assert!(fila_seguro(&lista).0.ends_with("1,0 GB"));
+        assert!(fila_seguro(&lista, &[]).0.ends_with("1,0 GB"));
     }
 
     fn de_docker(id: &str, consecuencia: &str) -> Limpieza {
@@ -1809,7 +1848,7 @@ mod tests {
             .iter()
             .any(|x| x.id == "modelos"));
         assert!(!elegir(&lista, TODO).iter().any(|x| x.id == "modelos"));
-        assert_eq!(fila_seguro(&lista).0, "Liberar lo seguro…\t2,0 GB");
+        assert_eq!(fila_seguro(&lista, &[]).0, "Liberar lo seguro…\t2,0 GB");
     }
 
     #[test]
@@ -1855,7 +1894,7 @@ mod tests {
     fn los_proyectos_no_entran_en_liberar_lo_seguro() {
         let lista = vec![proyecto("p", Some(90), 4 * GB), l("logs", REGENERA, GB)];
         assert_eq!(elegir(&lista, TODO).len(), 1);
-        assert_eq!(fila_seguro(&lista).0, "Liberar lo seguro…\t1,0 GB");
+        assert_eq!(fila_seguro(&lista, &[]).0, "Liberar lo seguro…\t1,0 GB");
     }
 
     #[test]
@@ -2129,7 +2168,7 @@ mod tests {
         let f = filas(Categoria::Caches, &[], Some("Midiendo…"));
         assert_eq!(f[0], Fila::Texto("Midiendo…".into()));
         assert_eq!(ids(&f), vec!["externo:caches"]);
-        assert!(!fila_seguro(&[]).1);
+        assert!(!fila_seguro(&[], &[]).1);
     }
 
     #[test]

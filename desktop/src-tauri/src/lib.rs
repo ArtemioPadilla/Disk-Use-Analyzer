@@ -2795,6 +2795,7 @@ pub fn run() {
                 motor.clone(),
                 Arc::clone(&vista),
             );
+            liberador.poner_excluidas(ajustes_iniciales.seguro_excluidas.clone());
 
             // Decirlo desde el arranque, no solo al pulsar: sin motor, el
             // indicador de disco sigue siendo perfectamente útil, así que la
