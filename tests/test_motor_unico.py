@@ -35,6 +35,7 @@ from disk_analyzer_core import DiskAnalyzerCore
 
 IDS_ESPERADOS = {
     'logs', 'homebrew', 'vscode', 'npm', 'npx', 'papelera', 'simuladores',
+    'simuladores_no_disponibles',
     'descargas_antiguas', 'docker', 'caches_de_apps', 'cache_general',
     'xcode_deriveddata', 'runtimes_simuladores', 'archivos_gigantes',
     'maquinas_virtuales',
@@ -104,11 +105,23 @@ def _estado_sintetico(home=None):
     return cache_locations, large_files, docker_stats
 
 
+# One simulator whose runtime is gone, as `simctl` would report it, so the
+# fixture also fires `simuladores_no_disponibles` on a machine without Xcode.
+NO_DISPONIBLE = os.path.expanduser('~/Library/Developer/CoreSimulator/Devices/DEAD-BEEF')
+
+
 def _preparar(obj, cache_locations, large_files=None, docker_stats=None):
     obj.cache_locations = list(cache_locations)
     obj.large_files = list(large_files) if large_files is not None else []
     obj.docker_stats = docker_stats
-    return obj.generate_recommendations()
+    medir = DiskAnalyzerCore.get_directory_size
+
+    def tamano(self, d):
+        return 600 * MB if str(d) == NO_DISPONIBLE else medir(self, d)
+
+    with patch('disk_analyzer_core.simuladores_no_disponibles', return_value=[NO_DISPONIBLE]), \
+            patch.object(DiskAnalyzerCore, 'get_directory_size', tamano):
+        return obj.generate_recommendations()
 
 
 def test_las_dos_interfaces_recomiendan_lo_mismo():

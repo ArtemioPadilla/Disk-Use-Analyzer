@@ -133,17 +133,46 @@ def test_simuladores_promete_solo_su_cache_y_no_los_instalados():
     assert regla['efecto'] == 'borra'
 
 
-def test_simuladores_suma_lo_que_quita_simctl(tmp_path):
+def _con_no_disponibles(tmp_path, tamano, caches=200 * MB):
     no_disponible = tmp_path / 'DEAD-BEEF'
     no_disponible.mkdir()
-    (no_disponible / 'disco.img').write_bytes(b'x' * (2 * MB))
+    medir = DiskAnalyzerCore.get_directory_size
+
+    def falso(self, d):
+        return tamano if str(d) == str(no_disponible) else medir(self, d)
+
     with patch.object(disk_analyzer_core, 'simuladores_no_disponibles',
-                      return_value=[str(no_disponible)]):
-        regla = _con_simuladores(DiskAnalyzerCore('.'), caches=200 * MB)['simuladores']
-    assert regla['space'] >= 200 * MB + 2 * MB
-    assert regla['space'] < 200 * MB + 3 * MB
-    assert regla['command'].startswith('xcrun simctl delete unavailable ; find ')
-    assert regla['efecto'] == 'irreversible'
+                      return_value=[str(no_disponible)]), \
+            patch.object(DiskAnalyzerCore, 'get_directory_size', falso):
+        return _con_simuladores(DiskAnalyzerCore('.'), caches=caches)
+
+
+def test_los_simuladores_no_disponibles_son_su_propia_regla_y_no_vuelven(tmp_path):
+    """`simctl delete unavailable` removes simulators with their apps and data:
+    they do not come back by themselves. Folded into the cache rule they were
+    'regenera' -- pre-selected, and runnable by a background agent."""
+    reglas = _con_no_disponibles(tmp_path, 2 * GB)
+    cache = reglas['simuladores']
+    assert cache['space'] == 200 * MB
+    assert 'simctl' not in cache['command']
+    assert cache['consecuencia'] == 'regenera'
+    sin = reglas['simuladores_no_disponibles']
+    assert sin['command'] == 'xcrun simctl delete unavailable'
+    assert sin['space'] == 2 * GB
+    assert sin['efecto'] == 'irreversible'
+    assert sin['consecuencia'] == 'permanente'
+    assert 'datos' in sin['description']
+
+
+def test_los_simuladores_no_disponibles_nunca_los_corre_un_agente(tmp_path):
+    from disk_analyzer_core import limpiezas_rapidas
+    rapidas = {r['id']: r for r in limpiezas_rapidas(list(_con_no_disponibles(tmp_path, 2 * GB).values()))}
+    assert rapidas['simuladores_no_disponibles']['consecuencia'] == 'permanente'
+    assert rapidas['simuladores']['consecuencia'] == 'regenera'
+
+
+def test_pocos_simuladores_no_disponibles_no_se_ofrecen(tmp_path):
+    assert 'simuladores_no_disponibles' not in _con_no_disponibles(tmp_path, 2 * MB)
 
 
 def test_simuladores_no_se_ofrece_si_su_cache_es_pequena():

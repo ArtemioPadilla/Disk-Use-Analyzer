@@ -74,6 +74,10 @@ CONSECUENCIAS: Dict[str, str] = {
     'npx': 'regenera',
     'papelera': 'permanente',
     'simuladores': 'regenera',
+    # Simulators whose runtime is gone: `simctl delete unavailable` removes
+    # them with their apps and data, and nothing brings them back (they would
+    # boot again if the runtime were reinstalled). Never pre-selected.
+    'simuladores_no_disponibles': 'permanente',
     'descargas_antiguas': 'solo_lista',
     'docker': 'redescarga',
     'docker_build': 'regenera',
@@ -116,6 +120,7 @@ CATEGORIAS_RAPIDAS: Dict[str, str] = {
     'cache_act': 'caches',
     'papelera': 'tuyo',
     'simuladores': 'resto',
+    'simuladores_no_disponibles': 'resto',
     'xcode_deriveddata': 'resto',
 }
 
@@ -979,12 +984,15 @@ class DiskAnalyzerCore:
                 'command': comandos.borrar_contenido([l['path'] for l in papelera])})
 
         # TIER 2: Moderado
-        # Its space is what its command removes: the contents of
-        # CoreSimulator/Caches (measured as its own cache location) and the
-        # simulators `simctl delete unavailable` removes. It used to add up
-        # every large file under CoreSimulator, installed simulators included,
-        # which nothing here deletes. `simctl` is only asked when the scan saw
-        # CoreSimulator at all, so a quick measure never runs it.
+        # Two rules, because they lose different things. `simuladores` empties
+        # CoreSimulator/Caches (measured as its own cache location), which
+        # Simulator rebuilds. `simuladores_no_disponibles` runs `simctl delete
+        # unavailable`: those simulators go with their data, for good, so it is
+        # 'permanente' and never pre-selected nor run by a background agent.
+        # Each promises only what its own command removes (it used to add up
+        # every large file under CoreSimulator, installed simulators included).
+        # `simctl` is only asked when the scan saw CoreSimulator at all, so a
+        # quick measure never runs it.
         caches_sim = str(Path(CACHE_SIMULADORES_USUARIO).expanduser())
         sim_caches = [l for l in self.cache_locations if l['path'] == caches_sim]
         vio_simuladores = sim_caches or any(
@@ -993,19 +1001,20 @@ class DiskAnalyzerCore:
         vaciar = comandos.borrar_contenido([caches_sim]) if sim_caches else ''
         espacio_caches = sum(l['size'] for l in sim_caches) if vaciar else 0
         espacio_no_disp = sum(self.get_directory_size(Path(d)) for d in no_disponibles)
-        pasos = (['xcrun simctl delete unavailable'] if no_disponibles else []) + ([vaciar] if vaciar else [])
-        if pasos and espacio_caches + espacio_no_disp > 100 * MB:
-            partes = []
-            if espacio_caches:
-                partes.append(f'{self.format_size(espacio_caches)} en cachés de simuladores')
-            if no_disponibles:
-                partes.append(f'{len(no_disponibles)} simuladores no disponibles '
-                              f'({self.format_size(espacio_no_disp)})')
+        if vaciar and espacio_caches > 100 * MB:
             recommendations.append({'id': 'simuladores', 'tier': 2, 'priority': 'Moderado', 'type': 'Cache de Simuladores',
-                'description': ', '.join(partes),
-                'space': espacio_caches + espacio_no_disp,
-                'command': ' ; '.join(pasos),
-                'efecto': 'irreversible' if no_disponibles else 'borra'})
+                'description': f'{self.format_size(espacio_caches)} en cachés de simuladores',
+                'space': espacio_caches,
+                'command': vaciar,
+                'efecto': 'borra'})
+        if no_disponibles and espacio_no_disp > 100 * MB:
+            recommendations.append({'id': 'simuladores_no_disponibles', 'tier': 2, 'priority': 'Moderado',
+                'type': 'Simuladores no disponibles',
+                'description': f'{len(no_disponibles)} simuladores cuyo runtime ya no está instalado; '
+                               'se borran con sus apps y sus datos',
+                'space': espacio_no_disp,
+                'command': 'xcrun simctl delete unavailable',
+                'efecto': 'irreversible'})
 
         old_downloads = [f for f in self.large_files if '/Downloads/' in f['path'] and f['age_days'] > 30]
         if old_downloads:
