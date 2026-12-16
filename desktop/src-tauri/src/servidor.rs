@@ -298,25 +298,52 @@ mod tests {
     use super::*;
     use std::net::TcpListener;
 
+    /// The tests below bind ports and release them. Run in parallel, one
+    /// test's `bind(0)` can be handed the port another has just proposed and
+    /// is about to take, the same small window `puerto_libre` documents: they
+    /// take turns instead.
+    static PUERTOS: Mutex<()> = Mutex::new(());
+
+    fn turno() -> std::sync::MutexGuard<'static, ()> {
+        PUERTOS.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     #[test]
     fn pide_un_puerto_libre_distinto_del_8000() {
+        let _turno = turno();
         let p = puerto_libre().expect("debería conseguir un puerto");
         assert_ne!(p, 8000, "el 8000 está muy disputado: Django, Rails, etc.");
         assert!(p >= 1024, "no se piden puertos privilegiados");
+        // Free means the server can take it. Without this, a `puerto_libre`
+        // that kept its listener alive (and so handed out a port it still
+        // held) passed.
+        TcpListener::bind(("127.0.0.1", p)).expect("propuso un puerto que no se puede atar");
     }
 
     #[test]
     fn dos_llamadas_no_devuelven_el_mismo_puerto_ocupado() {
-        let a = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let ocupado = a.local_addr().unwrap().port();
-        // Mientras `a` siga vivo, nadie debe proponer ese puerto.
-        for _ in 0..20 {
-            assert_ne!(puerto_libre().unwrap(), ocupado);
+        // The old version occupied a port of its own and checked it never
+        // came back: a `puerto_libre` returning a constant passed, since a
+        // random port is never that constant. Here each proposal is occupied
+        // in turn, so a constant (or any port still in use) is caught on the
+        // second round.
+        let _turno = turno();
+        let mut ocupados: Vec<TcpListener> = Vec::new();
+        for _ in 0..5 {
+            let p = puerto_libre().expect("debería conseguir un puerto");
+            assert!(
+                ocupados.iter().all(|l| l.local_addr().unwrap().port() != p),
+                "propuso el {p}, que sigue ocupado"
+            );
+            let l = TcpListener::bind(("127.0.0.1", p))
+                .expect("propuso un puerto que no se puede atar");
+            ocupados.push(l);
         }
     }
 
     #[test]
     fn no_reutiliza_un_servidor_ajeno_con_una_instancia_de_verdad_registrada() {
+        let _turno = turno();
         // Antes esta prueba construía `Servidor::new()` con `instancia: None`,
         // así que salía por el brazo `None => false` de `es_nuestra_instancia`
         // sin llegar nunca a mirar el pid -- vacua: pasaba igual aunque la

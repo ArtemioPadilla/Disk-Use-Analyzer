@@ -1,44 +1,62 @@
 """La CLI y la web tienen que ver las mismas recomendaciones.
 
-Hoy hay dos copias: `disk_analyzer_core.py:561` la usa la web y
-`disk_analyzer.py:888` la usan la CLI y la app de bandeja. La app de bandeja
-ejecuta `disk_analyzer.py`, así que la barra y la web pueden recomendar cosas
-distintas del mismo disco.
+Antes había dos copias: una en `disk_analyzer_core.py`, que usa la web, y otra
+en `disk_analyzer.py`, que usan la CLI y la app de bandeja. Desde la fusión, la
+CLI delega en el motor compartido; lo que puede divergir ahora es la
+delegación (qué estado del escaneo le pasa al motor y qué hace con lo que
+devuelve), y eso es lo que fijan los tests de paridad de abajo.
 
 Además, ninguna recomendación tiene identificador estable: `type` es una cadena
 de display en español y ya difiere entre copias ('Cache de Simuladores' contra
 'Cache de Simuladores iOS'). Sin `id` no se puede configurar nada.
 
-Los 12 IDs que produce `DiskAnalyzerCore.generate_recommendations()` hoy:
-logs, homebrew, vscode, npm, simuladores, descargas_antiguas, docker,
-cache_general, xcode_deriveddata, runtimes_simuladores, archivos_gigantes,
-maquinas_virtuales.
+Los IDs que produce `DiskAnalyzerCore.generate_recommendations()` están en
+`IDS_ESPERADOS`, y un test comprueba que son todos los que declara su código.
 
 Ronda de arreglo 1: `_preparar` original dejaba `large_files = []` y no
 poblaba `docker_stats`/`cache_locations` con nada realista, así que la
 "comparación completa" solo se verificó a mano en un script desechable que
 nunca quedó en el repositorio -- exactamente el hueco que este fixture
-cierra. El estado sintético de `_estado_sintetico()` dispara las 12 reglas
+cierra. El estado sintético de `_estado_sintetico()` dispara todas las reglas
 a la vez, así que la comparación deja de ser vacua en una máquina/runner sin
-cachés reales.
+cachés reales. (Decía disparar las 12 de entonces mientras el motor ya tenía
+`caches_de_apps`, `papelera` y luego `npx`: ninguna de las tres entraba.)
 """
+import inspect
+import re
 import os
 import sys
 from unittest.mock import patch
 
 sys.path.insert(0, '.')
+from analyzer import cache_types
 from disk_analyzer import DiskAnalyzer, MB, GB
 from disk_analyzer_core import DiskAnalyzerCore
 
 IDS_ESPERADOS = {
-    'logs', 'homebrew', 'vscode', 'npm', 'simuladores', 'descargas_antiguas',
-    'docker', 'cache_general', 'xcode_deriveddata', 'runtimes_simuladores',
-    'archivos_gigantes', 'maquinas_virtuales',
+    'logs', 'homebrew', 'vscode', 'npm', 'npx', 'papelera', 'simuladores',
+    'descargas_antiguas', 'docker', 'caches_de_apps', 'cache_general',
+    'xcode_deriveddata', 'runtimes_simuladores', 'archivos_gigantes',
+    'maquinas_virtuales',
 }
+
+# Not the default (10 MB), so a delegation that forgets to pass it shows up
+# as a different 'descargas_antiguas' command.
+MIN_SIZE_MB = 77
+
+
+def _ids_de_las_reglas_del_motor():
+    """Every rule id `generate_recommendations()` can emit, read from its code.
+
+    So a rule added to the engine without a case in `_estado_sintetico()`
+    fails here instead of going untested by every parity check below.
+    """
+    fuente = inspect.getsource(DiskAnalyzerCore.generate_recommendations)
+    return set(re.findall(r"'id': '([a-z_]+)'", fuente))
 
 
 def _estado_sintetico(home=None):
-    """Estado sintético diseñado para disparar las 12 reglas de nivel a la
+    """Estado sintético diseñado para disparar todas las reglas de nivel a la
     vez, sin depender de qué cachés existan de verdad en la máquina que
     corre el test. Devuelve (cache_locations, large_files, docker_stats).
 
@@ -48,7 +66,7 @@ def _estado_sintetico(home=None):
     home sintético cae bajo '/Users' (RUTAS_DE_DATOS_DE_USUARIO), su comando
     sale vacío por la verja de protection.puede_borrarse, y la recomendación
     entera desaparece -- exactamente lo que este fixture necesita evitar
-    para poder seguir dependiendo de las 12 reglas presentes a la vez. Sigue
+    para poder seguir dependiendo de todas las reglas presentes a la vez. Sigue
     aceptando un `home` explícito para quien quiera aislarse del $HOME real
     a propósito."""
     if home is None:
@@ -57,6 +75,9 @@ def _estado_sintetico(home=None):
         {'path': f'{home}/Library/Logs', 'size': 50 * MB, 'type': 'Logs del Sistema'},
         {'path': f'{home}/Library/Application Support/Code/Cache', 'size': 50 * MB, 'type': 'VS Code Cache'},
         {'path': f'{home}/.npm', 'size': 200 * MB, 'type': 'NPM Cache'},
+        {'path': f'{home}/.npm/_npx', 'size': 100 * MB, 'type': cache_types.NPM},
+        {'path': f'{home}/.Trash', 'size': 300 * MB, 'type': cache_types.TRASH},
+        {'path': f'{home}/Library/Caches', 'size': 1 * GB, 'type': cache_types.GENERAL},
         {'path': f'{home}/.cache/huggingface', 'size': 500 * MB, 'type': 'Cache General'},
         {'path': f'{home}/Library/Developer/Xcode/DerivedData', 'size': 500 * MB, 'type': 'Xcode Cache'},
         # Deliberadamente también incluye Archives, clasificado igual (XCODE)
@@ -88,27 +109,65 @@ def _preparar(obj, cache_locations, large_files=None, docker_stats=None):
 
 
 def test_las_dos_interfaces_recomiendan_lo_mismo():
-    """Estado sintético que dispara las 12 reglas, no un escaneo del disco
+    """Estado sintético que dispara todas las reglas, no un escaneo del disco
     real: así la aserción es la misma en cualquier máquina, tenga o no
     cachés reales.
+
+    Desde la fusión las dos clases corren el mismo código, así que comparar
+    solo id, nivel y comando era casi una tautología: pasaba aunque la CLI no
+    le pasara al motor su `min_size`, o aunque retocara lo que el motor
+    devuelve. Ahora se compara la recomendación entera, con un `min_size`
+    distinto del de por defecto.
 
     detect_smart_recommendations() se neutraliza aquí a propósito: es una
     fuente CLI-only, deliberadamente distinta entre interfaces (ver
     docstring del módulo y tests/test_efecto_recomendaciones.py), así que
-    compararla junto a las 12 reglas compartidas mezclaría dos contratos
+    compararla junto a las reglas compartidas mezclaría dos contratos
     distintos. Que la delegación siga llamándola de verdad está cubierto
     por test_la_delegacion_preserva_detect_smart_recommendations más abajo.
     """
     locs, files, docker = _estado_sintetico()
 
-    del_core = _preparar(DiskAnalyzerCore('.'), locs, files, docker)
+    del_core = _preparar(DiskAnalyzerCore('.', min_size_mb=MIN_SIZE_MB), locs, files, docker)
     with patch.object(DiskAnalyzer, 'detect_smart_recommendations', return_value=[]):
-        del_cli = _preparar(DiskAnalyzer('.'), locs, files, docker)
+        del_cli = _preparar(DiskAnalyzer('.', min_size_mb=MIN_SIZE_MB), locs, files, docker)
 
     assert {r['id'] for r in del_core} == IDS_ESPERADOS, sorted(r['id'] for r in del_core)
-    assert [r['id'] for r in del_core] == [r['id'] for r in del_cli]
-    assert [r['tier'] for r in del_core] == [r['tier'] for r in del_cli]
-    assert [r['command'] for r in del_core] == [r['command'] for r in del_cli]
+    assert del_cli == del_core
+
+
+def test_la_cli_no_tiene_reglas_propias():
+    """El contrato compartido: las reglas por niveles de la CLI son las del
+    motor, calculadas sobre el escaneo de la propia CLI.
+
+    Se sustituye el motor por uno que devuelve una recomendación centinela y
+    apunta con qué estado lo llamaron. Si la CLI volviera a tener una copia
+    de las reglas, la centinela no saldría; si dejara de pasar parte de su
+    escaneo, el motor lo vería distinto.
+    """
+    llamadas = []
+    centinela = {'id': 'centinela', 'tier': 1, 'space': 1, 'command': 'true'}
+
+    def motor_falso(self):
+        llamadas.append(self)
+        return [dict(centinela)]
+
+    locs, files, docker = _estado_sintetico()
+    cli = DiskAnalyzer('.', min_size_mb=MIN_SIZE_MB)
+    cli.cache_locations = locs
+    cli.large_files = files
+    cli.docker_stats = docker
+    with patch.object(DiskAnalyzerCore, 'generate_recommendations', motor_falso), \
+            patch.object(DiskAnalyzer, 'detect_smart_recommendations', return_value=[]):
+        recs = cli.generate_recommendations()
+
+    assert recs == [centinela]
+    assert len(llamadas) == 1, "la CLI tiene que preguntar al motor una sola vez"
+    motor = llamadas[0]
+    assert motor.cache_locations == locs
+    assert motor.large_files == files
+    assert motor.docker_stats == docker
+    assert motor.min_size == cli.min_size == MIN_SIZE_MB * MB
 
 
 def test_la_delegacion_preserva_detect_smart_recommendations():
@@ -150,7 +209,7 @@ def test_los_ids_no_se_repiten():
     assert len(ids) == len(set(ids)), f"ids duplicados: {ids}"
 
 
-def test_las_doce_reglas_disparan_con_el_estado_sintetico():
+def test_todas_las_reglas_disparan_con_el_estado_sintetico():
     """Fija la cobertura: si una regla deja de disparar (o una nueva no
     declara su id), este test lo nota aunque la máquina que lo corre no
     tenga ni un solo caché real -- a diferencia de los tests anteriores a
@@ -158,8 +217,18 @@ def test_las_doce_reglas_disparan_con_el_estado_sintetico():
     locs, files, docker = _estado_sintetico()
     core = DiskAnalyzerCore('.')
     recs = _preparar(core, locs, files, docker)
-    assert len(recs) == 12, f"se esperaban 12 recomendaciones, hubo {len(recs)}: {[r['id'] for r in recs]}"
+    assert len(recs) == len(IDS_ESPERADOS), (
+        f"se esperaban {len(IDS_ESPERADOS)} recomendaciones, hubo {len(recs)}: "
+        f"{[r['id'] for r in recs]}")
     assert {r['id'] for r in recs} == IDS_ESPERADOS
+
+
+def test_el_estado_sintetico_cubre_todas_las_reglas_del_motor():
+    """`IDS_ESPERADOS` no puede quedarse atrás del motor: antes decía "las
+    12 reglas" cuando el motor ya tenía 14, y las que faltaban (justo
+    `caches_de_apps` y `papelera`, las que borran) no las cubría ningún test
+    de paridad."""
+    assert _ids_de_las_reglas_del_motor() == IDS_ESPERADOS
 
 
 def _un_download_viejo():

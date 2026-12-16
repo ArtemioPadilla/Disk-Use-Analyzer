@@ -13,6 +13,7 @@ a producción y se reprodujeron:
 `shlex.quote` es biblioteca estándar, así que esto no rompe la promesa de que el
 motor no tiene dependencias.
 """
+import os
 import shlex
 from typing import List
 
@@ -41,7 +42,8 @@ def _utiles(paths: List[str]) -> List[str]:
     limpias = []
     for p in paths:
         p = (p or "").rstrip("/") if (p or "").rstrip("/") else (p or "")
-        if p.strip() in _PROHIBIDAS or not p.strip():
+        # normpath, so '///', '/..' or '/tmp/..' are caught as the '/' they are.
+        if not p.strip() or os.path.normpath(p.strip()) in _PROHIBIDAS:
             continue
         if not puede_borrarse(p):
             continue

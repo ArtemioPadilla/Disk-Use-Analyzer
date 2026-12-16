@@ -10,6 +10,9 @@ import os
 import subprocess
 import tempfile
 
+import pytest
+
+from analyzer import comandos
 from analyzer.comandos import borrar_contenido, borrar_rutas, escapar
 
 # Desde que comandos.py instala la verja de protection.puede_borrarse
@@ -156,17 +159,41 @@ def test_escapar_sobrevive_al_viaje_de_ida_y_vuelta():
         assert shlex.split(escapar(peligro)) == [peligro]
 
 
-def test_una_ruta_vacia_no_produce_comando():
+@pytest.fixture
+def verja_abierta(monkeypatch):
+    """The deletion gate as if it had a bug that let everything through.
+
+    `puede_borrarse` already rejects an empty path and `/`, so with the real
+    gate the two tests below passed even after removing comandos.py's own
+    check: they tested the gate, not the last-resort net they are named after.
+    """
+    monkeypatch.setattr(comandos, "puede_borrarse", lambda _ruta: True)
+
+
+@pytest.mark.parametrize("construir", [borrar_contenido, borrar_rutas])
+def test_una_ruta_vacia_no_produce_comando(construir, verja_abierta):
     """Una ruta vacía convertiría `rm -rf ''/*` en algo impredecible."""
-    assert borrar_contenido([]) == ""
-    assert borrar_contenido([""]) == ""
-    assert borrar_rutas(["   "]) == ""
+    assert construir([]) == ""
+    for vacia in ["", "   ", None]:
+        assert construir([vacia]) == "", f"{vacia!r} produjo un comando"
 
 
-def test_la_raiz_nunca_genera_comando():
-    """Salvaguarda de último recurso: nada construye un borrado de `/`."""
-    assert borrar_contenido(["/"]) == ""
-    assert borrar_rutas(["/"]) == ""
+@pytest.mark.parametrize("construir", [borrar_contenido, borrar_rutas])
+def test_la_raiz_nunca_genera_comando(construir, verja_abierta):
+    """Salvaguarda de último recurso: nada construye un borrado de `/`,
+    ni aunque la verja de protection.py fallara."""
+    # The last four used to slip through: the net only knew literal spellings
+    # of `/`, and only the gate stood between them and `rm -rf /..`.
+    for raiz in ["/", "//", "/.", "/./", " / ", "///", "/..", "/./.", "/tmp/.."]:
+        assert construir([raiz]) == "", f"{raiz!r} produjo un comando"
+
+
+def test_la_raiz_y_lo_vacio_tampoco_pasan_la_verja():
+    """Las dos capas, cada una por su lado: la verja real también los
+    rechaza, así que un fallo de una sola no basta para borrar `/`."""
+    for ruta in ["", "   ", "/", "//", "/.", "///", "/..", "/tmp/.."]:
+        assert borrar_contenido([ruta]) == ""
+        assert borrar_rutas([ruta]) == ""
 
 
 # -- Ronda de arreglo 1: tres sitios que el grep del brief no cazaba porque
@@ -249,10 +276,19 @@ def test_du_sh_otros_escapa_la_ruta_y_de_verdad_lista_el_contenido():
         assert commands, "no se generó comando para 'Otros' (fixture desalineado)"
         cmd = commands[0]["command"]
 
-        _ejecutar(cmd, cwd=box)
+        salida = subprocess.run(["/bin/sh", "-c", cmd], cwd=box,
+                                capture_output=True, text=True).stdout
 
         assert not os.path.exists(os.path.join(box, "pwned")), (
             "se ejecutó un comando arbitrario embebido en el nombre de la carpeta"
+        )
+        # The second half of the name: the glob has to stay OUTSIDE the
+        # quotes. Quoted with the path (`'dir/*'`), du gets a literal
+        # asterisk, lists nothing and the user sees an empty review; before,
+        # this test only checked that nothing was injected, so it passed
+        # with a command that lists nothing, or with no command at all.
+        assert os.path.join(peligroso, "a") in salida, (
+            f"el comando no listó el contenido de la carpeta: {cmd!r} -> {salida!r}"
         )
 
 
