@@ -25,7 +25,7 @@ const objeto = (o: Record<string, Esquema>): Esquema => ({ objeto: o });
 const uno = (...v: (string | number)[]): Esquema => ({ uno: v });
 
 const CONSECUENCIA = uno('regenera', 'redescarga', 'permanente');
-const PESTANA = uno('disco', 'actividad', 'memoria', 'cpu');
+const PESTANA = uno('disco', 'actividad', 'memoria', 'cpu', 'red', 'sistema');
 
 const ACCION = objeto({
   id: 'texto',
@@ -192,6 +192,37 @@ const ESTADO: Esquema = objeto({
       apps: nulo(lista(objeto({ id: 'texto', nombre: 'texto', porcentaje: 'numero' }))),
       historial: nulo(lista(PUNTO)),
       monitor: nulo('texto'),
+      gpu: nulo(
+        objeto({
+          gpus: lista(
+            objeto({
+              id: 'texto',
+              nombre: nulo('texto'),
+              uso: nulo('numero'),
+              renderizado: nulo('numero'),
+              teselado: nulo('numero'),
+              serie: lista(nulo('numero')),
+            }),
+          ),
+          vatios_gpu: nulo('numero'),
+          vatios_ane: nulo('numero'),
+        }),
+      ),
+    }),
+  ),
+  sensores: nulo(
+    objeto({
+      temperaturas: lista(
+        objeto({
+          grupo: uno('cpu', 'cpu_rendimiento', 'cpu_eficiencia', 'gpu', 'chip', 'ssd', 'bateria', 'otros'),
+          celsius: 'numero',
+          maxima: 'numero',
+          sensores: 'numero',
+        }),
+      ),
+      ventiladores: lista(
+        objeto({ numero: 'numero', rpm: nulo('numero'), minimo: nulo('numero'), maximo: nulo('numero') }),
+      ),
     }),
   ),
   pie: objeto({

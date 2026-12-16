@@ -24,6 +24,7 @@ pub mod dialogo;
 pub mod disk;
 pub mod estado;
 pub mod estado_panel;
+pub mod gpu;
 pub mod historial;
 pub mod iconos;
 pub mod item_actividad;
@@ -41,6 +42,7 @@ pub mod procesos;
 pub mod progreso;
 pub mod ram;
 pub mod reglas;
+pub mod sensores;
 pub mod servidor;
 pub mod smart;
 pub mod textos;
@@ -472,6 +474,8 @@ fn valores_etiqueta(uso: &DiskUsage, u: &Ultimas) -> plantilla::Valores {
             .filter(|m| m.desglose.total > 0)
             .map(|m| m.desglose.usada as f64 / m.desglose.total as f64 * 100.0),
         cpu_pct: u.cpu.as_ref().map(|c| c.total),
+        temp_c: u.sensores.as_ref().and_then(sensores::temperatura_cpu),
+        gpu_pct: u.gpu.as_ref().and_then(gpu::uso_maximo),
     }
 }
 
@@ -659,6 +663,10 @@ pub struct Muestreo {
     /// Keeps per-app disk use sampled with the panel closed, for "what grew"
     /// (D9).
     pub crecimiento: Arc<AtomicBool>,
+    /// The label shows `$temp` / `$gpu%`: their readers keep reading with
+    /// the panel closed (S5, S6).
+    pub etiqueta_temp: Arc<AtomicBool>,
+    pub etiqueta_gpu: Arc<AtomicBool>,
     planificador: Mutex<Option<Planificador>>,
 }
 
@@ -672,6 +680,8 @@ impl Muestreo {
         let demanda = Arc::new(Mutex::new(Demanda::default()));
         let intervalo = Arc::new(Mutex::new(muestreo::INTERVALO_DISCO));
         let crecimiento = Arc::new(AtomicBool::new(false));
+        let etiqueta_temp = Arc::new(AtomicBool::new(false));
+        let etiqueta_gpu = Arc::new(AtomicBool::new(false));
         let lectores: Vec<Box<dyn Lector>> = vec![
             Box::new(muestreo::LectorDisco {
                 leer: disk::read,
@@ -698,6 +708,9 @@ impl Muestreo {
             Box::new(ram::LectorMemoriaApps::nuevo()),
             Box::new(cpu::LectorCpu::nuevo()),
             Box::new(cpu::LectorCpuApps::nuevo()),
+            // S5, S6.
+            Box::new(sensores::LectorSensores::nuevo(Arc::clone(&etiqueta_temp))),
+            Box::new(gpu::LectorGpu::nuevo(Arc::clone(&etiqueta_gpu))),
         ];
         let planificador =
             Planificador::nuevo(lectores, Arc::clone(&pausado), Arc::clone(&demanda));
@@ -708,6 +721,8 @@ impl Muestreo {
             despertador: planificador.despertador(),
             intervalo,
             crecimiento,
+            etiqueta_temp,
+            etiqueta_gpu,
             planificador: Mutex::new(Some(planificador)),
         }
     }
@@ -886,16 +901,29 @@ fn estado_actual(app: &tauri::AppHandle) -> Option<EstadoPanel> {
                     &icono,
                 )
             });
-            let cpu = ultimas
-                .cpu
-                .as_ref()
-                .map(|t| cpu::cpu_panel(t, ultimas.cpu_apps.as_deref(), leido.cpu.clone(), &icono));
+            let cpu = ultimas.cpu.as_ref().map(|t| {
+                let mut p =
+                    cpu::cpu_panel(t, ultimas.cpu_apps.as_deref(), leido.cpu.clone(), &icono);
+                p.gpu = ultimas.gpu.as_ref().and_then(gpu::gpu_panel);
+                p
+            });
+            // S5: the SMART temperature (D5) covers the SSD when no live
+            // sensor does.
+            let sensores = ultimas.sensores.as_ref().map(|l| {
+                let smart = ultimas
+                    .salud
+                    .flatten()
+                    .and_then(|s| s.temperatura_c)
+                    .map(f64::from);
+                sensores::sensores_panel(l, smart)
+            });
             estado_panel::Extras {
                 dias_hasta_lleno: leido.tendencia.map(|t| t.dias),
                 historial: leido.panel,
                 actividad,
                 memoria,
                 cpu,
+                sensores,
                 volumenes,
                 salud: estado_panel::salud_de(&ultimas),
                 avisos: Some(estado_panel::id_panel(ID_REGLAS)),
@@ -1095,16 +1123,24 @@ fn poner_demanda_etiqueta(app: &tauri::AppHandle) {
     ) else {
         return;
     };
-    let si = {
+    let (si, temp, gpu) = {
         let a = pintor.ajustes.lock().unwrap();
-        a.actividad_en_barra || plantilla::usa_actividad(a.plantilla())
+        let p = a.plantilla();
+        (
+            a.actividad_en_barra || plantilla::usa_actividad(p),
+            plantilla::usa_temp(p),
+            plantilla::usa_gpu(p),
+        )
     };
-    let cambio = {
+    let mut cambio = {
         let mut d = muestreo.demanda.lock().unwrap();
         let cambio = d.etiqueta_actividad != si;
         d.etiqueta_actividad = si;
         cambio
     };
+    // S5, S6: `$temp` and `$gpu%` keep their readers going.
+    cambio |= muestreo.etiqueta_temp.swap(temp, Ordering::Relaxed) != temp;
+    cambio |= muestreo.etiqueta_gpu.swap(gpu, Ordering::Relaxed) != gpu;
     if cambio {
         muestreo.despertador.despertar();
     }
@@ -3004,6 +3040,13 @@ pub fn run() {
                                 Muestra::Cpu(t) => {
                                     historial.anotar(Metrica::Cpu, "", t.total);
                                     repintar_si(&pintor, &muestreo, plantilla::usa_otras);
+                                }
+                                // S5, S6: only the label may need them here.
+                                Muestra::Sensores(_) => {
+                                    repintar_si(&pintor, &muestreo, plantilla::usa_temp);
+                                }
+                                Muestra::Gpu(_) => {
+                                    repintar_si(&pintor, &muestreo, plantilla::usa_gpu);
                                 }
                                 Muestra::UsoDisco(u) => {
                                     let ventana = reglas::ventanas(evaluador.reglas())

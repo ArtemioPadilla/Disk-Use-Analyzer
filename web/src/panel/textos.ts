@@ -15,7 +15,7 @@ import {
   formatoTasa,
   formatoTotal,
 } from '../lib/format';
-import type { Consecuencia, Nivel, Pestana, Veredicto, VolumenPanel } from './tipos';
+import type { Consecuencia, GrupoTemperatura, Nivel, Pestana, Veredicto, VolumenPanel } from './tipos';
 
 export type Idioma = 'es' | 'en';
 
@@ -48,7 +48,14 @@ const es = {
 
   // Tabs
   secciones: 'Secciones',
-  pestana: { disco: 'Disco', actividad: 'Actividad', memoria: 'Memoria', cpu: 'CPU' } as Record<Pestana, string>,
+  pestana: {
+    disco: 'Disco',
+    actividad: 'Actividad',
+    memoria: 'Memoria',
+    cpu: 'CPU',
+    red: 'Red',
+    sistema: 'Sistema',
+  } as Record<Pestana, string>,
 
   // Rows and buttons
   nivel: {
@@ -167,6 +174,38 @@ const es = {
   appsQueMasConsumen: 'Apps que más consumen',
   appsQueMasProcesador: 'Apps que más procesador consumen',
 
+  // GPU (S6), in the Cpu tab
+  gpu: 'GPU',
+  gpuN: (n: number) => `GPU ${n}`,
+  usoGpuReciente: (nombre: string) => `Uso reciente de ${nombre}`,
+  renderizado: 'Renderizado',
+  teselado: 'Teselado',
+  consumoGpu: 'Consumo de la GPU',
+  neuralEngine: 'Neural Engine',
+  vatios: (w: string) => `${w} W`,
+
+  // Temperatures and fans (S5), in the Sistema tab
+  temperaturas: 'Temperaturas',
+  grupoTemperatura: {
+    cpu: 'CPU',
+    cpu_rendimiento: 'Núcleos de rendimiento',
+    cpu_eficiencia: 'Núcleos de eficiencia',
+    gpu: 'GPU',
+    chip: 'Chip',
+    ssd: 'SSD',
+    bateria: 'Batería',
+    otros: 'Otros',
+  } as Record<GrupoTemperatura, string>,
+  grados: (c: string) => `${c} °C`,
+  maximaDe: (c: string) => `máx. ${c}`,
+  temperaturaDe: (grupo: string, media: string, maxima: string) => `${grupo}: ${media}, la más alta ${maxima}`,
+  ventiladores: 'Ventiladores',
+  ventilador: 'Ventilador',
+  ventiladorN: (n: number) => `Ventilador ${n}`,
+  rpm: (n: string) => `${n} rpm`,
+  rangoRpm: (min: string, max: string) => `de ${min} a ${max} rpm`,
+  sinSensores: 'Este Mac no informa de sus temperaturas ni de sus ventiladores.',
+
   // Memoria
   presion: {
     normal: { texto: 'Normal', tono: 'ok' },
@@ -225,7 +264,7 @@ const en: Textos = {
   version: (v: string) => `Version ${v}`,
 
   secciones: 'Sections',
-  pestana: { disco: 'Disk', actividad: 'Activity', memoria: 'Memory', cpu: 'CPU' },
+  pestana: { disco: 'Disk', actividad: 'Activity', memoria: 'Memory', cpu: 'CPU', red: 'Network', sistema: 'System' },
 
   nivel: {
     ok: { texto: 'Good', tono: 'ok' },
@@ -339,6 +378,36 @@ const en: Textos = {
   cargaMedia: 'Load average',
   appsQueMasConsumen: 'Top apps',
   appsQueMasProcesador: 'Apps using the most processor',
+
+  gpu: 'GPU',
+  gpuN: (n: number) => `GPU ${n}`,
+  usoGpuReciente: (nombre: string) => `Recent ${nombre} usage`,
+  renderizado: 'Renderer',
+  teselado: 'Tiler',
+  consumoGpu: 'GPU power',
+  neuralEngine: 'Neural Engine',
+  vatios: (w: string) => `${w} W`,
+
+  temperaturas: 'Temperatures',
+  grupoTemperatura: {
+    cpu: 'CPU',
+    cpu_rendimiento: 'Performance cores',
+    cpu_eficiencia: 'Efficiency cores',
+    gpu: 'GPU',
+    chip: 'Chip',
+    ssd: 'SSD',
+    bateria: 'Battery',
+    otros: 'Other',
+  },
+  grados: (c: string) => `${c} °C`,
+  maximaDe: (c: string) => `max. ${c}`,
+  temperaturaDe: (grupo: string, media: string, maxima: string) => `${grupo}: ${media}, hottest ${maxima}`,
+  ventiladores: 'Fans',
+  ventilador: 'Fan',
+  ventiladorN: (n: number) => `Fan ${n}`,
+  rpm: (n: string) => `${n} rpm`,
+  rangoRpm: (min: string, max: string) => `${min} to ${max} rpm`,
+  sinSensores: 'This Mac does not report its temperatures or its fans.',
 
   presion: {
     normal: { texto: 'Normal', tono: 'ok' },

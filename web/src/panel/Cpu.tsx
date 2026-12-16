@@ -1,13 +1,15 @@
-// The Cpu tab (S2): load, its history, load averages and the busiest apps.
-// No cores, frequencies or temperatures (S5).
+// The Cpu tab (S2): load, its history, load averages and the busiest apps;
+// below them the GPU (S6). No cores or frequencies; temperatures live in the
+// Sistema tab (S5).
 
 import { accionDe } from './accion';
 import { Midiendo } from './Midiendo';
 import { useTextos, type Textos } from './textos';
-import type { CpuPanel } from './tipos';
+import type { CpuPanel, GpuPanel } from './tipos';
 import { AnilloPorcentaje } from './ui/Anillo';
 import { BotonAccion } from './ui/Boton';
 import { Cifra } from './ui/Cifra';
+import { FilaDetalle } from './ui/FilaDetalle';
 import { ListaApps } from './ui/ListaApps';
 import { Seccion } from './ui/Seccion';
 import { comoPuntos, Serie } from './ui/Serie';
@@ -17,6 +19,55 @@ function resumen(t: Textos, valores: Array<number | null>, que: string): string 
   const v = valores.filter((x): x is number => x !== null);
   if (!v.length) return `${que}: ${t.sinDatos}`;
   return t.entre(que, pct(Math.min(...v)), pct(Math.max(...v)));
+}
+
+/** S6: each GPU's use with its last two minutes, then the power figures. */
+export function SeccionGpu({ gpu }: { gpu: GpuPanel }) {
+  const t = useTextos();
+  const pct = (n: number) => t.pct(n, n > 0 && n < 10 ? 1 : 0);
+  const vatios = (w: number) => t.vatios(t.numero(w, w < 10 ? 1 : 0));
+  const varias = gpu.gpus.length > 1;
+  return (
+    <Seccion titulo={t.gpu}>
+      {gpu.gpus.map((g, i) => {
+        const nombre = g.nombre ?? (varias ? t.gpuN(i + 1) : t.gpu);
+        const partes = [
+          [t.renderizado, g.renderizado],
+          [t.teselado, g.teselado],
+        ].filter((x): x is [string, number] => x[1] !== null);
+        return (
+          <div key={g.id} className="gpu">
+            <div className="detalles">
+              <FilaDetalle nombre={nombre} valor={g.uso === null ? '—' : pct(g.uso)} />
+            </div>
+            {g.serie.some((v) => v !== null) && (
+              <div className="hero-mini">
+                <Serie
+                  capas={[{ nombre: t.uso, puntos: comoPuntos(g.serie), color: 'var(--cpu)', area: true }]}
+                  vMax={100}
+                  alto={36}
+                  etiqueta={resumen(t, g.serie, t.usoGpuReciente(nombre))}
+                />
+              </div>
+            )}
+            {partes.length > 0 && (
+              <div className="detalles">
+                {partes.map(([n, v]) => (
+                  <FilaDetalle key={n} nombre={n} valor={pct(v)} />
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {(gpu.vatios_gpu !== null || gpu.vatios_ane !== null) && (
+        <div className="detalles">
+          {gpu.vatios_gpu !== null && <FilaDetalle nombre={t.consumoGpu} valor={vatios(gpu.vatios_gpu)} />}
+          {gpu.vatios_ane !== null && <FilaDetalle nombre={t.neuralEngine} valor={vatios(gpu.vatios_ane)} />}
+        </div>
+      )}
+    </Seccion>
+  );
 }
 
 export function Cpu({ cpu }: { cpu: CpuPanel | null }) {
@@ -86,6 +137,8 @@ export function Cpu({ cpu }: { cpu: CpuPanel | null }) {
           />
         )}
       </Seccion>
+
+      {c.gpu && <SeccionGpu gpu={c.gpu} />}
 
       {c.monitor && (
         <div className="acciones-centro">

@@ -253,6 +253,8 @@ pub fn cpu_panel(
         }),
         historial,
         monitor: Some(crate::estado_panel::id_panel(&crate::monitor::id("cpu"))),
+        // Filled by the caller from the GPU reader (S6, `gpu::gpu_panel`).
+        gpu: None,
     }
 }
 

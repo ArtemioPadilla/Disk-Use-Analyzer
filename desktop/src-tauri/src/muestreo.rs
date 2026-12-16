@@ -26,6 +26,8 @@ pub enum Pestana {
     Actividad,
     Memoria,
     Cpu,
+    Red,
+    Sistema,
 }
 
 /// What is on screen right now.
@@ -71,6 +73,10 @@ pub enum Muestra {
     Cpu(crate::cpu::CpuTotales),
     /// The apps using the most CPU, % of one core (only with the CPU tab open).
     CpuApps(Vec<(crate::procesos::AppDe, f64)>),
+    /// Temperatures and fans (only with the Sistema tab open, or `$temp`).
+    Sensores(crate::sensores::LecturaSensores),
+    /// GPU use and power (only with the CPU tab open, or `$gpu%`).
+    Gpu(crate::gpu::GpuTotales),
 }
 
 pub trait Lector: Send {
@@ -257,6 +263,8 @@ pub struct Ultimas {
     pub memoria_apps: Option<Vec<(crate::procesos::AppDe, u64)>>,
     pub cpu: Option<crate::cpu::CpuTotales>,
     pub cpu_apps: Option<Vec<(crate::procesos::AppDe, f64)>>,
+    pub sensores: Option<crate::sensores::LecturaSensores>,
+    pub gpu: Option<crate::gpu::GpuTotales>,
 }
 
 impl Ultimas {
@@ -273,6 +281,8 @@ impl Ultimas {
             Muestra::MemoriaApps(a) => self.memoria_apps = Some(a.clone()),
             Muestra::Cpu(c) => self.cpu = Some(c.clone()),
             Muestra::CpuApps(a) => self.cpu_apps = Some(a.clone()),
+            Muestra::Sensores(l) => self.sensores = Some(l.clone()),
+            Muestra::Gpu(g) => self.gpu = Some(g.clone()),
         }
     }
 }

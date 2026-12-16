@@ -615,6 +615,9 @@ const EN: &[(&str, &str)] = &[
         "No se pudo descargar o instalar. Sigues con la versión que tenías.\n\n{}",
         "Could not download or install. You still have the version you had.\n\n{}",
     ),
+    // S5 and S6: temperatures, fans and GPU (the bar template's help).
+    ("temperatura de la CPU", "CPU temperature"),
+    ("uso de la GPU", "GPU use"),
 ];
 
 #[cfg(test)]

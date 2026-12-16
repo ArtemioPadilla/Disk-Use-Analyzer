@@ -12,7 +12,7 @@
 // - `null` means "could not measure", never zero.
 // - Sections of later stories are `null` until the app measures them.
 
-export type Pestana = 'disco' | 'actividad' | 'memoria' | 'cpu';
+export type Pestana = 'disco' | 'actividad' | 'memoria' | 'cpu' | 'red' | 'sistema';
 export type Nivel = 'ok' | 'aviso' | 'critico';
 export type Consecuencia = 'regenera' | 'redescarga' | 'permanente';
 
@@ -225,6 +225,62 @@ export interface CpuPanel {
   apps: AppCpu[] | null;
   historial: Punto[] | null;
   monitor: string | null;
+  /** S6: the GPU section. `null` until read, or on a Mac without a GPU to show. */
+  gpu: GpuPanel | null;
+}
+
+/** S6: one GPU. `id` is opaque (a list key). Percentages 0–100. */
+export interface GpuFilaPanel {
+  id: string;
+  /** The model as the Mac names it; `null` when it did not say. */
+  nombre: string | null;
+  uso: number | null;
+  /** Apple Silicon only. */
+  renderizado: number | null;
+  teselado: number | null;
+  /** The last two minutes, oldest first; `null` = gap. */
+  serie: Array<number | null>;
+}
+
+export interface GpuPanel {
+  gpus: GpuFilaPanel[];
+  /** Watts, Apple Silicon only. `null` = not measured (never 0 for unknown). */
+  vatios_gpu: number | null;
+  /** Neural Engine watts, Apple Silicon only. */
+  vatios_ane: number | null;
+}
+
+/** S5: what a group of temperature sensors measures. */
+export type GrupoTemperatura =
+  | 'cpu'
+  | 'cpu_rendimiento'
+  | 'cpu_eficiencia'
+  | 'gpu'
+  | 'chip'
+  | 'ssd'
+  | 'bateria'
+  | 'otros';
+
+/** S5: a group's average and hottest sensor, °C. */
+export interface TemperaturaPanel {
+  grupo: GrupoTemperatura;
+  celsius: number;
+  maxima: number;
+  sensores: number;
+}
+
+/** S5: a fan, numbered from 1. rpm; `null` where the Mac did not say. */
+export interface VentiladorPanel {
+  numero: number;
+  rpm: number | null;
+  minimo: number | null;
+  maximo: number | null;
+}
+
+/** S5: the Sistema tab's temperatures and fans. Both empty: this Mac reports neither. */
+export interface SensoresPanel {
+  temperaturas: TemperaturaPanel[];
+  ventiladores: VentiladorPanel[];
 }
 
 export interface PiePanel {
@@ -268,6 +324,8 @@ export interface EstadoPanel {
   historial: HistorialPanel | null;
   memoria: MemoriaPanel | null;
   cpu: CpuPanel | null;
+  /** S5: `null` until the Sistema tab (or `$temp`) has read them once. */
+  sensores: SensoresPanel | null;
   pie: PiePanel;
   /** The welcome replaces the tabs the first time (B9). */
   primera_vez: PrimeraVezPanel | null;

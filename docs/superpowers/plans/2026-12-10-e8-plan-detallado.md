@@ -1695,7 +1695,9 @@ pestaña o sección del panel.
 | S3 | Red: subida, bajada, IP local, latencia | `getifaddrs` y `sysctl NET_RT_IFLIST2`; interfaz primaria con `SCDynamicStore`. IP pública solo si E8.c lo permite. SSID con CoreWLAN, que pide Ubicación: apagado por defecto | E8.c |
 | S4 | Batería | `IOPSCopyPowerSourcesInfo` (en `objc2-io-kit`, feature `ps`) y `AppleSmartBattery`: ciclos, capacidad de diseño y máxima, temperatura, adaptador | — |
 | S5 | Temperaturas | Apple Silicon: `IOHIDEventSystemClient` (API privada). Intel: SMC. La del SSD ya la da D5 | API privada |
+| | **S5 implementado** (`sensores.rs`, `Sensores.tsx`, sección de la pestaña Sistema; `$temp` en la barra) | Grupos CPU (núcleos de rendimiento y eficiencia), GPU, chip, SSD (la SMART de D5 si no hay sensor vivo), batería, otros; ventiladores del SMC (rpm, mín., máx.), solo lectura. Las funciones privadas se buscan con `dlsym`: si faltan, no hay lectura | **Falta un Mac:** que los grupos cuadren con Stats en Apple Silicon M1–M4 y en Intel; ventiladores en un portátil con ventilador y en uno sin él |
 | S6 | GPU, ANE, FPS | `IOAccelerator` › `PerformanceStatistics`; ANE y FPS con IOReport (privada) | API privada |
+| | **S6 implementado** (`gpu.rs`, sección GPU de la pestaña CPU; `$gpu%` en la barra) | Uso por acelerador con su serie de 2 min, renderizado y teselado; vatios de GPU y ANE por IOReport solo en Apple Silicon. FPS fuera: no hay API estable | **Falta un Mac:** uso frente a Monitor de Actividad › GPU; vatios frente a `powermetrics`; Intel con gráfica dedicada (dos filas) |
 | S7 | Batería de Bluetooth | IOBluetooth y `system_profiler` (lento, en caché); pide permiso de Bluetooth | Permiso TCC |
 | B12 | Widget de escritorio | Extensión WidgetKit en Swift; la app escribe `widget.json` en un App Group | **R5** |
 
