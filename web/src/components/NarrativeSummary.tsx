@@ -3,16 +3,20 @@ import { on } from '../lib/events';
 import { formatBytes } from '../lib/format';
 import { idioma, t } from '../lib/i18n';
 import type { SessionResults } from '../lib/api';
+import { recuperable } from '../lib/limpieza';
 
 export default function NarrativeSummary() {
   const [summary, setSummary] = useState<any>(null);
   const [topItems, setTopItems] = useState<{name: string; size: number}[]>([]);
+  // What the review sheet would offer: not what only lists.
+  const [libre, setLibre] = useState(0);
 
   useEffect(() => {
     const off = on('analysis:completed', (data: SessionResults) => {
       const report = data.results?.[0]?.report;
       if (!report) return;
       setSummary(report.summary);
+      setLibre(recuperable(data) ?? 0);
 
       // Find top 3 space consumers from recommendations + cache locations
       const items: {name: string; size: number}[] = [];
@@ -60,8 +64,8 @@ export default function NarrativeSummary() {
           ? t('narrativa.lleno', { pct: usedPct })
           : t('narrativa.analizado', { cifra: formatBytes(summary.total_size) })
         }
-        {summary.recoverable_space > 0 && (
-          <span>{t('narrativa.recuperable', { cifra: formatBytes(summary.recoverable_space) })}</span>
+        {libre > 0 && (
+          <span>{t('narrativa.recuperable', { cifra: formatBytes(libre) })}</span>
         )}
       </div>
 

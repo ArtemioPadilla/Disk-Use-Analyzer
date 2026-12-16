@@ -3,6 +3,8 @@ import { api, type SystemInfo, type SessionResults } from '../lib/api';
 import { formatBytes } from '../lib/format';
 import { on } from '../lib/events';
 import { idioma, t } from '../lib/i18n';
+import { recuperable } from '../lib/limpieza';
+import type { LimpiezaCompletada } from '../hooks/useCleanupRunner';
 
 export default function StatsCards() {
   const [sysInfo, setSysInfo] = useState<SystemInfo | null>(null);
@@ -12,7 +14,8 @@ export default function StatsCards() {
   useEffect(() => {
     api.getSystemInfo().then(setSysInfo).catch(console.error);
     const off = on('analysis:completed', (data: SessionResults) => setResults(data));
-    const offCleanup = on('cleanup:completed', (data: any) => {
+    const offCleanup = on('cleanup:completed', (data: LimpiezaCompletada) => {
+      // Measured on disk; null (not measured) shows nothing.
       const freed = data.space || 0;
       setDelta({ freed, show: true });
       // Re-fetch after a brief delay so the animation is visible
@@ -27,6 +30,8 @@ export default function StatsCards() {
 
   const disk = sysInfo?.disk_usage;
   const summary = results?.results?.[0]?.report?.summary;
+  // What the review sheet would offer, not the engine's recoverable_space.
+  const total = recuperable(results);
 
   const cards = [
     {
@@ -36,7 +41,7 @@ export default function StatsCards() {
     },
     {
       label: t('stats.recuperable'),
-      value: summary ? formatBytes(summary.recoverable_space) : '—',
+      value: total !== null ? formatBytes(total) : '—',
       sub: summary ? t('stats.archivosGrandes', { n: summary.large_files_count }) : t('stats.haceFaltaAnalisis'),
       color: 'var(--success)',
     },

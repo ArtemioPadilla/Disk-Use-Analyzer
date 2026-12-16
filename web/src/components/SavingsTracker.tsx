@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { on } from '../lib/events';
 import { formatBytes } from '../lib/format';
 import { t } from '../lib/i18n';
+import type { LimpiezaCompletada } from '../hooks/useCleanupRunner';
 
 interface SavingsData {
   lifetime: number;
@@ -49,7 +50,9 @@ export default function SavingsTracker() {
   const [savings, setSavings] = useState<SavingsData>(loadSavings);
 
   useEffect(() => {
-    const off = on('cleanup:completed', (data: any) => {
+    const off = on('cleanup:completed', (data: LimpiezaCompletada) => {
+      // Only what was measured on disk; a cleanup that could not be measured
+      // (space: null) adds nothing.
       const freed = data.space || 0;
       if (freed <= 0) return;
 

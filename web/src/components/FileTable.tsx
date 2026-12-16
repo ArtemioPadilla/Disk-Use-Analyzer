@@ -4,7 +4,7 @@ import { on, emit } from '../lib/events';
 import { api, type LargeFile, type SessionResults } from '../lib/api';
 import { authHeaders } from '../lib/auth';
 import { formatBytes, formatAge, describePath } from '../lib/format';
-import { getCategory } from '../lib/categories';
+import { getCategory, nombreCategoria } from '../lib/categories';
 import { idioma, t } from '../lib/i18n';
 
 type SortKey = 'size' | 'age_days' | 'path';
@@ -178,7 +178,7 @@ export default function FileTable() {
                   border: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between',
                   listStyle: 'none',
                 }}>
-                  <span>{t('archivos.enGrupo', { categoria: category, n: catFiles.length })}</span>
+                  <span>{t('archivos.enGrupo', { categoria: nombreCategoria(category), n: catFiles.length })}</span>
                   <span style={{ color: 'var(--primary)' }}>{formatBytes(totalSize)}</span>
                 </summary>
                 <div style={{ padding: '0.25rem 0' }}>

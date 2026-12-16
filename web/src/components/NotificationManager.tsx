@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { on } from '../lib/events';
 import { formatBytes } from '../lib/format';
 import { idioma, t } from '../lib/i18n';
+import { recuperable } from '../lib/limpieza';
 
 export default function NotificationManager() {
   const permissionRef = useRef<NotificationPermission>('default');
@@ -24,7 +25,7 @@ export default function NotificationManager() {
       on('analysis:completed', (data: any) => {
         if ('Notification' in window && permissionRef.current === 'granted') {
           const summary = data.results?.[0]?.report?.summary;
-          const recoverable = summary?.recoverable_space;
+          const recoverable = recuperable(data);
           const files = summary?.files_scanned;
 
           new Notification(t('aviso.completo'), {
