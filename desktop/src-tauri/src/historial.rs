@@ -51,6 +51,13 @@ pub enum Metrica {
     Memoria,
     Presion,
     Cpu,
+    /// Battery charge, 0–100. Never written on a Mac without a battery.
+    Bateria,
+    /// The CPU's temperature in °C, the bar's `$temp`.
+    Temperatura,
+    /// Network rates over every counted interface, bytes per second.
+    Bajada,
+    Subida,
 }
 
 impl Metrica {
@@ -64,6 +71,10 @@ impl Metrica {
             Metrica::Memoria => "memoria",
             Metrica::Presion => "presion",
             Metrica::Cpu => "cpu",
+            Metrica::Bateria => "bateria",
+            Metrica::Temperatura => "temperatura",
+            Metrica::Bajada => "bajada",
+            Metrica::Subida => "subida",
         }
     }
 }
@@ -810,6 +821,59 @@ mod tests {
         drop(Connection::open(&ruta).unwrap());
         let b = Base::abrir(&ruta).unwrap();
         assert_eq!(b.version().unwrap(), VERSION_ESQUEMA);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn las_metricas_nuevas_caben_en_un_fichero_de_antes_sin_tocar_lo_grabado() {
+        // A file recorded by the previous build: version 1, free space only.
+        let d = dir_temporal("nuevas");
+        let ruta = d.join(FICHERO);
+        {
+            let mut b = Base::abrir(&ruta).unwrap();
+            valores(&mut b, Metrica::Libre, &[(T0, 10.0), (T0 + 60, 20.0)]);
+        }
+        let mut b = Base::abrir(&ruta).unwrap();
+        assert_eq!(b.version().unwrap(), 1, "no schema change, no migration");
+        valores(&mut b, Metrica::Bateria, &[(T0 + 120, 80.0)]);
+        valores(
+            &mut b,
+            Metrica::Temperatura,
+            &[(T0 + 120, 45.0), (T0 + 130, 47.0)],
+        );
+        valores(&mut b, Metrica::Bajada, &[(T0 + 120, 1e6)]);
+        valores(&mut b, Metrica::Subida, &[(T0 + 120, 2e5)]);
+        let libre = b.serie(Metrica::Libre, "", T0, T0 + 600).unwrap();
+        assert_eq!(
+            libre.iter().map(|p| p.v).collect::<Vec<_>>(),
+            vec![Some(10.0), Some(20.0)]
+        );
+        let temp = b.serie(Metrica::Temperatura, "", T0, T0 + 600).unwrap();
+        assert_eq!(temp.len(), 1);
+        assert_eq!(temp[0].v, Some(46.0));
+        assert_eq!((temp[0].minimo, temp[0].maximo), (45.0, 47.0));
+        for m in [Metrica::Bateria, Metrica::Bajada, Metrica::Subida] {
+            assert_eq!(b.serie(m, "", T0, T0 + 600).unwrap().len(), 1, "{m:?}");
+        }
+        let claves: std::collections::HashSet<_> = [
+            Metrica::Libre,
+            Metrica::Purgable,
+            Metrica::Swap,
+            Metrica::Lectura,
+            Metrica::Escritura,
+            Metrica::Memoria,
+            Metrica::Presion,
+            Metrica::Cpu,
+            Metrica::Bateria,
+            Metrica::Temperatura,
+            Metrica::Bajada,
+            Metrica::Subida,
+        ]
+        .iter()
+        .map(|m| m.clave())
+        .collect();
+        assert_eq!(claves.len(), 12, "every metric has its own key");
+        drop(b);
         let _ = std::fs::remove_dir_all(&d);
     }
 

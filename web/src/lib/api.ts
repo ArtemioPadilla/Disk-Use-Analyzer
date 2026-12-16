@@ -168,7 +168,9 @@ export class ApiError extends Error {
 
 /** The closed list of recorded metrics (`analyzer/historial.py`). */
 export type MetricaMonitor =
-  | 'libre' | 'purgable' | 'swap' | 'lectura' | 'escritura' | 'memoria' | 'presion' | 'cpu';
+  | 'libre' | 'purgable' | 'swap' | 'lectura' | 'escritura' | 'memoria' | 'presion' | 'cpu'
+  /** Battery charge (%), CPU temperature (°C), network rates (bytes/s). */
+  | 'bateria' | 'temperatura' | 'bajada' | 'subida';
 export type RangoMonitor = '24h' | '7d' | '30d';
 
 /** One bucket: its start (unix seconds) and mean. `v: null` is a gap — the
@@ -374,7 +376,9 @@ export type MetricaSimple =
   | 'swap_gb_mayor_que'
   | 'presion_al_menos'
   | 'salud_disco'
-  | 'lleno_en_dias_menor_que';
+  | 'lleno_en_dias_menor_que'
+  /** Battery charge below the threshold, only while it discharges. */
+  | 'bateria_pct_menor_que';
 
 export type MetricaRegla = MetricaSimple | { crecimiento: { minutos: number } };
 

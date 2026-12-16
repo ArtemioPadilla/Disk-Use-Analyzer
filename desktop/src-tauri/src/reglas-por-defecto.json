@@ -37,6 +37,28 @@
       "tipo": "notificacion",
       "critica": false,
       "activa": true
+    },
+    {
+      "id": "bateria-baja",
+      "metrica": "bateria_pct_menor_que",
+      "volumen": null,
+      "umbral": 20.0,
+      "histeresis": 5.0,
+      "durante_s": 0,
+      "tipo": "notificacion",
+      "critica": false,
+      "activa": false
+    },
+    {
+      "id": "bateria-critica",
+      "metrica": "bateria_pct_menor_que",
+      "volumen": null,
+      "umbral": 10.0,
+      "histeresis": 5.0,
+      "durante_s": 0,
+      "tipo": "notificacion",
+      "critica": true,
+      "activa": false
     }
   ]
 }

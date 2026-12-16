@@ -536,6 +536,13 @@ const EN: &[(&str, &str)] = &[
         "Something is writing a lot: the panel shows which app is using the disk.",
     ),
     ("Al ritmo actual, el disco se llena en {}", "At this pace, the disk fills up in {}"),
+    ("Batería muy baja: {} %", "Battery very low: {} %"),
+    ("Batería baja: {} %", "Low battery: {} %"),
+    (
+        "Conecta el Mac a la corriente: entrará en reposo cuando se agote.",
+        "Plug the Mac in: it will go to sleep when the battery runs out.",
+    ),
+    ("Conecta el Mac a la corriente pronto.", "Plug the Mac in soon."),
     (
         " El swap ocupa {} GB y lo retiene {}: cerrar o reiniciar esa app lo libera.",
         " Swap takes {} GB and {} is holding it: quitting or restarting that app frees it.",

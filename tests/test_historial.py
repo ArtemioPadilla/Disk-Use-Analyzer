@@ -233,7 +233,38 @@ def test_un_rango_desconocido_es_un_error(ruta, escritor):
 def test_la_lista_de_metricas_es_la_de_la_app():
     assert set(historial.METRICAS) == {
         "libre", "purgable", "swap", "lectura", "escritura", "memoria", "presion", "cpu",
+        "bateria", "temperatura", "bajada", "subida",
     }
+    # And exactly the keys `Metrica::clave` writes in historial.rs.
+    import re
+    rust = (RAIZ / "desktop" / "src-tauri" / "src" / "historial.rs").read_text()
+    claves = set(re.findall(r'Metrica::\w+ => "(\w+)"', rust))
+    assert claves == set(historial.METRICAS)
+
+
+# --- Battery, temperature and network --------------------------------------
+
+@pytest.mark.parametrize("metrica,valor", [
+    ("bateria", 64.0), ("temperatura", 48.5), ("bajada", 2.5e6), ("subida", 3.0e5),
+])
+def test_las_series_nuevas_se_leen_con_sus_huecos(ruta, escritor, metrica, valor):
+    # Two runs with a sleep between them, plus another metric that must not leak in.
+    for t in (AHORA - 3 * H, AHORA - 3 * H + 60, AHORA - 60):
+        _cubo(escritor, t, [valor], metrica=metrica)
+    _cubo(escritor, AHORA - 2 * H, [1.0], metrica="cpu")
+    escritor.commit()
+    serie = _leer(ruta, metrica)
+    assert serie["metrica"] == metrica
+    assert _valores(serie["puntos"]) == [valor, valor, None, valor]
+
+
+def test_un_mac_sin_bateria_da_una_serie_vacia_y_no_ceros(ruta, escritor):
+    # What an existing file looks like on a desktop: other metrics, no battery.
+    for t in (AHORA - 2 * H, AHORA - 60):
+        _cubo(escritor, t, [100.0])
+    escritor.commit()
+    for rango in ("24h", "7d", "30d"):
+        assert _leer(ruta, "bateria", rango)["puntos"] == []
 
 
 # --- Eventos ---------------------------------------------------------------
@@ -370,6 +401,23 @@ def test_camino_feliz(con_historial, cliente):
 
     r7 = cliente.get(URL, params={"metrica": "libre", "rango": "7d"})
     assert r7.status_code == 200 and r7.json()["ancho"] == 600
+
+
+def test_el_endpoint_sirve_bateria_temperatura_y_red(monkeypatch, cliente, ruta, escritor):
+    ahora = int(time.time()) // 600 * 600
+    for t in (ahora - 3 * H, ahora - 60):
+        _cubo(escritor, t, [55.0, 57.0], metrica="temperatura")
+        _cubo(escritor, t, [1000.0, 3000.0], metrica="bajada")
+    escritor.commit()
+    monkeypatch.setenv(disk_analyzer_web.HISTORIAL_ENV, str(ruta))
+    r = cliente.get(URL, params={"metrica": "temperatura"})
+    assert r.status_code == 200
+    assert [p["v"] for p in r.json()["puntos"]] == [56.0, None, 56.0]
+    assert [p["v"] for p in cliente.get(URL, params={"metrica": "bajada"}).json()["puntos"]] == [
+        2000.0, None, 2000.0]
+    for vacia in ("bateria", "subida"):
+        r = cliente.get(URL, params={"metrica": vacia, "rango": "7d"})
+        assert r.status_code == 200 and r.json()["puntos"] == []
 
 
 def test_el_servidor_no_puede_escribir_por_su_conexion(monkeypatch, con_historial, cliente, escritor):
