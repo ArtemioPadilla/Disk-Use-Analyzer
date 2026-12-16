@@ -27,7 +27,12 @@ Only `regenera` is pre-selected. A report without `efecto` (made before the
 deletion gate) offers nothing to run. The runner credits savings by measuring
 free disk space before and after — `rm -f` returns 0 whether it deleted
 everything or nothing — and every "freed" figure shows that measurement, never
-the estimate. Auth
+the estimate: if the measurement fails or times out the result is "sin medir"
+(`space: null`), and the runner never even receives the estimate. `solo_lista`
+rules link to `/files` filtered (`enlaceRevision`), and every "recoverable" total
+in the web comes from `recuperable()` in `lib/limpieza.ts`; the engine's
+`cache_size`/`recoverable_space` come from `cifras_de_lo_ofrecido()`, the same
+criterion. Auth
 is on by default: the server prints a link with a one-time token
 (`http://localhost:8000/?token=...`) on startup, the frontend stores it in
 `sessionStorage` and strips it from the URL, and a new token is minted on every
@@ -59,10 +64,21 @@ places that delete:
   runs.
 
 `/api/files/delete` deliberately still uses `is_protected_path`: it is a
-single file the user picked, and on macOS it moves to the Finder trash.
+single file the user picked, and on macOS it moves to the Finder trash. The HTML
+report's duplicates script is the other exception: it deletes the user's own
+files without `puede_borrarse`, each line guarded by `comandos.borrar_duplicado`
+(a `cmp` against the kept copy when the script runs). The report's other `rm`
+commands (`delete_cmd`, the CLI's suggestions) go through `comandos.borrar_fichero`
+and the gate, so they only exist for files inside a known cache.
+
+The gate is a whitelist that ends in "no". It refuses a path with an unexpanded
+`~`; `comandos.py` expands `~` before asking, so what the gate approves is what
+runs.
 
 The gate has a second axis for what projects rebuild, which lives in arbitrary
-folders: `protection.py::es_artefacto`. `node_modules` passes by name alone. The
+folders: `protection.py::es_artefacto`, which only counts inside the home's
+project folders (not `~/Library`, not hidden top-level folders): where the
+Projects inventory looks. There `node_modules` passes by name alone. The
 others need evidence beside the name: `target` needs a `Cargo.toml`, `.next` a
 `package.json`, `.venv`/`venv` a `pyvenv.cfg` inside. `dist` and `build` stay out on
 purpose, because nothing tells them from the user's data. There is one exception to
@@ -227,7 +243,7 @@ The project has three interfaces: CLI, GUI, and Web.
 
 ### Web Interface (Astro + React + FastAPI)
 - **`disk_analyzer_web.py`** - FastAPI backend: REST API, WebSocket progress streaming, terminal PTY endpoints, serves the Astro build from `web/dist/`
-- **`analyzer/historial.py`** - reads the menu-bar app's `historial.sqlite` read-only (`mode=ro` + `query_only`) for `GET /api/monitor/series?metrica=&rango=24h|7d|30d&volumen=`. Enabled only with `--historial <ruta>` (the app passes it); without it the endpoint answers 404. Missing buckets are sleep: they come back as `v: null` gap markers, never zeros, and the `/monitor` page keeps them as gaps
+- **`analyzer/historial.py`** - reads the menu-bar app's `historial.sqlite` read-only (`mode=ro` + `query_only`) for `GET /api/monitor/series?metrica=&rango=24h|7d|30d&volumen=`. Metrics: disk, memory and CPU, plus battery, CPU temperature and network down/up (recorded once a minute while history is on, only what was measured). Enabled only with `--historial <ruta>` (the app passes it); without it the endpoint answers 404. Missing buckets are sleep: they come back as `v: null` gap markers, never zeros, and the `/monitor` page keeps them as gaps
 - **`disk_analyzer_core.py`** - Shared analysis engine used by the web backend
 - **`pty_manager.py`** - Manages pseudo-terminal sessions for the floating terminal feature (spawns shells via `pty.openpty()`, streams I/O over WebSocket)
 - **`web/`** - Astro 4 + React 18 frontend with islands architecture:
@@ -261,7 +277,8 @@ The project has three interfaces: CLI, GUI, and Web.
     volume, its submenu), `actividad.rs` (read/write rates per physical disk),
     `procesos.rs` (who reads and writes, per app), `ram.rs`, `cpu.rs`, `smart.rs`
     (NVMe health), `desglose.rs` (what "Sistema y otros" is made of; read-only),
-    `bateria.rs` (charge, time left and health of the battery; `None` on a desktop),
+    `bateria.rs` (charge, time left and health of the battery; `None` on a desktop;
+    read every minute with the panel closed only while a battery rule is on or history records),
     `bluetooth.rs` (device batteries from the IORegistry; headphones through
     `system_profiler` only with Ajustes › Sistema › "Incluir auriculares", off by
     default), `ioreg.rs` (registry properties as plain values, for pure parsing),
@@ -284,7 +301,8 @@ The project has three interfaces: CLI, GUI, and Web.
     public IOKit calls, and only ever read: `sensores::Orden` has no write variant.
   - Memory of the past: `historial.rs` + `historial.sql` (SQLite, written by one
     thread; the web's `/monitor` reads it read-only), `prediccion.rs` ("se llena en…")
-  - Alerts: `reglas.rs` (the alert rules, `reglas.json` in the app's config dir,
+  - Alerts: `reglas.rs` (the alert rules, `reglas.json` in the app's config dir;
+    the battery metric only holds while discharging, and its default rules are off;
     edited at `/settings#avisos`; defaults in `reglas-por-defecto.json`, which the
     Python and web tests pin too), `crecimiento.rs` (who wrote the most when free
     space falls fast), `avisos.rs` (disk-health notifications), `notificar.rs`
@@ -293,6 +311,8 @@ The project has three interfaces: CLI, GUI, and Web.
     process), `liberar.rs` (the category submenus and "Liberar lo seguro": lists what
     `disk_analyzer.py --limpieza-rapida` offers, confirms with a native dialog, runs
     it, notifies the measured savings — it never builds a deletion command itself),
+    `seguro.rs` (E4.6: the check boxes of "Liberar lo seguro"'s dialog, built in
+    `dialogo.rs`, and the rule ids left unchecked, kept in `ajustes.rs`; pure),
     `progreso.rs` (the status lines during a scan), `servidor.rs` (the bundled web
     server), `monitor.rs` (Activity Monitor on a given tab), `actualizar.rs`
     (updates: Ajustes › Actualizaciones, the panel's footer)

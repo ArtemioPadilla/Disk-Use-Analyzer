@@ -1,7 +1,7 @@
 # Roadmap
 
-Última revisión: 22 de septiembre de 2026 · `main` en `e617adf` · v0.2.2 publicada ·
-352 tests (247 backend, 85 frontend, 20 Rust), CI en verde.
+Última revisión: 16 de diciembre de 2026, tras la ronda 3 de saneamiento (E1,
+E2.3, E3, E4.6) y el monitor completo de E8.
 
 Este es el mapa de **qué hay, qué falta, en qué orden y por qué**. No sustituye a
 los planes de implementación: los enlaza. Si vas a ejecutar algo, el plan
@@ -22,16 +22,22 @@ Estados: ✅ hecho · 🔶 en parte · ⬜ pendiente · ❓ pendiente de una dec
 
 | Épica | Hecho | Abierto | Lo más urgente |
 |---|---|---|---|
-| [E1 · Motor de análisis](#e1--motor-de-análisis-y-cli) | Motor compartido, niveles unificados, `id` y `efecto` | Reglas muertas, cifras infladas, escapadores del informe HTML | La cifra de cabecera miente 4× |
-| [E2 · Seguridad de la limpieza](#e2--seguridad-de-la-limpieza) | Verja instalada en los tres caminos que borran, sin inyección | `caches_de_apps` borra y luego informa de fallo; tests vacuos | `caches_de_apps` |
-| [E3 · Interfaz web](#e3--interfaz-web) | 7 páginas, terminal, asistentes, ahorro medido | `efecto` sin usar, `nivelDe` en 1 de 4 botones | Que lo que solo lista deje de tener botón |
-| [E4 · App de barra de menús](#e4--app-de-barra-de-menús) | Rebanada A, analizador completo, puerto efímero | "Liberar lo seguro", rebanadas B y C | "Liberar lo seguro", **después** de E2 |
+| [E1 · Motor de análisis](#e1--motor-de-análisis-y-cli) | Motor compartido, niveles unificados, `id` y `efecto`; reglas muertas fuera, cifras de lo que se ofrece, informe HTML por la verja | — | Probarlo en un Mac real |
+| [E2 · Seguridad de la limpieza](#e2--seguridad-de-la-limpieza) | Verja en los cuatro caminos que borran, que termina en «no»; tests de seguridad con dientes | E2.4 (papelera para lo tuyo) | — |
+| [E3 · Interfaz web](#e3--interfaz-web) | Páginas, terminal, hoja de revisión, ahorro medido (nunca la estimación), lo que solo lista enlaza a Archivos | — | — |
+| [E4 · App de barra de menús](#e4--app-de-barra-de-menús) | Rebanadas A, B y C, «Liberar lo seguro» con casillas | Revisión en un Mac real; E4.4 | Probarlo en un Mac real |
 | [E5 · Distribución](#e5--distribución) | App autocontenida, releases firmados ad hoc | Certificado, notarización, Intel | Certificado autofirmado |
 | [E6 · Salud del repo](#e6--salud-del-repo-y-del-proceso) | CI en tres suites, Fase 0 | `main` sin proteger, Dependabot apagado | Proteger `main` |
 | [E7 · Exhaustividad](#e7--exhaustividad) | Limpiezas por categoría en el menú | Proyectos, worktrees, ambientes, desglose de "Sistema y otros" | E7.12 y E7.1 |
-| [E8 · Paridad con Stats e iStat Menus](#e8--paridad-con-stats-e-istat-menus) | Panel anclado al icono, volúmenes, E/S, quién escribe, SMART, historial, reglas, memoria, CPU, ajustes de la barra; P0.1 cerrado | Revisión en un Mac real; pasos manuales de R1, R2 y R4 | Probarlo en un Mac real |
+| [E8 · Paridad con Stats e iStat Menus](#e8--paridad-con-stats-e-istat-menus) | Panel anclado al icono con seis pestañas: disco, actividad, memoria, CPU y GPU, red, sistema (batería, temperaturas, Bluetooth); historial y avisos, batería incluida | Revisión en un Mac real; pasos manuales de R1, R2 y R4; B12 espera a E5.2 | Probarlo en un Mac real |
 
 ## Orden recomendado
+
+**Actualización del 16 de diciembre de 2026:** con la ronda 3 de saneamiento (E1,
+E2.3, E3, E4.6 y los avisos e historial de batería, temperatura y red) ya no queda
+trabajo que se pueda hacer sin un Mac o sin una decisión tuya. Lo siguiente es
+**probarlo todo en un Mac real** (cada historia del plan E8 dice qué mirar) y las
+decisiones E2.4, E4.4, E5.2, E6.3 y E6.4. El orden de abajo es el histórico.
 
 1. ~~**E6.1 — Fase 0.**~~ Hecha el 22 de septiembre. Queda **E6.3**, proteger `main`: es una decisión tuya.
 2. **E2.1 y el resto de E2/E3 abierto — cerrar el saneamiento.** Un plan de unos
@@ -55,10 +61,10 @@ cuando debe, borre lo que dice y prometa el espacio que puede liberar.
 | ✅ | Un solo motor para CLI, web y bandeja | `disk_analyzer.py` delega en el core; un test compara las dos interfaces | [Saneamiento T6](superpowers/plans/2026-08-21-saneamiento-limpieza.md) |
 | ✅ | Cada recomendación declara `id` estable y `efecto` | Las 18 reglas traen ambos campos | Saneamiento T4, T6 |
 | ✅ | Reglas para cachés de apps, papelera y Docker sin escaneo completo | Salen sobre un estado sintético | Saneamiento T7 |
-| ⬜ | **E1.1** Las reglas muertas vuelven a funcionar o desaparecen | `node_modules_huerfano` y `git_pack_files` disparan sobre un disco real, o se borran junto con el caso de patrón `node_modules` de la verja | — |
-| ⬜ | **E1.2** La cifra de cabecera suma solo lo que se ofrece | `cache_size` deja de contar `~/Downloads`, datos de Docker, `/private/var/folders` y simuladores instalados | — |
-| ⬜ | **E1.3** `simuladores` promete lo que puede liberar | Su `space` sale de lo que borra su comando, no de todo `CoreSimulator` | — |
-| ⬜ | **E1.4** Los comandos del informe HTML pasan por el mismo camino | `delete_cmd` usa `comandos.py` y la verja; el script de duplicados funciona con apóstrofos en el nombre | — |
+| ✅ | **E1.1** Las reglas muertas vuelven a funcionar o desaparecen | `node_modules_huerfano` y `git_pack_files` disparan sobre un disco real, o se borran junto con el caso de patrón `node_modules` de la verja | Ronda 3: borradas (los proyectos ya cubren `node_modules` con más evidencia); `es_artefacto` solo vale dentro de las carpetas de proyectos del home, así que `/Volumes/…/node_modules` y los paquetes globales de npm ya no pasan |
+| ✅ | **E1.2** La cifra de cabecera suma solo lo que se ofrece | `cache_size` deja de contar `~/Downloads`, datos de Docker, `/private/var/folders` y simuladores instalados | Ronda 3: `cifras_de_lo_ofrecido()` en el motor, el mismo criterio que la hoja de revisión; la web suma con `recuperable()` |
+| ✅ | **E1.3** `simuladores` promete lo que puede liberar | Su `space` sale de lo que borra su comando, no de todo `CoreSimulator` | Ronda 3: dos reglas, `simuladores` (la caché, `regenera`) y `simuladores_no_disponibles` (`simctl delete unavailable`, `permanente`: se lleva sus datos) |
+| ✅ | **E1.4** Los comandos del informe HTML pasan por el mismo camino | `delete_cmd` usa `comandos.py` y la verja; el script de duplicados funciona con apóstrofos en el nombre | Ronda 3: `comandos.borrar_fichero` (solo ficheros dentro de una caché conocida; lo tuyo, a la papelera desde el Finder) y `borrar_duplicado` (compara con `cmp` al ejecutarse); JSON y HTML escapados |
 
 **Por qué E1.1 importa más de lo que parece:** `node_modules` y `.git/objects`
 están en `IGNORE_PATTERNS`, así que el escáner nunca los ve y esas dos reglas no
@@ -66,10 +72,11 @@ pueden dispararse. Para una de ellas se abrió un hueco por nombre en la verja
 (`puede_borrarse('/Volumes/Ext/x/node_modules') == True`) que hoy protege algo
 que no existe.
 
-Deuda menor: `_get_cleanup_command_for_downloads` es código muerto que genera un
-`find ... -delete` (bórralo antes de que alguien lo llame); `sudo tmutil
-deletelocalsnapshots {d}` interpola sin escapar (no es explotable: la fuente es
-la salida de `tmutil`).
+Deuda menor: cerrada en la ronda 3 (`_get_cleanup_command_for_downloads`
+borrado, `tmutil deletelocalsnapshots` con su argumento entre comillas). Queda:
+el asistente del informe HTML dice «Espacio liberado» para estimaciones al pulsar
+«aplicar», que no ejecuta nada; las ramas de Windows de los comandos por categoría
+siguen borrando (`rd /s /q`).
 
 ## E2 · Seguridad de la limpieza
 
@@ -84,7 +91,7 @@ diga que liberó espacio sea verdad.
 | ✅ | Ninguna regla filtra solo por tipo de caché | Toda regla que filtra por `type` acota además por ruta | Ola final |
 | ✅ | **E2.1** Una subcarpeta sin permiso no convierte una limpieza en "fallo" | `caches_de_apps` sale con 0 en un Mac real; `borrar_contenido` no aborta el resto tras la primera ruta fallida | `find -mindepth 1` encadenado con `;` y `true` (v0.4.0) |
 | ✅ | **E2.2** "Vaciar el contenido" incluye los ficheros ocultos | `rm -rf dir/*` deja hoy `.env` y similares; la papelera es donde más se nota | v0.4.0; de paso, ya no vacía el destino si la ruta es un enlace |
-| ⬜ | **E2.3** Los tests de seguridad fallan si se quita lo que protegen | Los nueve tests que la revisión final encontró vacuos o tautológicos fallan por mutación (lista abajo) | — |
+| ✅ | **E2.3** Los tests de seguridad fallan si se quita lo que protegen | Los nueve tests que la revisión final encontró vacuos o tautológicos fallan por mutación | Ronda 3: cada uno probado con su mutación; de paso, la red de último recurso de `comandos.py` normaliza la ruta (`///`, `/..`) |
 | ❓ | **E2.4** Papelera para los ficheros del propio usuario | Decisión tomada: no para cachés regenerables; sí cuando se borren ficheros tuyos (Descargas, carpetas propias) | — |
 
 **E2.1 es el bug más visible que queda.** `rm -rf ~/Library/Caches/*` se
@@ -92,19 +99,11 @@ encuentra con subcarpetas del sistema que el usuario no puede recorrer, borra
 unos 21 GB, sale con código 1, y la interfaz no acredita nada, muestra un error
 y vuelve a ofrecer la recomendación en el siguiente escaneo.
 
-Tests que la revisión final encontró sin dientes (para E2.3):
-`test_caches_de_apps_no_arrastra_coresimulator_ni_var_folders` (sobrevive a
-quitar el filtro de ruta), `test_un_enlace_simbolico_no_permite_escapar_de_una_cache`
-(se salta si falta `~/Documents`, así que en CI puede no cubrir `realpath`),
-`test_las_dos_interfaces_recomiendan_lo_mismo` (tautológico desde la fusión), el
-fixture de paridad (no dispara `caches_de_apps` ni `papelera`: salen 14, no 12),
-`test_du_sh_otros_escapa_la_ruta_...`, `test_una_ruta_vacia_no_produce_comando`,
-`test_la_raiz_nunca_genera_comando`, `test_los_temporales_del_sistema_los_gestiona_macos`
-y los de `servidor.rs` que pasan con un `puerto_libre()` constante.
-
-Deuda menor: la verja aprueba `/Network`, `/cores` y `/nix` por el `return True`
-final; una ruta con `~` sin expandir la aprueba la verja pero el shell no la
-expande entre comillas.
+Deuda menor: cerrada en la ronda 3. La verja termina en `return False`
+(`/Network`, `/cores` y `/nix` ya no pasan) y rechaza una ruta con `~` sin
+expandir; `comandos.py` expande `~` antes de preguntarle. Queda una excepción
+documentada: el script de duplicados del informe HTML borra ficheros tuyos sin
+`puede_borrarse`, protegido línea a línea por `cmp` contra la copia que se queda.
 
 ## E3 · Interfaz web
 
@@ -117,20 +116,19 @@ todos los botones por lotes apliquen la misma regla.
 | ✅ | Todos los flujos de limpieza pasan por un único runner | `useCleanupRunner` es lo único que lanza comandos | [Fase 4](superpowers/plans/2026-08-10-mejoras-fase4-frontend.md) |
 | ✅ | El ahorro se mide del disco, no del código de salida | Delta de espacio libre, acotado a 3 s | Saneamiento T5 |
 | ✅ | La web avisa cuando el servidor no responde | Banner distinto del de sesión caducada | PR #20 |
-| ⬜ | **E3.1** Lo que solo lista deja de ser un botón | Los componentes leen `efecto`; `solo_lista` abre el navegador de ficheros filtrado en vez de ejecutar | — |
-| ⬜ | **E3.2** Los cuatro botones por lotes usan `nivelDe` | `ReverseView`, `WhatIfSandbox` y `GuidedDeclutter` dejan de leer `tier` en crudo | — |
-| ⬜ | **E3.3** El total "recuperable" excluye lo que no se ejecuta | `CleanupWizard` no suma `space` de recomendaciones `solo_lista` | — |
-| ⬜ | **E3.4** Un pase de idioma | Etiquetas en español (hoy "Clean Safe Items", "Cleaned:", "freed") | — |
+| ✅ | **E3.1** Lo que solo lista deja de ser un botón | Los componentes leen `efecto`; `solo_lista` abre el navegador de ficheros filtrado en vez de ejecutar | Ronda 3: la hoja solo acepta acciones que borran; «Ver en Archivos →»; si la medición falla, «sin medir», nunca la estimación |
+| ✅ | **E3.2** Los cuatro botones por lotes usan `nivelDe` | `ReverseView`, `WhatIfSandbox` y `GuidedDeclutter` dejan de leer `tier` en crudo | Obsoleta: esos componentes y `nivelDe` se borraron en `52a0096`; un test impide volver a leer `tier` |
+| ✅ | **E3.3** El total "recuperable" excluye lo que no se ejecuta | `CleanupWizard` no suma `space` de recomendaciones `solo_lista` | Ronda 3: los cinco sitios que lo mostraban usan `recuperable()` |
+| ✅ | **E3.4** Un pase de idioma | Etiquetas en español (hoy "Clean Safe Items", "Cleaned:", "freed") | Ronda 3: categorías y botón de la terminal por `i18n` |
 
 **E3.1 es lo que cierra el bug original.** Hoy `descargas_antiguas` ejecuta un
 `find -ls` que sale con 0; si la medición de disco falla o tarda más de 3 s, se
 acreditan los 18 GB estimados. Es exactamente el fallo que empezó todo esto,
 alcanzable por el camino de reserva.
 
-Deuda menor: `request()` no tiene timeout global (la medición sí está acotada);
-`cleanup/execute` con `dry_run=true` devuelve la forma de `preview`;
-`Docker.raw` en `lib/categories.ts` es código muerto; el campo `estimado` viaja
-en el evento y nadie lo lee.
+Deuda menor: cerrada en la ronda 3 (`request()` se rinde a los 30 s,
+`cleanup/execute` en seco responde como una ejecución real sin borrar nada,
+`Docker.raw` y `estimado` fuera).
 
 ## E4 · App de barra de menús
 
@@ -154,7 +152,7 @@ Runbook: [app-bandeja](runbooks/app-bandeja.md)
 | ✅ | **E4.5** Arranque al iniciar sesión | La app vuelve tras reiniciar el Mac | v0.3.0 |
 | ✅ | Avisos de poco espacio y del swap | Notificación al cruzar 20 y 5 GB libres; el menú nombra la app que retiene el swap | v0.3.0 |
 | ✅ | Anillo en vivo por categorías | El icono de la barra reparte lo usado por categorías; texto y paleta elegibles desde el menú | v0.3.0 |
-| ⬜ | **E4.6** La configuración de qué es "seguro" | Casillas por categoría en el diálogo de confirmación; nada de pantalla de ajustes (los otros tres ejes se descartaron) | — |
+| 🔶 | **E4.6** La configuración de qué es "seguro" | Casillas por categoría en el diálogo de confirmación; nada de pantalla de ajustes (los otros tres ejes se descartaron) | Ronda 3: una casilla por regla, lo desmarcado se recuerda (`seguro_excluidas`) y la fila del menú no lo suma. Falta verlo en un Mac |
 
 Deuda conocida del servidor que lanza la bandeja: los shells del PTY hacen
 `os.setsid()` y escapan del grupo de procesos, así que sobreviven al cerrar la
@@ -210,7 +208,8 @@ ajustes de la barra, la bienvenida, el inglés (B11) y la distribución (R1–R4
 firma con el certificado del llavero, autoactualización, build Intel y cask de
 Homebrew) están en `main`, probados sin un Mac. E8.a se decidió por el monitor
 completo: también están red (S3), batería (S4), temperaturas y ventiladores (S5),
-GPU (S6) y baterías de Bluetooth (S7). El widget de escritorio (B12) espera a la
+GPU (S6) y baterías de Bluetooth (S7), más un aviso de batería baja (apagado por
+defecto) y el historial de batería, temperatura y red en `/monitor`. El widget de escritorio (B12) espera a la
 cuenta de desarrollador (E5.2). Lo que queda
 es la revisión en un Mac real que pide cada historia del plan y los pasos manuales
 de distribución del [runbook](runbooks/app-bandeja.md): crear el certificado, la
