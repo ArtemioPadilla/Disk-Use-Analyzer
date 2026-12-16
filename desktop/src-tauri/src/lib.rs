@@ -50,6 +50,7 @@ pub mod red_apps;
 pub mod red_menu;
 pub mod red_opciones;
 pub mod reglas;
+pub mod seguro;
 pub mod sensores;
 pub mod servidor;
 pub mod smart;
@@ -2062,6 +2063,8 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
         let historial = Arc::clone(&m.historial);
         m.liberador.pedir(
             que,
+            &m.ajustes,
+            m.dir_ajustes.as_deref(),
             move || al_empezar.animar(),
             move |fraccion| {
                 al_avanzar.llenar(fraccion);

@@ -640,6 +640,14 @@ const EN: &[(&str, &str)] = &[
     // S5 and S6: temperatures, fans and GPU (the bar template's help).
     ("temperatura de la CPU", "CPU temperature"),
     ("uso de la GPU", "GPU use"),
+    // E4.6: the check boxes of "Liberar lo seguro".
+    ("¿Qué quieres liberar?", "What do you want to free up?"),
+    (
+        "Lo que desmarques empezará desmarcado la próxima vez.",
+        "Whatever you uncheck will start unchecked next time.",
+    ),
+    ("Nada marcado: no se liberará nada.", "Nothing checked: nothing will be freed."),
+    ("Marcado: unos {}", "Checked: about {}"),
 ];
 
 #[cfg(test)]
