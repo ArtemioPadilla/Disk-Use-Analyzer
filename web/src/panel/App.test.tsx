@@ -12,6 +12,10 @@ async function pintar(e: EstadoPanel = estadoFalso()) {
   const fuente = fuenteEspia(e);
   const r = render(<App fuente={fuente} />);
   await r.findByRole('contentinfo').catch(() => r.findByRole('heading', { level: 2 }));
+  // The state arrives outside act(), so React runs passive effects in a later
+  // task than the commit findBy* sees: wait for the one that tells Rust which
+  // tab is visible (none while the welcome is up).
+  if (!e.primera_vez) await waitFor(() => expect(fuente.pestana).toHaveBeenCalled());
   return { ...r, fuente };
 }
 

@@ -1,6 +1,6 @@
 // The panel: header, tabs and the visible tab, or the welcome the first time.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Actividad } from './Actividad';
 import { Cpu } from './Cpu';
 import { Disco } from './Disco';
@@ -76,7 +76,9 @@ export function App({ fuente }: { fuente: Fuente }) {
   // Rust's language once it arrives; the webview's (the Mac's) until then.
   const idioma = estado?.idioma ?? idiomaDelSistema();
   const t = TEXTOS[idioma];
-  useEffect(() => {
+  // In the same commit as the texts: a passive effect would run in a later
+  // task, and in between English text sits under lang="es".
+  useLayoutEffect(() => {
     document.documentElement.lang = idioma;
   }, [idioma]);
 
