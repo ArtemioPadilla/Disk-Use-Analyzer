@@ -6,6 +6,7 @@ toques macOS", no para "esto es seguro de borrar". Verificado: devuelve False
 $HOME. Con "añadir carpetas propias" eso apuntaría a los datos del usuario.
 """
 import os
+import tempfile
 
 import pytest
 
@@ -15,26 +16,39 @@ CASA = os.path.expanduser("~")
 
 
 @pytest.fixture
-def enlace_de_cache_a_documents():
-    """Crea un enlace simbólico real dentro de un directorio permitido
-    (~/Library/Caches) que apunta a uno prohibido (~/Documents), y lo borra
-    al terminar. No toca el contenido de ~/Documents, solo enlaza a él.
+def enlace_de_cache_a_documents(monkeypatch):
+    """A real symlink inside an allowed folder (~/Library/Caches) that points
+    to a forbidden one (~/Documents), in a home of its own.
 
-    Reproduce el escape real: `borrar_contenido` ejecuta `rm -rf <ruta>/*`, y
-    ese glob SÍ atraviesa un enlace simbólico hacia lo que sea que apunte.
+    It used to need the real ~/Library/Caches and ~/Documents and skipped
+    without them, so a CI runner could pass without ever exercising
+    `realpath`. Now it builds both under a temporary HOME and never skips.
+
+    The temporary home is NOT pytest's `tmp_path`: on macOS that lives under
+    /private/var/folders, which `is_protected_path` rejects on its own, so the
+    test would pass even with `realpath` gone. /tmp (/private/tmp on macOS) is
+    under no other protection, which leaves the symlink as the only thing
+    between the path and a deletion.
+
+    Reproduces the real escape: a deletion inside the cache follows a
+    symlink to wherever it points.
     """
-    caches = os.path.join(CASA, "Library/Caches")
-    documents = os.path.join(CASA, "Documents")
-    if not os.path.isdir(caches) or not os.path.isdir(documents):
-        pytest.skip("requiere ~/Library/Caches y ~/Documents reales")
-    enlace = os.path.join(caches, f"_test_puede_borrarse_atajo_{os.getpid()}")
-    if os.path.islink(enlace) or os.path.exists(enlace):
-        os.unlink(enlace)
-    os.symlink(documents, enlace)
-    try:
+    with tempfile.TemporaryDirectory(dir="/tmp") as raiz:
+        casa = os.path.join(raiz, "casa")
+        caches = os.path.join(casa, "Library", "Caches")
+        documents = os.path.join(casa, "Documents")
+        os.makedirs(os.path.join(caches, "com.ejemplo.app"))
+        os.makedirs(documents)
+        monkeypatch.setenv("HOME", casa)
+        enlace = os.path.join(caches, "atajo")
+        os.symlink(documents, enlace)
+
+        # The fixture is only meaningful if the gate sees this home as the
+        # user's: a real cache beside the link is deletable, and the folder
+        # the link points to is not.
+        assert puede_borrarse(os.path.join(caches, "com.ejemplo.app"))
+        assert not puede_borrarse(documents)
         yield enlace
-    finally:
-        os.unlink(enlace)
 
 
 @pytest.mark.parametrize("ruta", [
@@ -103,16 +117,18 @@ def test_containers_docker_data_ya_no_esta_en_la_whitelist():
 
 
 # -- Segundo eje de la verja: por NOMBRE, no por ubicación (Task 7, ronda de
-# arreglo 1). detect_smart_recommendations() encuentra node_modules
-# huérfanos en cualquier proyecto del usuario -- rutas arbitrarias, no una
+# arreglo 1). El inventario de proyectos (analyzer/proyectos.py) encuentra
+# node_modules en cualquier proyecto del usuario -- rutas arbitrarias, no una
 # ubicación fija que se pueda añadir a _coincide_con_permitidas. Decisión de
 # producto explícita: node_modules se regenera con `npm install`, así que el
-# nombre solo basta, siempre que is_protected_path ya lo haya dejado pasar. --
+# nombre solo basta, siempre que is_protected_path ya lo haya dejado pasar y
+# esté en las carpetas de proyectos del home (ronda 3, test_verja_huecos.py). --
 
 @pytest.mark.parametrize("ruta", [
     os.path.join(CASA, "Documents/repos/x/node_modules"),
     os.path.join(CASA, "Developer/algun-proyecto/node_modules"),
-    "/Volumes/Backup Time Machine/proyecto/node_modules",
+    # "/Volumes/.../node_modules" was here: the name alone no longer passes
+    # outside the home's project folders (tests/test_verja_huecos.py).
 ])
 def test_node_modules_se_puede_borrar_por_nombre_aunque_este_en_datos_de_usuario(ruta):
     assert puede_borrarse(ruta), (
@@ -139,17 +155,20 @@ def test_node_modules_sigue_protegido_si_esta_bajo_una_ruta_de_sistema():
 
 
 def test_una_ruta_relativa_o_vacia_nunca_se_borra(monkeypatch):
-    # cwd deliberadamente fuera de cualquier prefijo prohibido: /cores no
-    # aparece en RUTAS_DE_DATOS_DE_USUARIO ni en is_protected_path. Si el
+    # cwd deliberadamente DENTRO de una caché que la verja permite. Si el
     # rechazo de rutas relativas dependiera (por accidente) de que
     # abspath() aterrizara bajo una zona ya protegida -- como pasaba antes,
     # cuando ese chequeo era código muerto -- este cwd lo dejaría al
     # descubierto: con el bug, `relativa/sin/raiz` se convertiría en
-    # `/cores/relativa/sin/raiz`, que no está prohibida por ningún otro
-    # motivo, y el test fallaría.
-    monkeypatch.chdir("/cores")
-    assert not puede_borrarse("")
-    assert not puede_borrarse("relativa/sin/raiz")
+    # `~/Library/Caches/<tmp>/relativa/sin/raiz`, que es borrable, y el test
+    # fallaría. (Hasta la ronda 3 el cwd era /cores, que la verja aprobaba por
+    # su `return True` final; ahora acaba en False y /cores ya no sirve.)
+    caches = os.path.join(CASA, "Library/Caches")
+    os.makedirs(caches, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=caches) as cwd:
+        monkeypatch.chdir(cwd)
+        assert not puede_borrarse("")
+        assert not puede_borrarse("relativa/sin/raiz")
 
 
 def test_no_se_puede_escapar_con_puntos():
@@ -157,16 +176,33 @@ def test_no_se_puede_escapar_con_puntos():
     assert not puede_borrarse(os.path.join(CASA, "Library/Caches/../../Documents"))
 
 
-def test_los_temporales_del_sistema_los_gestiona_macos():
+def test_los_temporales_del_sistema_los_gestiona_macos(monkeypatch):
     """`/private/var/folders` está protegido a propósito.
 
     Aparece entre las cachés que el escáner encuentra, pero
     macOS gestiona ese directorio por su cuenta y borrarlo entero es
     arriesgado. Este test existe para que quede claro que la exclusión es
     deliberada y no un olvido.
+
+    Lo que lo protege es su prefijo en `PROTECTED_PATH_PREFIXES`, no que
+    `/private` esté entre las rutas prohibidas: esa segunda capa cede ante
+    la whitelist de cachés. Con la verja tal cual, este test seguía en verde
+    aunque se quitara el prefijo, porque `/private` lo cubría. Pero en
+    `/private/var/folders/*/C` hay cachés de verdad, y añadir una a la
+    whitelist es una tentación razonable: por eso se repite con una
+    whitelist que lo acepta todo, y la carpeta tiene que seguir fuera.
     """
-    assert not puede_borrarse('/private/var/folders')
-    assert not puede_borrarse('/private/var/folders/x_/algo/T/tmpabc')
+    rutas = ('/private/var/folders',
+             '/private/var/folders/x_/algo/T/tmpabc',
+             '/private/var/folders/x_/algo/C/com.ejemplo.app')
+    for ruta in rutas:
+        assert not puede_borrarse(ruta), f"{ruta} salió como borrable"
+
+    import analyzer.protection as protection
+    monkeypatch.setattr(protection, "_coincide_con_permitidas", lambda _ruta: True)
+    for ruta in rutas:
+        assert not puede_borrarse(ruta), (
+            f"{ruta} salió como borrable en cuanto la whitelist lo aceptó")
 
 
 @pytest.mark.parametrize("ruta", [

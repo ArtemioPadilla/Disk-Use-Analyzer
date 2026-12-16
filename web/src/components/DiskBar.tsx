@@ -4,7 +4,7 @@ import { formatBytes } from '../lib/format';
 import { t } from '../lib/i18n';
 import { api } from '../lib/api';
 import type { SessionResults } from '../lib/api';
-import { getCategory, CATEGORY_COLORS } from '../lib/categories';
+import { getCategory, CATEGORY_COLORS, nombreCategoria } from '../lib/categories';
 
 export default function DiskBar() {
   const [segments, setSegments] = useState<{category: string; size: number; pct: number}[]>([]);
@@ -76,7 +76,7 @@ export default function DiskBar() {
       }}>
         {segments.length > 0 ? (
           segments.map((seg) => (
-            <div key={seg.category} title={`${seg.category}: ${formatBytes(seg.size)}`}
+            <div key={seg.category} title={`${nombreCategoria(seg.category)}: ${formatBytes(seg.size)}`}
               style={{
                 width: `${seg.pct}%`,
                 background: CATEGORY_COLORS[seg.category] || '#6b7280',
@@ -106,7 +106,7 @@ export default function DiskBar() {
                 width: 8, height: 8, borderRadius: 2,
                 background: CATEGORY_COLORS[seg.category] || '#6b7280',
               }} />
-              <span style={{ color: 'var(--text-muted)' }}>{seg.category}</span>
+              <span style={{ color: 'var(--text-muted)' }}>{nombreCategoria(seg.category)}</span>
               <span style={{ fontWeight: 500 }}>{formatBytes(seg.size)}</span>
             </div>
           ))}

@@ -61,6 +61,17 @@ def test_el_validador_acepta_el_fixture_y_es_el_de_por_defecto():
     assert web.REGLAS_POR_DEFECTO == datos
 
 
+def test_las_reglas_de_bateria_vienen_apagadas_a_los_umbrales_de_macos():
+    datos = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    bateria = [r for r in datos["reglas"] if r["metrica"] == "bateria_pct_menor_que"]
+    assert [(r["umbral"], r["critica"], r["activa"]) for r in bateria] == [
+        (20.0, False, False), (10.0, True, False)]
+    # Turned on, they are still valid.
+    for r in bateria:
+        r["activa"] = True
+    assert web.validar_reglas(datos) == datos
+
+
 def test_una_regla_no_tiene_campo_de_comando_ruta_ni_limpieza():
     campos = set(web.ReglaAviso.model_fields)
     assert campos == {"id", "metrica", "volumen", "umbral", "histeresis",
@@ -194,6 +205,10 @@ INVALIDOS = {
     "volumen vacío": _poner(0, "volumen", ""),
     "porcentaje 150": lambda d: d["reglas"][0].update(metrica="usado_pct_mayor_que", umbral=150),
     "presión 3": lambda d: d["reglas"][0].update(metrica="presion_al_menos", umbral=3),
+    "batería 150": lambda d: d["reglas"][0].update(metrica="bateria_pct_menor_que", umbral=150),
+    "batería negativa": lambda d: d["reglas"][0].update(metrica="bateria_pct_menor_que", umbral=-1),
+    "volumen en batería": lambda d: d["reglas"][0].update(
+        metrica="bateria_pct_menor_que", volumen="UUID-1"),
     "ventana 0": _poner(3, "metrica", {"crecimiento": {"minutos": 0}}),
     "versión 0": lambda d: d.__setitem__("version", 0),
     "sin versión": lambda d: d.pop("version"),

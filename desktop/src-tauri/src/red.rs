@@ -426,21 +426,26 @@ pub fn ejecutar_con_tope(cmd: &mut std::process::Command, tope: Duration) -> Opt
 
 /// With the Red tab open, or the label showing `$bajada`/`$subida`.
 pub const INTERVALO_RAPIDO: Duration = Duration::from_secs(1);
-/// Otherwise the reader does nothing: this is only how soon it notices.
-/// Opening the panel wakes the scheduler anyway.
+/// Otherwise once a minute while the history records, as the CPU and the
+/// disk activity do (the rate is then the minute's average: the difference
+/// of the lifetime counters); with the history off the reader does nothing,
+/// and this is only how soon it notices. Opening the panel wakes the
+/// scheduler anyway.
 pub const INTERVALO_INACTIVO: Duration = Duration::from_secs(60);
 
 /// Throughput per interface and in total.
 ///
 /// Cost: one `sysctl` that copies a few hundred bytes per interface and one
 /// `if_indextoname` per interface, microseconds. Every second while the Red
-/// tab is open or the label shows a network rate; otherwise nothing at all
-/// (no history is kept for the network).
+/// tab is open or the label shows a network rate; once a minute for the
+/// history while it records; otherwise nothing at all.
 pub struct LectorRed {
     fuente: FuenteRed,
     seguimiento: Seguimiento,
     /// The bar's label shows `$bajada` or `$subida` (set by lib.rs).
     pub etiqueta: Arc<AtomicBool>,
+    /// The history is recording (`Historial::activo`, set by lib.rs).
+    pub por_historial: Arc<AtomicBool>,
     vista: std::cell::Cell<Demanda>,
 }
 
@@ -458,12 +463,23 @@ impl LectorRed {
             fuente,
             seguimiento: Seguimiento::default(),
             etiqueta,
+            por_historial: Arc::new(AtomicBool::new(false)),
             vista: std::cell::Cell::new(Demanda::default()),
         }
     }
 
+    /// Reads once a minute while `por_historial` is set.
+    pub fn con_historial(mut self, por_historial: Arc<AtomicBool>) -> Self {
+        self.por_historial = por_historial;
+        self
+    }
+
     fn activo(&self, d: &Demanda) -> bool {
         d.mira(Pestana::Red) || self.etiqueta.load(Ordering::Relaxed)
+    }
+
+    fn de_fondo(&self) -> bool {
+        self.por_historial.load(Ordering::Relaxed)
     }
 }
 
@@ -480,7 +496,7 @@ impl Lector for LectorRed {
         }
     }
     fn leer(&mut self) -> Option<Muestra> {
-        if !self.activo(&self.vista.get()) {
+        if !self.activo(&self.vista.get()) && !self.de_fondo() {
             self.seguimiento = Seguimiento::default();
             return None;
         }
@@ -1287,6 +1303,41 @@ mod tests {
         );
         assert!(r.leer().is_some());
         assert_eq!(*leidas.lock().unwrap(), 2);
+    }
+
+    #[test]
+    fn con_el_historial_grabando_lee_cada_minuto_y_da_la_media_del_minuto() {
+        let leidas = Arc::new(Mutex::new(0u64));
+        let n = Arc::clone(&leidas);
+        let historial = Arc::new(AtomicBool::new(false));
+        let mut r = LectorRed::con_fuente(
+            Arc::new(AtomicBool::new(false)),
+            Box::new(move || {
+                let mut k = n.lock().unwrap();
+                *k += 1;
+                // 6 MB down and 60 kB up per reading.
+                Some(vec![("en0".into(), 1, *k * 6_000_000, *k * 60_000)])
+            }),
+        )
+        .con_historial(Arc::clone(&historial));
+        let cerrado = Demanda::default();
+        assert_eq!(r.intervalo(&cerrado), INTERVALO_INACTIVO);
+        assert!(r.leer().is_none(), "sin historial no se lee");
+        historial.store(true, Ordering::Relaxed);
+        assert_eq!(r.intervalo(&cerrado), INTERVALO_INACTIVO, "cada minuto");
+        let t0 = Instant::now();
+        let primera = r.seguimiento.registrar(vec![("en0".into(), 1, 0, 0)], t0);
+        assert_eq!(primera.actual, None, "la primera lectura es la base");
+        let lectura = (r.fuente)().unwrap();
+        let t = r
+            .seguimiento
+            .registrar(lectura, t0 + Duration::from_secs(60));
+        let tasa = t.actual.expect("media del minuto");
+        assert!((tasa.bajada - 100_000.0).abs() < 1e-6);
+        assert!((tasa.subida - 1_000.0).abs() < 1e-6);
+        assert!(matches!(r.leer(), Some(Muestra::Red(_))));
+        historial.store(false, Ordering::Relaxed);
+        assert!(r.leer().is_none(), "apagado, nada");
     }
 
     fn sin_global() -> Option<Global> {

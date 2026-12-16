@@ -162,6 +162,10 @@ pub struct Ajustes {
     /// Show the Wi-Fi network's name: needs Location permission (S3). Off
     /// unless turned on.
     pub ssid_wifi: bool,
+    /// E4.6: the rule ids the user unchecked in "Liberar lo seguro"'s dialog,
+    /// which start unchecked next time. Only ever narrows what runs: an id the
+    /// engine does not offer is ignored (`seguro::casillas`).
+    pub seguro_excluidas: Vec<String>,
 }
 
 fn verdadero() -> bool {
@@ -337,6 +341,7 @@ impl Default for Ajustes {
             auriculares_bt: false,
             ip_publica: false,
             ssid_wifi: false,
+            seguro_excluidas: Vec::new(),
         }
     }
 }
@@ -503,6 +508,7 @@ mod tests {
             auriculares_bt: true,
             ip_publica: true,
             ssid_wifi: true,
+            seguro_excluidas: vec!["npm".into(), "logs".into()],
         };
         a.guardar(&d).unwrap();
         assert_eq!(Ajustes::cargar(&d), a);
@@ -656,6 +662,22 @@ mod tests {
         let i = importar(&exportar(&a, &otros)).unwrap();
         assert_eq!(i.ajustes, a);
         assert_eq!(i.otros, otros);
+        assert!(i.desconocidas.is_empty());
+    }
+
+    #[test]
+    fn lo_excluido_de_liberar_lo_seguro_se_exporta_y_un_fichero_viejo_no_excluye_nada() {
+        let viejo: Ajustes = serde_json::from_str(r#"{"etiqueta":"Gb"}"#).unwrap();
+        assert!(
+            viejo.seguro_excluidas.is_empty(),
+            "un fichero de antes de E4.6"
+        );
+        let a = Ajustes {
+            seguro_excluidas: vec!["cache_uv".into()],
+            ..Ajustes::default()
+        };
+        let i = importar(&exportar(&a, &[])).unwrap();
+        assert_eq!(i.ajustes.seguro_excluidas, vec!["cache_uv".to_string()]);
         assert!(i.desconocidas.is_empty());
     }
 

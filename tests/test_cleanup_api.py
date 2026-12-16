@@ -99,6 +99,43 @@ class TestCleanupExecute:
         assert len(body["actions"]) >= 1
         assert body["total_size"] >= 3 * 1024 * 1024
 
+    def test_execute_dry_run_answers_like_a_real_run_and_deletes_nothing(self, tmp_path, monkeypatch):
+        """A dry run of /execute used to answer with /preview's shape
+        (`actions`, `total_size`), so a client reading `deleted`, `errors` and
+        `freed_size` -- what the real run returns -- found nothing there. It
+        answers in the real run's shape now: nothing deleted, nothing freed,
+        and in `errors` the paths the deletion gate would refuse, so the dry
+        run predicts what the real one would do."""
+        victim = tmp_path / "cache_dir"
+        victim.mkdir()
+        (victim / "junk.bin").write_bytes(b"x" * 1024)
+
+        class FakeAnalyzer:
+            def __init__(self, path):
+                self.cache_locations = [
+                    {"path": str(victim), "size": 1024, "type": "Cache General"},
+                    {"path": "/System/Library/Kernels", "size": 1, "type": "Cache General"},
+                ]
+
+            def find_cache_locations(self):
+                pass
+
+        monkeypatch.setattr(disk_analyzer_web, "DiskAnalyzerCore", FakeAnalyzer)
+        monkeypatch.setattr(disk_analyzer_web, "puede_borrarse", lambda path: not path.startswith("/System"))
+        resp = self.client.post(
+            "/api/cleanup/execute",
+            json={"paths": [str(tmp_path)], "dry_run": True},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["dry_run"] is True
+        assert body["deleted"] == []
+        assert body["freed_size"] == 0
+        assert [e["path"] for e in body["errors"]] == ["/System/Library/Kernels"]
+        assert victim.exists() and (victim / "junk.bin").exists()
+        # The preview's fields stay, for whoever already reads them.
+        assert {a["path"] for a in body["actions"]} == {str(victim), "/System/Library/Kernels"}
+
     def test_execute_deletes_only_unprotected(self, tmp_path, monkeypatch):
         victim = tmp_path / "cache_dir"
         victim.mkdir()

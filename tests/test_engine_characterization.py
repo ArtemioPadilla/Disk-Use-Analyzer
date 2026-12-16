@@ -203,7 +203,7 @@ class TestRecommendations:
         # no longer fires either rule.
         core.cache_locations = [
             {"path": "/fake/.npm", "size": 3 * GB, "type": "NPM Cache"},
-            {"path": "/fake/Library/Application Support/Code/Cache", "size": 2 * GB, "type": "VS Code Cache"},
+            {"path": str(Path.home() / "Library/Application Support/Code/Cache"), "size": 2 * GB, "type": "VS Code Cache"},
         ]
         recs = core.generate_recommendations()
         assert recs, "expected recommendations for large known caches"
@@ -230,7 +230,7 @@ class TestRecommendations:
         core = DiskAnalyzerCore(".")
         core.cache_locations = [
             {"path": "/fake/.npm", "size": 9 * GB, "type": "NPM Cache"},
-            {"path": "/fake/Library/Application Support/Code/Cache", "size": 3 * GB, "type": "VS Code Cache"},
+            {"path": str(Path.home() / "Library/Application Support/Code/Cache"), "size": 3 * GB, "type": "VS Code Cache"},
         ]
         core.docker_stats = {"available": True, "reclaimable": 20 * GB}
         recs = core.generate_recommendations()

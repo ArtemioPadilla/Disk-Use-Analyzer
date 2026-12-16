@@ -21,10 +21,12 @@ use tauri::menu::{IsMenuItem, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Wry};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
+use crate::ajustes::Ajustes;
 use crate::analisis::Motor;
 use crate::categorias::{tamano, Categoria};
 use crate::disk;
 use crate::menu_nativo;
+use crate::seguro::{self, Casilla};
 use crate::textos::{t, tf};
 use crate::vista::{self, AccionVista, FilaVista, GrupoVista, LimpiezaEnCurso, Vista};
 
@@ -650,12 +652,59 @@ fn seguras(lista: &[Limpieza]) -> impl Iterator<Item = &Limpieza> {
     })
 }
 
+/// E4.6: the check boxes of "Liberar lo seguro"'s dialog, one per rule it
+/// would run. Nothing else gets one: not the Trash, not Docker, not what asks
+/// for a password, which keeps its own row and its own confirmation.
+pub fn casillas_seguro(lista: &[Limpieza], excluidas: &[String]) -> Vec<Casilla> {
+    seguro::casillas(
+        seguras(lista).map(|l| (l.id.as_str(), l.titulo.as_str(), l.space)),
+        excluidas,
+    )
+}
+
+/// What runs after the dialog: the engine's safe rules whose id was checked.
+/// An id the engine does not offer as safe right now runs nothing.
+pub fn elegir_seguras(lista: &[Limpieza], ids: &[String]) -> Vec<Limpieza> {
+    seguras(lista)
+        .filter(|l| ids.contains(&l.id))
+        .cloned()
+        .collect()
+}
+
+/// Title, text and button of "Liberar lo seguro"'s dialog. What each rule
+/// takes goes beside its check box, not in the text.
+pub fn confirmacion_seguro() -> Confirmacion {
+    Confirmacion {
+        titulo: t("¿Qué quieres liberar?").into(),
+        mensaje: format!(
+            "{}\n\n{}\n\n{}",
+            t(
+                "Son datos que las apps vuelven a crear solas cuando los necesitan: \
+               como mucho, la próxima vez que abras una app o compiles irá un poco más lento.",
+            ),
+            t("Lo que desmarques empezará desmarcado la próxima vez."),
+            t("La cifra es una estimación; al terminar verás lo que se liberó de verdad.")
+        ),
+        boton: t("Liberar").into(),
+        permanente: false,
+    }
+}
+
 /// The text of the top-level "Liberar lo seguro" row, and whether it can be
-/// clicked.
-pub fn fila_seguro(lista: &[Limpieza]) -> (String, bool) {
-    let total: u64 = seguras(lista).map(|l| l.space).sum();
+/// clicked. The figure is what the dialog will start with checked: the rules
+/// in `excluidas` (left unchecked last time, E4.6) do not count. With all of
+/// them unchecked the row stays clickable, without a figure, so they can be
+/// checked again.
+pub fn fila_seguro(lista: &[Limpieza], excluidas: &[String]) -> (String, bool) {
+    if seguras(lista).next().is_none() {
+        return (t("Nada que liberar ahora mismo").into(), false);
+    }
+    let total: u64 = seguras(lista)
+        .filter(|l| !excluidas.contains(&l.id))
+        .map(|l| l.space)
+        .sum();
     if total == 0 {
-        (t("Nada que liberar ahora mismo").into(), false)
+        (t("Liberar lo seguro…").into(), true)
     } else {
         (
             format!("{}\t{}", t("Liberar lo seguro…"), tamano(total)),
@@ -1201,6 +1250,10 @@ pub struct Liberador {
     /// Whether the caches were measured at least once.
     caches_medidas: AtomicBool,
     ocupado: AtomicBool,
+    /// E4.6: the rule ids the user left unchecked last time
+    /// (`Ajustes::seguro_excluidas`), so the "Liberar lo seguro" row adds up
+    /// what the dialog will start with checked.
+    excluidas: Mutex<Vec<String>>,
 }
 
 impl Liberador {
@@ -1234,6 +1287,7 @@ impl Liberador {
             medidos: Mutex::new(Vec::new()),
             caches_medidas: AtomicBool::new(false),
             ocupado: AtomicBool::new(false),
+            excluidas: Mutex::new(Vec::new()),
         });
         let texto = if l.motor.is_some() {
             t("Midiendo lo que se puede liberar…")
@@ -1272,7 +1326,7 @@ impl Liberador {
         }
         let (texto, activa) = match aviso {
             Some(a) => (a.to_string(), false),
-            None => fila_seguro(lista),
+            None => fila_seguro(lista, &self.excluidas.lock().unwrap()),
         };
         let _ = self.fila_seguro.set_text(&texto);
         let _ = self.fila_seguro.set_enabled(activa);
@@ -1297,6 +1351,12 @@ impl Liberador {
             .iter()
             .find(|l| l.id == id && l.categoria == CATEGORIA_APPS)
             .map(|l| l.descripcion.clone())
+    }
+
+    /// E4.6: the rule ids left unchecked last time, from the settings at
+    /// start; `pedir` keeps it in step afterwards.
+    pub fn poner_excluidas(&self, excluidas: Vec<String>) {
+        *self.excluidas.lock().unwrap() = excluidas;
     }
 
     /// Keeps what "Sistema y otros" is made of, and shows it. It takes a while to
@@ -1432,9 +1492,18 @@ impl Liberador {
 
     /// Handles a click on `id` (without the prefix): confirm, run, report.
     /// `al_empezar` and `al_terminar` let the caller animate the icon and
-    /// notify; both run on a worker thread.
-    pub fn pedir<E, A, T>(self: &Arc<Self>, id: &str, al_empezar: E, al_avanzar: A, al_terminar: T)
-    where
+    /// notify; both run on a worker thread. "Liberar lo seguro" asks with a
+    /// check box per rule (E4.6) and keeps in `ajustes` what was unchecked,
+    /// saved in `dir_ajustes`.
+    pub fn pedir<E, A, T>(
+        self: &Arc<Self>,
+        id: &str,
+        ajustes: &Mutex<Ajustes>,
+        dir_ajustes: Option<&std::path::Path>,
+        al_empezar: E,
+        al_avanzar: A,
+        al_terminar: T,
+    ) where
         E: FnOnce() + Send + 'static,
         A: Fn(Option<f64>) + Send + Sync + 'static,
         T: FnOnce(&Hecho) + Send + 'static,
@@ -1443,6 +1512,32 @@ impl Liberador {
         todas.extend(self.desarrollo.lock().unwrap().iter().cloned());
         let elegidas = elegir(&todas, id);
         if elegidas.is_empty() || self.ocupado.load(Ordering::SeqCst) {
+            return;
+        }
+        if id == TODO {
+            let previas = ajustes.lock().unwrap().seguro_excluidas.clone();
+            let casillas = casillas_seguro(&todas, &previas);
+            let c = confirmacion_seguro();
+            // Blocks until answered: the alert runs modal on the main thread.
+            let Some(estados) =
+                crate::dialogo::elegir_casillas(&c.titulo, &c.mensaje, &c.boton, &casillas)
+            else {
+                return;
+            };
+            let e = seguro::eleccion(&casillas, &estados, &previas);
+            let copia = {
+                let mut a = ajustes.lock().unwrap();
+                a.seguro_excluidas = e.excluidas;
+                a.clone()
+            };
+            *self.excluidas.lock().unwrap() = copia.seguro_excluidas.clone();
+            if let Some(dir) = dir_ajustes {
+                let _ = copia.guardar(dir);
+            }
+            let marcadas = elegir_seguras(&todas, &e.ejecutar);
+            if !marcadas.is_empty() {
+                self.lanzar(marcadas, al_empezar, al_avanzar, al_terminar);
+            }
             return;
         }
         let c = confirmacion(&elegidas);
@@ -1461,69 +1556,87 @@ impl Liberador {
                 t("Cancelar").into(),
             ))
             .show(move |acepta| {
-                if !acepta || yo.ocupado.swap(true, Ordering::SeqCst) {
+                if acepta {
+                    yo.lanzar(elegidas, al_empezar, al_avanzar, al_terminar);
+                }
+            });
+    }
+
+    /// Runs what the user accepted, unless another cleanup is under way.
+    fn lanzar<E, A, T>(
+        self: &Arc<Self>,
+        elegidas: Vec<Limpieza>,
+        al_empezar: E,
+        al_avanzar: A,
+        al_terminar: T,
+    ) where
+        E: FnOnce() + Send + 'static,
+        A: Fn(Option<f64>) + Send + Sync + 'static,
+        T: FnOnce(&Hecho) + Send + 'static,
+    {
+        if self.ocupado.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let yo = Arc::clone(self);
+        yo.poner(&[], Some(t("Liberando espacio…")));
+        std::thread::spawn(move || {
+            al_empezar();
+            let mut hecho = ejecutar(&elegidas, |avance| {
+                let texto = avance.texto();
+                let fraccion = avance.fraccion();
+                let _ = yo.fila_seguro.set_text(&texto);
+                yo.vista.poner_limpieza(Some(LimpiezaEnCurso {
+                    texto: texto.clone(),
+                    fraccion: Some(fraccion),
+                }));
+                crate::avisar_panel(&yo.app);
+                menu_nativo::aplicar_con_barra(
+                    &yo.app,
+                    &texto,
+                    menu_nativo::FilaProgreso {
+                        encabezado: avance.encabezado(),
+                        cifras: avance.cifras(),
+                        detalle: avance.titulo.clone(),
+                        fraccion,
+                    },
+                );
+                al_avanzar(Some(fraccion));
+            });
+            // From here on nothing is known about how long it takes:
+            // Docker gives the space back when it wants.
+            al_avanzar(None);
+            if hecho.docker_antes.is_some() {
+                // Nothing is being deleted any more: the menu goes back
+                // to work while Docker takes its time.
+                yo.vista.poner_limpieza(None);
+                yo.ocupado.store(false, Ordering::SeqCst);
+                // Measured again, not restored: the old list still
+                // offers what was just deleted.
+                let aparte = Arc::clone(&yo);
+                std::thread::spawn(move || aparte.refrescar());
+                let (minimo, pendiente) = esperar_que_encoja(
+                    bytes_imagen_docker,
+                    hecho.docker_antes,
+                    TOPE_DOCKER,
+                    QUIETUD_DOCKER,
+                    INTERVALO_AVANCE,
+                );
+                hecho = hecho.con_lo_que_encogio(minimo, pendiente);
+                if yo.ocupado.swap(true, Ordering::SeqCst) {
+                    // Another cleanup started meanwhile: it re-measures
+                    // when it ends. This one only reports.
+                    al_terminar(&hecho);
                     return;
                 }
-                yo.poner(&[], Some(t("Liberando espacio…")));
-                std::thread::spawn(move || {
-                    al_empezar();
-                    let mut hecho = ejecutar(&elegidas, |avance| {
-                        let texto = avance.texto();
-                        let fraccion = avance.fraccion();
-                        let _ = yo.fila_seguro.set_text(&texto);
-                        yo.vista.poner_limpieza(Some(LimpiezaEnCurso {
-                            texto: texto.clone(),
-                            fraccion: Some(fraccion),
-                        }));
-                        crate::avisar_panel(&yo.app);
-                        menu_nativo::aplicar_con_barra(
-                            &yo.app,
-                            &texto,
-                            menu_nativo::FilaProgreso {
-                                encabezado: avance.encabezado(),
-                                cifras: avance.cifras(),
-                                detalle: avance.titulo.clone(),
-                                fraccion,
-                            },
-                        );
-                        al_avanzar(Some(fraccion));
-                    });
-                    // From here on nothing is known about how long it takes:
-                    // Docker gives the space back when it wants.
-                    al_avanzar(None);
-                    if hecho.docker_antes.is_some() {
-                        // Nothing is being deleted any more: the menu goes back
-                        // to work while Docker takes its time.
-                        yo.vista.poner_limpieza(None);
-                        yo.ocupado.store(false, Ordering::SeqCst);
-                        // Measured again, not restored: the old list still
-                        // offers what was just deleted.
-                        let aparte = Arc::clone(&yo);
-                        std::thread::spawn(move || aparte.refrescar());
-                        let (minimo, pendiente) = esperar_que_encoja(
-                            bytes_imagen_docker,
-                            hecho.docker_antes,
-                            TOPE_DOCKER,
-                            QUIETUD_DOCKER,
-                            INTERVALO_AVANCE,
-                        );
-                        hecho = hecho.con_lo_que_encogio(minimo, pendiente);
-                        if yo.ocupado.swap(true, Ordering::SeqCst) {
-                            // Another cleanup started meanwhile: it re-measures
-                            // when it ends. This one only reports.
-                            al_terminar(&hecho);
-                            return;
-                        }
-                    }
-                    // Before measuring again, which takes about ten seconds:
-                    // the result is already known.
-                    yo.vista.poner_limpieza(None);
-                    al_terminar(&hecho);
-                    yo.poner(&[], Some(t("Midiendo lo que se puede liberar…")));
-                    yo.ocupado.store(false, Ordering::SeqCst);
-                    yo.refrescar();
-                });
-            });
+            }
+            // Before measuring again, which takes about ten seconds:
+            // the result is already known.
+            yo.vista.poner_limpieza(None);
+            al_terminar(&hecho);
+            yo.poner(&[], Some(t("Midiendo lo que se puede liberar…")));
+            yo.ocupado.store(false, Ordering::SeqCst);
+            yo.refrescar();
+        });
     }
 }
 
@@ -1587,11 +1700,29 @@ mod tests {
         assert!(ids(&filas(Categoria::Tuyo, &lista, None)).contains(&"liberar:papelera".into()));
 
         assert_eq!(
-            fila_seguro(&lista),
+            fila_seguro(&lista, &[]),
             ("Liberar lo seguro…\t6,5 GB".to_string(), true)
         );
         let todo: Vec<String> = elegir(&lista, TODO).into_iter().map(|l| l.id).collect();
         assert_eq!(todo, vec!["caches_de_apps", "logs"]);
+    }
+
+    #[test]
+    fn la_fila_de_lo_seguro_no_suma_lo_que_se_desmarco() {
+        let lista = vec![l("logs", REGENERA, GB), l("npm", REGENERA, 2 * GB)];
+        assert_eq!(
+            fila_seguro(&lista, &["npm".into()]),
+            ("Liberar lo seguro…\t1,0 GB".to_string(), true)
+        );
+        assert_eq!(
+            fila_seguro(&lista, &["npm".into(), "logs".into()]),
+            ("Liberar lo seguro…".to_string(), true),
+            "all unchecked: still clickable, to check them again"
+        );
+        assert_eq!(
+            fila_seguro(&[], &["npm".into()]),
+            ("Nada que liberar ahora mismo".to_string(), false)
+        );
     }
 
     #[test]
@@ -1600,7 +1731,7 @@ mod tests {
         build.categoria = "docker".into();
         let lista = vec![build, l("logs", REGENERA, GB)];
         assert_eq!(elegir(&lista, TODO).len(), 1);
-        assert!(fila_seguro(&lista).0.ends_with("1,0 GB"));
+        assert!(fila_seguro(&lista, &[]).0.ends_with("1,0 GB"));
     }
 
     fn de_docker(id: &str, consecuencia: &str) -> Limpieza {
@@ -1717,7 +1848,7 @@ mod tests {
             .iter()
             .any(|x| x.id == "modelos"));
         assert!(!elegir(&lista, TODO).iter().any(|x| x.id == "modelos"));
-        assert_eq!(fila_seguro(&lista).0, "Liberar lo seguro…\t2,0 GB");
+        assert_eq!(fila_seguro(&lista, &[]).0, "Liberar lo seguro…\t2,0 GB");
     }
 
     #[test]
@@ -1763,7 +1894,7 @@ mod tests {
     fn los_proyectos_no_entran_en_liberar_lo_seguro() {
         let lista = vec![proyecto("p", Some(90), 4 * GB), l("logs", REGENERA, GB)];
         assert_eq!(elegir(&lista, TODO).len(), 1);
-        assert_eq!(fila_seguro(&lista).0, "Liberar lo seguro…\t1,0 GB");
+        assert_eq!(fila_seguro(&lista, &[]).0, "Liberar lo seguro…\t1,0 GB");
     }
 
     #[test]
@@ -1928,6 +2059,59 @@ mod tests {
     }
 
     #[test]
+    fn las_casillas_de_lo_seguro_son_solo_lo_que_liberar_lo_seguro_ejecuta() {
+        let (id, cmd) = CON_ADMIN[0];
+        let lista = vec![
+            l("caches_de_apps", REGENERA, 6 * GB),
+            l("logs", REGENERA, GB),
+            l("modelos", REDESCARGA, 8 * GB),
+            l("papelera", PERMANENTE, 2 * GB),
+            de_docker("docker_build", REGENERA),
+            con_admin(id, cmd),
+            proyecto("p", Some(90), GB),
+        ];
+        let c = casillas_seguro(&lista, &["logs".to_string()]);
+        let ids: Vec<&str> = c.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, vec!["caches_de_apps", "logs"]);
+        assert!(
+            c[0].marcada && !c[1].marcada,
+            "lo excluido empieza sin marcar"
+        );
+        assert_eq!(c[0].texto, "T-caches_de_apps — 6,0 GB");
+    }
+
+    #[test]
+    fn solo_se_ejecutan_las_seguras_marcadas_y_un_id_ajeno_no_ejecuta_nada() {
+        let (id, cmd) = CON_ADMIN[0];
+        let lista = vec![
+            l("caches_de_apps", REGENERA, 6 * GB),
+            l("logs", REGENERA, GB),
+            l("papelera", PERMANENTE, 2 * GB),
+            de_docker("docker_build", REGENERA),
+            con_admin(id, cmd),
+        ];
+        let pedidos: Vec<String> = ["logs", "papelera", "docker_build", id, "inventado"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let ids: Vec<String> = elegir_seguras(&lista, &pedidos)
+            .into_iter()
+            .map(|l| l.id)
+            .collect();
+        assert_eq!(ids, vec!["logs"]);
+        assert!(elegir_seguras(&lista, &[]).is_empty());
+    }
+
+    #[test]
+    fn el_dialogo_de_lo_seguro_no_repite_la_lista_y_libera() {
+        let c = confirmacion_seguro();
+        assert_eq!(c.boton, "Liberar");
+        assert!(!c.permanente);
+        assert!(!c.mensaje.contains('•'), "cada regla va en su casilla");
+        assert!(c.mensaje.contains("desmarcado la próxima vez"));
+    }
+
+    #[test]
     fn antes_de_medir_una_seccion_no_dice_cero() {
         assert_eq!(
             fila_o_espera(false, "Proyectos", fila_proyectos(&[])),
@@ -1984,7 +2168,7 @@ mod tests {
         let f = filas(Categoria::Caches, &[], Some("Midiendo…"));
         assert_eq!(f[0], Fila::Texto("Midiendo…".into()));
         assert_eq!(ids(&f), vec!["externo:caches"]);
-        assert!(!fila_seguro(&[]).1);
+        assert!(!fila_seguro(&[], &[]).1);
     }
 
     #[test]

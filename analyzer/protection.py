@@ -35,10 +35,10 @@ def is_protected_path(file_path: str) -> bool:
 
 
 def _normalizar(file_path: str):
-    """Expande, exige ruta absoluta y resuelve enlaces simbólicos.
+    """Exige ruta absoluta y resuelve enlaces simbólicos.
 
     Devuelve `None` si `file_path` no es una ruta absoluta utilizable (vacía,
-    solo espacios, o relativa). Se rechaza la ruta relativa ANTES de
+    solo espacios, relativa, o con una `~` sin expandir). Se rechaza la ruta relativa ANTES de
     `abspath()`: `abspath()` siempre devuelve algo absoluto anclado al cwd de
     quien llama, así que comprobarlo después sería código muerto que solo
     "funciona" si el cwd cae, por accidente, bajo un prefijo ya prohibido.
@@ -54,10 +54,14 @@ def _normalizar(file_path: str):
     """
     if not file_path or not file_path.strip():
         return None
-    expandida = os.path.expanduser(file_path)
-    if not os.path.isabs(expandida):
+    # No `expanduser` here: whoever asks deletes the path as given, and
+    # neither `shutil.rmtree('~/x')` nor `rm -rf '~/x'` (quoted, as
+    # `comandos.py` writes it) expands the tilde -- both delete `./~/x`
+    # under the caller's cwd. A path with an unexpanded `~` is relative, so it
+    # is refused like any other; `comandos.py` expands it before asking.
+    if not os.path.isabs(file_path):
         return None
-    ruta = os.path.realpath(os.path.normpath(os.path.abspath(expandida)))
+    ruta = os.path.realpath(os.path.normpath(os.path.abspath(file_path)))
     if ruta == '/':
         return None
     return ruta
@@ -68,11 +72,11 @@ def _coincide_con_permitidas(file_path: str) -> bool:
     borrar.
 
     Aislada de `puede_borrarse` a propósito, para poder testear la
-    coincidencia en sí. `puede_borrarse` puede devolver `True` por su
-    `return True` final aunque esta coincidencia nunca se produzca (por
-    ejemplo, si ninguna otra regla bloquea la ruta) -- un test que solo mira
-    el resultado de `puede_borrarse` no puede distinguir "es una caché
-    conocida" de "no coincidió nada que la prohibiera".
+    coincidencia en sí. `puede_borrarse` también devuelve `True` por el eje
+    de artefactos (`es_artefacto`), y hasta la ronda 3 lo devolvía además por
+    un `return True` final -- un test que solo mira el resultado de
+    `puede_borrarse` no distingue "es una caché conocida" de "pasó por otro
+    camino".
     """
     ruta = _normalizar(file_path)
     if ruta is None:
@@ -117,6 +121,12 @@ def _coincide_con_permitidas(file_path: str) -> bool:
         # propio umbral de tamaño (>1GB) y descripción honesta sobre qué
         # implica borrarlo.
         os.path.realpath(os.path.expanduser('~/Library/Developer/Xcode/Archives')),
+        # What Simulator rebuilds by itself (dyld caches per runtime). The
+        # `simuladores` rule used to delete it with its own `rm -rf`, outside
+        # the gate; now it goes through `comandos.py` like every other rule.
+        # Only `Caches`: `CoreSimulator/Devices` holds the installed
+        # simulators and stays forbidden.
+        os.path.realpath(os.path.expanduser('~/Library/Developer/CoreSimulator/Caches')),
     ]
     return any(ruta_cf == p.lower() or ruta_cf.startswith(p.lower() + '/') for p in permitidas)
 
@@ -146,6 +156,27 @@ def es_artefacto(file_path: str) -> bool:
     return False
 
 
+def _en_carpetas_de_proyectos(ruta: str) -> bool:
+    """Where the artifact axis of the gate applies: inside the home, outside
+    `~/Library` and the hidden folders at its top level.
+
+    The only live use of that axis is the projects inventory
+    (`analyzer/proyectos.py`), which walks folders of the home and enters
+    neither `Library` nor hidden folders. Anywhere else a `node_modules` is not
+    something a project's `npm install` rebuilds: npm's global packages
+    (`/usr/local/lib`, `/opt/homebrew/lib`, `~/.nvm`), an editor extension's
+    dependencies (`~/.vscode/extensions`), an app's runtime under `~/Library`,
+    or a backup on an external disk (`/Volumes/...`).
+
+    `ruta` comes already normalized by `_normalizar` (absolute, real).
+    """
+    casa = os.path.realpath(os.path.expanduser('~'))
+    if not ruta.lower().startswith(casa.lower() + '/'):
+        return False
+    primera = ruta[len(casa) + 1:].split('/', 1)[0]
+    return primera.lower() != 'library' and not primera.startswith('.')
+
+
 def puede_borrarse(file_path: str) -> bool:
     """Si una ruta puede ser objetivo de un borrado automático.
 
@@ -163,7 +194,7 @@ def puede_borrarse(file_path: str) -> bool:
     # APFS no distingue mayúsculas de minúsculas por defecto (sí las
     # conserva): '/Volumes/x' y '/volumes/x' son el mismo directorio. Sin
     # normalizar la caja aquí, cambiar la caja de una ruta prohibida basta
-    # para colarla hasta el `return True` final.
+    # para colarla hasta el final de la función.
     ruta_cf = ruta.lower()
 
     if is_protected_path(ruta):
@@ -173,8 +204,9 @@ def puede_borrarse(file_path: str) -> bool:
     # es una whitelist de rutas fijas -- pero estos artefactos viven en rutas
     # arbitrarias del usuario (cualquier proyecto, en cualquier parte), así que
     # no hay una ubicación fija que añadir ahí. Ver `es_artefacto`: solo se
-    # consideran seguros si `is_protected_path` ya los ha dejado pasar (arriba).
-    if es_artefacto(ruta):
+    # consideran seguros si `is_protected_path` ya los ha dejado pasar (arriba),
+    # y solo donde viven los proyectos: ver `_en_carpetas_de_proyectos`.
+    if _en_carpetas_de_proyectos(ruta) and es_artefacto(ruta):
         return True
 
     for cruda in RUTAS_DE_DATOS_DE_USUARIO:
@@ -194,4 +226,7 @@ def puede_borrarse(file_path: str) -> bool:
         if ruta_cf.startswith(prohibida.lower() + '/'):
             return False
 
-    return True
+    # A whitelist ends in "no". What reaches here is in no list at all --
+    # `/Network`, `/cores`, `/nix`, a Linux `/home` or `/mnt` -- and nothing
+    # the engine offers lives there.
+    return False

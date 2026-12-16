@@ -130,6 +130,20 @@ export interface SessionResults {
  * before, so existing callers that only read `.message` see no change; the
  * ones that need to tell a 404 from a 500 read `status` instead of parsing it.
  */
+/**
+ * `/cleanup/execute`'s answer. A dry run answers in the same shape: nothing
+ * in `deleted`, `freed_size` 0, the paths the deletion gate would refuse in
+ * `errors`, and what it would delete in `actions` / `total_size`.
+ */
+export interface ResultadoLimpiezaServidor {
+  dry_run: boolean;
+  deleted: { path: string; size: number }[];
+  errors: { path: string; error: string }[];
+  freed_size: number;
+  actions?: { path: string; size: number; type: string; action: string }[];
+  total_size?: number;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly body: string;
@@ -154,7 +168,9 @@ export class ApiError extends Error {
 
 /** The closed list of recorded metrics (`analyzer/historial.py`). */
 export type MetricaMonitor =
-  | 'libre' | 'purgable' | 'swap' | 'lectura' | 'escritura' | 'memoria' | 'presion' | 'cpu';
+  | 'libre' | 'purgable' | 'swap' | 'lectura' | 'escritura' | 'memoria' | 'presion' | 'cpu'
+  /** Battery charge (%), CPU temperature (°C), network rates (bytes/s). */
+  | 'bateria' | 'temperatura' | 'bajada' | 'subida';
 export type RangoMonitor = '24h' | '7d' | '30d';
 
 /** One bucket: its start (unix seconds) and mean. `v: null` is a gap — the
@@ -175,37 +191,68 @@ export interface SerieMonitor {
   limpiezas: { t: number; bytes: number | null }[];
 }
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  let res: Response;
+/**
+ * How long any API call may take, reply and body included, before it fails
+ * with a clear error. The server is local, so this is only reached when it
+ * accepted the connection and then sat on it (busy with a scan, hung): without
+ * a limit every `await api.x()` behind it waited forever and the page said
+ * nothing. Calls that legitimately take longer pass their own `tiempoMaximo`.
+ */
+export const TIEMPO_MAXIMO_MS = 30_000;
+
+/** Deleting on the server (`/cleanup/execute`) can walk large folders. */
+const TIEMPO_BORRADO_MS = 10 * 60 * 1000;
+
+async function request<T>(path: string, options?: RequestInit & { tiempoMaximo?: number }): Promise<T> {
+  const { tiempoMaximo = TIEMPO_MAXIMO_MS, ...opciones } = options ?? {};
+  const control = new AbortController();
+  let expiro = false;
+  const temporizador = setTimeout(() => { expiro = true; control.abort(); }, tiempoMaximo);
+  const sinRespuesta = () => new Error(t('api.sinRespuesta', { segundos: Math.round(tiempoMaximo / 1000) }));
   try {
-    res = await fetch(`${BASE}${path}`, {
-      ...options,
-      headers: {
-        'Content-Type': 'application/json',
-        ...cabecerasIdioma(),
-        ...authHeaders(),
-        ...(options?.headers ?? {}),
-      },
-    });
-  } catch (e) {
-    // `fetch` only rejects when the request never got a reply: server down,
-    // DNS, connection refused. Anything with a status code lands below.
-    notifyServerDown();
-    throw new Error(t('api.sinConexion', { error: (e as Error).message }));
+    let res: Response;
+    try {
+      res = await fetch(`${BASE}${path}`, {
+        ...opciones,
+        signal: control.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          ...cabecerasIdioma(),
+          ...authHeaders(),
+          ...(opciones.headers ?? {}),
+        },
+      });
+    } catch (e) {
+      // Our own limit: the server is there but did not answer. That is not
+      // "server down", so no banner — the caller shows the error.
+      if (expiro) throw sinRespuesta();
+      // `fetch` only rejects when the request never got a reply: server down,
+      // DNS, connection refused. Anything with a status code lands below.
+      notifyServerDown();
+      throw new Error(t('api.sinConexion', { error: (e as Error).message }));
+    }
+    if (res.status === 401) {
+      // Stale/invalid token — most commonly because the server was restarted
+      // (it mints a new token per run) and this tab still has the old one in
+      // sessionStorage. Surface this distinctly instead of letting it look
+      // like a generic failure (e.g. "empty dashboard, no explanation").
+      notifyAuthInvalid();
+      throw new Error(t('api.tokenInvalido'));
+    }
+    try {
+      if (!res.ok) {
+        const body = await res.text();
+        throw new ApiError(res.status, body);
+      }
+      return await res.json();
+    } catch (e) {
+      // The limit also covers a body that never finishes arriving.
+      if (expiro) throw sinRespuesta();
+      throw e;
+    }
+  } finally {
+    clearTimeout(temporizador);
   }
-  if (res.status === 401) {
-    // Stale/invalid token — most commonly because the server was restarted
-    // (it mints a new token per run) and this tab still has the old one in
-    // sessionStorage. Surface this distinctly instead of letting it look
-    // like a generic failure (e.g. "empty dashboard, no explanation").
-    notifyAuthInvalid();
-    throw new Error(t('api.tokenInvalido'));
-  }
-  if (!res.ok) {
-    const body = await res.text();
-    throw new ApiError(res.status, body);
-  }
-  return res.json();
 }
 
 /** Pull a filename out of a Content-Disposition header, if the server sent one. */
@@ -280,9 +327,10 @@ export const api = {
       body: JSON.stringify({ paths, dry_run: true }),
     }),
   executeCleanup: (paths: string[]) =>
-    request<any>('/cleanup/execute', {
+    request<ResultadoLimpiezaServidor>('/cleanup/execute', {
       method: 'POST',
       body: JSON.stringify({ paths, dry_run: false }),
+      tiempoMaximo: TIEMPO_BORRADO_MS,
     }),
   deleteFile: (path: string) =>
     request<any>('/files/delete', {
@@ -328,7 +376,9 @@ export type MetricaSimple =
   | 'swap_gb_mayor_que'
   | 'presion_al_menos'
   | 'salud_disco'
-  | 'lleno_en_dias_menor_que';
+  | 'lleno_en_dias_menor_que'
+  /** Battery charge below the threshold, only while it discharges. */
+  | 'bateria_pct_menor_que';
 
 export type MetricaRegla = MetricaSimple | { crecimiento: { minutos: number } };
 

@@ -50,6 +50,7 @@ pub mod red_apps;
 pub mod red_menu;
 pub mod red_opciones;
 pub mod reglas;
+pub mod seguro;
 pub mod sensores;
 pub mod servidor;
 pub mod smart;
@@ -456,6 +457,8 @@ fn entrada_reglas(
                 usado_pct: v.total.saturating_sub(v.libre) as f64 / v.total as f64 * 100.0,
             })
             .collect(),
+        // Only a recent reading, and only with a battery.
+        bateria: bateria::para_reglas(u.bateria.as_ref(), u.bateria_leida.map(|t| t.elapsed())),
     }
 }
 
@@ -693,6 +696,12 @@ pub struct Muestreo {
     /// the panel closed (S5, S6).
     pub etiqueta_temp: Arc<AtomicBool>,
     pub etiqueta_gpu: Arc<AtomicBool>,
+    /// An active low-battery rule: the battery is read every minute with the
+    /// panel closed (`reglas::vigila_bateria`).
+    pub bateria_por_reglas: Arc<AtomicBool>,
+    /// The history is recording: battery, network and the CPU's temperature
+    /// are read once a minute with the panel closed, as the CPU is.
+    pub para_historial: Arc<AtomicBool>,
     planificador: Mutex<Option<Planificador>>,
 }
 
@@ -712,6 +721,8 @@ impl Muestreo {
         let red_opciones = red_opciones::Opciones::default();
         let etiqueta_temp = Arc::new(AtomicBool::new(false));
         let etiqueta_gpu = Arc::new(AtomicBool::new(false));
+        let bateria_por_reglas = Arc::new(AtomicBool::new(false));
+        let para_historial = Arc::new(AtomicBool::new(false));
         let lectores: Vec<Box<dyn Lector>> = vec![
             Box::new(muestreo::LectorDisco {
                 leer: disk::read,
@@ -739,14 +750,24 @@ impl Muestreo {
             Box::new(cpu::LectorCpu::nuevo()),
             Box::new(cpu::LectorCpuApps::nuevo()),
             // S4, S7: the Sistema tab.
-            Box::new(bateria::LectorBateria::nuevo(Arc::clone(&bateria_en_barra))),
+            Box::new(bateria::LectorBateria::nuevo(
+                Arc::clone(&bateria_en_barra),
+                Arc::clone(&bateria_por_reglas),
+                Arc::clone(&para_historial),
+            )),
             Box::new(bluetooth::LectorBluetooth::nuevo(Arc::clone(&auriculares))),
             // S3: network.
-            Box::new(red::LectorRed::nuevo(Arc::clone(&etiqueta_red))),
+            Box::new(
+                red::LectorRed::nuevo(Arc::clone(&etiqueta_red))
+                    .con_historial(Arc::clone(&para_historial)),
+            ),
             Box::new(red::LectorRedInfo::nuevo(red_opciones.clone())),
             Box::new(red_apps::LectorRedApps::nuevo()),
             // S5, S6.
-            Box::new(sensores::LectorSensores::nuevo(Arc::clone(&etiqueta_temp))),
+            Box::new(
+                sensores::LectorSensores::nuevo(Arc::clone(&etiqueta_temp))
+                    .con_historial(Arc::clone(&para_historial)),
+            ),
             Box::new(gpu::LectorGpu::nuevo(Arc::clone(&etiqueta_gpu))),
         ];
         let planificador =
@@ -764,6 +785,8 @@ impl Muestreo {
             red_opciones,
             etiqueta_temp,
             etiqueta_gpu,
+            bateria_por_reglas,
+            para_historial,
             planificador: Mutex::new(Some(planificador)),
         }
     }
@@ -2062,6 +2085,8 @@ pub fn despachar(app: &tauri::AppHandle, id: &str) {
         let historial = Arc::clone(&m.historial);
         m.liberador.pedir(
             que,
+            &m.ajustes,
+            m.dir_ajustes.as_deref(),
             move || al_empezar.animar(),
             move |fraccion| {
                 al_avanzar.llenar(fraccion);
@@ -2770,6 +2795,7 @@ pub fn run() {
                 motor.clone(),
                 Arc::clone(&vista),
             );
+            liberador.poner_excluidas(ajustes_iniciales.seguro_excluidas.clone());
 
             // Decirlo desde el arranque, no solo al pulsar: sin motor, el
             // indicador de disco sigue siendo perfectamente útil, así que la
@@ -2901,6 +2927,11 @@ pub fn run() {
                 .red_opciones
                 .ssid
                 .store(ajustes_iniciales.ssid_wifi, Ordering::Relaxed);
+            // Battery, network and temperature history (the consumer keeps
+            // this in step with Ajustes › Historial).
+            muestreo
+                .para_historial
+                .store(historial.activo() && !historial.roto(), Ordering::Relaxed);
             app.manage(Arc::clone(&muestreo));
             let (pide_remedir, pedidos_remedir) = mpsc::sync_channel(1);
             let pintor = Arc::new(Pintor {
@@ -3014,6 +3045,12 @@ pub fn run() {
                 // Per-app writes are sampled only while a growth rule is on.
                 muestreo.crecimiento.store(
                     !reglas::ventanas(evaluador.reglas()).is_empty(),
+                    Ordering::Relaxed,
+                );
+                // And the battery with the panel closed only while a
+                // low-battery rule is on.
+                muestreo.bateria_por_reglas.store(
+                    reglas::vigila_bateria(evaluador.reglas()),
                     Ordering::Relaxed,
                 );
                 let mut escrituras = crecimiento::Escrituras::default();
@@ -3144,8 +3181,11 @@ pub fn run() {
                                     repintar_si(&pintor, &muestreo, plantilla::usa_otras);
                                 }
                                 // S5, S6: only the label may need them here.
-                                Muestra::Sensores(_) => {
+                                Muestra::Sensores(l) => {
                                     repintar_si(&pintor, &muestreo, plantilla::usa_temp);
+                                    if let Some(c) = sensores::temperatura_cpu(&l) {
+                                        historial.anotar(Metrica::Temperatura, "", c);
+                                    }
                                 }
                                 Muestra::Gpu(_) => {
                                     repintar_si(&pintor, &muestreo, plantilla::usa_gpu);
@@ -3166,12 +3206,20 @@ pub fn run() {
                                         poner_vista_procesos(&vista, &i, &u);
                                     }
                                 }
-                                Muestra::Bateria(_) => {
+                                Muestra::Bateria(b) => {
                                     repintar_si(&pintor, &muestreo, plantilla::usa_bateria);
+                                    // No battery, no series: never a zero.
+                                    if let Some(p) = b.and_then(|b| b.porcentaje) {
+                                        historial.anotar(Metrica::Bateria, "", p);
+                                    }
                                 }
                                 Muestra::Bluetooth(_) => {}
-                                Muestra::Red(_) => {
+                                Muestra::Red(r) => {
                                     repintar_si(&pintor, &muestreo, plantilla::usa_red);
+                                    if let Some(t) = r.actual {
+                                        historial.anotar(Metrica::Bajada, "", t.bajada);
+                                        historial.anotar(Metrica::Subida, "", t.subida);
+                                    }
                                 }
                                 Muestra::RedInfo(_) | Muestra::RedApps(_) => {}
                                 Muestra::MemoriaApps(_) | Muestra::CpuApps(_) => {
@@ -3231,6 +3279,10 @@ pub fn run() {
                                         if !crece {
                                             escrituras.vaciar();
                                         }
+                                        muestreo.bateria_por_reglas.store(
+                                            reglas::vigila_bateria(evaluador.reglas()),
+                                            Ordering::Relaxed,
+                                        );
                                     }
                                     let t = arranque.elapsed().as_secs();
                                     lecturas_libre.push_back((t, gb(usage.available)));
@@ -3284,6 +3336,9 @@ pub fn run() {
                                 }
                             }
                         }
+                        muestreo
+                            .para_historial
+                            .store(historial.activo() && !historial.roto(), Ordering::Relaxed);
                         if !historial_roto && historial.roto() {
                             // Said once, where the setting is.
                             historial_roto = true;

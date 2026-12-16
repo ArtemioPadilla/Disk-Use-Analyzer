@@ -3,6 +3,7 @@ import { api, type AnalysisSession } from '../lib/api';
 import { emit } from '../lib/events';
 import { formatBytes } from '../lib/format';
 import { idioma, t, type Clave } from '../lib/i18n';
+import { recuperable } from '../lib/limpieza';
 
 const ESTADOS = ['completed', 'running', 'error', 'cancelled', 'interrupted'];
 
@@ -35,13 +36,16 @@ export default function SessionList() {
       const s1 = r1.results?.[0]?.report?.summary;
       const s2 = r2.results?.[0]?.report?.summary;
       if (s1 && s2) {
+        // What each analysis offered to free, not the engine's recoverable_space.
+        const rec1 = recuperable(r1) ?? 0;
+        const rec2 = recuperable(r2) ?? 0;
         setComparison({
           session1: comparing[0],
           session2: comparing[1],
-          s1, s2,
+          s1, s2, rec1, rec2,
           sizeDelta: s2.total_size - s1.total_size,
           filesDelta: s2.files_scanned - s1.files_scanned,
-          recoverableDelta: s2.recoverable_space - s1.recoverable_space,
+          recoverableDelta: rec2 - rec1,
         });
       }
     } catch (e) {
@@ -96,9 +100,9 @@ export default function SessionList() {
             <div style={{ textAlign: 'center' }}>{comparison.s2.files_scanned.toLocaleString(idioma())}</div>
 
             <div style={{ color: 'var(--text-muted)' }}>{t('sesiones.recuperable')}</div>
-            <div style={{ textAlign: 'center' }}>{formatBytes(comparison.s1.recoverable_space)}</div>
+            <div style={{ textAlign: 'center' }}>{formatBytes(comparison.rec1)}</div>
             <div style={{ textAlign: 'center' }}>
-              {formatBytes(comparison.s2.recoverable_space)}
+              {formatBytes(comparison.rec2)}
               <span style={{ color: comparison.recoverableDelta > 0 ? 'var(--warning)' : 'var(--success)', marginLeft: '0.25rem', fontSize: '0.75rem' }}>
                 {comparison.recoverableDelta > 0 ? '\u2191' : '\u2193'}{formatBytes(Math.abs(comparison.recoverableDelta))}
               </span>

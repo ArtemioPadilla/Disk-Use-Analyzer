@@ -103,6 +103,40 @@ describe('ReglasEditor', () => {
     });
   });
 
+  it('las reglas de batería llegan apagadas y se encienden y guardan como las demás', async () => {
+    const puts = servidor(conDefecto());
+    render(<ReglasEditor />);
+    const baja = await screen.findByRole('group', { name: 'Regla bateria-baja' });
+    const critica = screen.getByRole('group', { name: 'Regla bateria-critica' });
+    expect((within(baja).getByLabelText('Qué vigila') as HTMLSelectElement).value).toBe('bateria_pct_menor_que');
+    expect(within(baja).getByRole('option', { name: 'Batería por debajo de' })).toBeTruthy();
+    expect(within(baja).getByText('%')).toBeTruthy();
+    expect(within(baja).getByText(/mientras se descarga/)).toBeTruthy();
+    expect(within(baja).queryByLabelText('Volumen')).toBeNull();
+    const activa = within(critica).getByLabelText('Activa') as HTMLInputElement;
+    expect(activa.checked).toBe(false);
+    fireEvent.click(activa);
+    fireEvent.click(screen.getByText('Guardar avisos'));
+    await screen.findByText(/Guardado/);
+    const enviada = puts[0].reglas.find((r: { id: string }) => r.id === 'bateria-critica');
+    expect(enviada).toEqual({ ...porDefecto.reglas.find(r => r.id === 'bateria-critica'), activa: true });
+  });
+
+  it('elegir batería en una regla nueva pone 20 % y quita el volumen', async () => {
+    const puts = servidor(conDefecto());
+    render(<ReglasEditor />);
+    await screen.findByRole('group', { name: 'Regla libre-bajo' });
+    fireEvent.click(screen.getByText('Añadir regla'));
+    const nueva = screen.getByRole('group', { name: `Regla regla-${porDefecto.reglas.length + 1}` });
+    fireEvent.change(within(nueva).getByLabelText('Volumen'), { target: { value: 'UUID-1' } });
+    fireEvent.change(within(nueva).getByLabelText('Qué vigila'), { target: { value: 'bateria_pct_menor_que' } });
+    fireEvent.click(screen.getByText('Guardar avisos'));
+    await screen.findByText(/Guardado/);
+    expect(puts[0].reglas[porDefecto.reglas.length]).toMatchObject({
+      metrica: 'bateria_pct_menor_que', umbral: 20, histeresis: 5, volumen: null,
+    });
+  });
+
   it('un volumen vacío es el disco principal', async () => {
     const puts = servidor(conDefecto());
     render(<ReglasEditor />);
@@ -151,6 +185,15 @@ describe('ReglasEditor in English', () => {
     expect(await screen.findByText(/^Saved\./)).toBeTruthy();
     expect(puts).toHaveLength(1);
     expect(puts[0].reglas.find((r: { id: string }) => r.id === 'libre-bajo').umbral).toBe(35);
+  });
+
+  it('names the battery rule in English', async () => {
+    ponerIdiomaNavegador('en-US');
+    servidor(conDefecto());
+    render(<ReglasEditor />);
+    const baja = await screen.findByRole('group', { name: 'Rule bateria-baja' });
+    expect(within(baja).getByRole('option', { name: 'Battery below' })).toBeTruthy();
+    expect(within(baja).getByText(/while it discharges/)).toBeTruthy();
   });
 
   it('says where the alerts come from without the app', async () => {

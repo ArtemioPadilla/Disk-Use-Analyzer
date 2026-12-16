@@ -10,6 +10,9 @@ import os
 import subprocess
 import tempfile
 
+import pytest
+
+from analyzer import comandos
 from analyzer.comandos import borrar_contenido, borrar_rutas, escapar
 
 # Desde que comandos.py instala la verja de protection.puede_borrarse
@@ -156,17 +159,41 @@ def test_escapar_sobrevive_al_viaje_de_ida_y_vuelta():
         assert shlex.split(escapar(peligro)) == [peligro]
 
 
-def test_una_ruta_vacia_no_produce_comando():
+@pytest.fixture
+def verja_abierta(monkeypatch):
+    """The deletion gate as if it had a bug that let everything through.
+
+    `puede_borrarse` already rejects an empty path and `/`, so with the real
+    gate the two tests below passed even after removing comandos.py's own
+    check: they tested the gate, not the last-resort net they are named after.
+    """
+    monkeypatch.setattr(comandos, "puede_borrarse", lambda _ruta: True)
+
+
+@pytest.mark.parametrize("construir", [borrar_contenido, borrar_rutas])
+def test_una_ruta_vacia_no_produce_comando(construir, verja_abierta):
     """Una ruta vacía convertiría `rm -rf ''/*` en algo impredecible."""
-    assert borrar_contenido([]) == ""
-    assert borrar_contenido([""]) == ""
-    assert borrar_rutas(["   "]) == ""
+    assert construir([]) == ""
+    for vacia in ["", "   ", None]:
+        assert construir([vacia]) == "", f"{vacia!r} produjo un comando"
 
 
-def test_la_raiz_nunca_genera_comando():
-    """Salvaguarda de último recurso: nada construye un borrado de `/`."""
-    assert borrar_contenido(["/"]) == ""
-    assert borrar_rutas(["/"]) == ""
+@pytest.mark.parametrize("construir", [borrar_contenido, borrar_rutas])
+def test_la_raiz_nunca_genera_comando(construir, verja_abierta):
+    """Salvaguarda de último recurso: nada construye un borrado de `/`,
+    ni aunque la verja de protection.py fallara."""
+    # The last four used to slip through: the net only knew literal spellings
+    # of `/`, and only the gate stood between them and `rm -rf /..`.
+    for raiz in ["/", "//", "/.", "/./", " / ", "///", "/..", "/./.", "/tmp/.."]:
+        assert construir([raiz]) == "", f"{raiz!r} produjo un comando"
+
+
+def test_la_raiz_y_lo_vacio_tampoco_pasan_la_verja():
+    """Las dos capas, cada una por su lado: la verja real también los
+    rechaza, así que un fallo de una sola no basta para borrar `/`."""
+    for ruta in ["", "   ", "/", "//", "/.", "///", "/..", "/tmp/.."]:
+        assert borrar_contenido([ruta]) == ""
+        assert borrar_rutas([ruta]) == ""
 
 
 # -- Ronda de arreglo 1: tres sitios que el grep del brief no cazaba porque
@@ -208,27 +235,6 @@ def test_conda_env_remove_escapa_el_nombre_del_entorno():
     assert shlex.split(cmd) == ["conda", "env", "remove", "-n", env_name]
 
 
-def test_git_gc_escapa_la_ruta_del_repo():
-    """disk_analyzer.py:813 usaba comillas simples manuales sin escapar
-    el contenido -- el mismo patrón exacto del bug original.
-    """
-    analyzer = DiskAnalyzer(".")
-    repo_path = "/tmp/x' ; touch pwned ; echo '/repo"
-    analyzer.large_files = [
-        {
-            "path": f"{repo_path}/.git/objects/pack/pack-abc.pack",
-            "size": 200 * 1024 * 1024,
-        }
-    ]
-
-    recs = analyzer.detect_smart_recommendations()
-    git_recs = [r for r in recs if r["type"] == "Git Pack Files Grandes"]
-    assert git_recs, "la recomendación de git gc no se generó (fixture desalineado)"
-
-    cmd = git_recs[0]["command"]
-    assert shlex.split(cmd) == ["cd", repo_path, "&&", "git", "gc", "--aggressive"]
-
-
 def test_du_sh_otros_escapa_la_ruta_y_de_verdad_lista_el_contenido():
     """disk_analyzer.py:3974 interpolaba `path` dentro de comillas dobles, que
     no neutralizan `$(...)`: dentro de comillas dobles POSIX, la sustitución
@@ -249,10 +255,19 @@ def test_du_sh_otros_escapa_la_ruta_y_de_verdad_lista_el_contenido():
         assert commands, "no se generó comando para 'Otros' (fixture desalineado)"
         cmd = commands[0]["command"]
 
-        _ejecutar(cmd, cwd=box)
+        salida = subprocess.run(["/bin/sh", "-c", cmd], cwd=box,
+                                capture_output=True, text=True).stdout
 
         assert not os.path.exists(os.path.join(box, "pwned")), (
             "se ejecutó un comando arbitrario embebido en el nombre de la carpeta"
+        )
+        # The second half of the name: the glob has to stay OUTSIDE the
+        # quotes. Quoted with the path (`'dir/*'`), du gets a literal
+        # asterisk, lists nothing and the user sees an empty review; before,
+        # this test only checked that nothing was injected, so it passed
+        # with a command that lists nothing, or with no command at all.
+        assert os.path.join(peligroso, "a") in salida, (
+            f"el comando no listó el contenido de la carpeta: {cmd!r} -> {salida!r}"
         )
 
 
@@ -266,7 +281,9 @@ def test_print_report_escapa_el_rm_f_sugerido_para_cache():
     el mismo defecto.
     """
     analyzer = DiskAnalyzer(".")
-    peligroso = "/tmp/x' ; touch pwned ; echo '/cache.db"
+    # Inside a known cache: since round 3 the suggestion also goes through the
+    # deletion gate, which refuses anything outside one (/tmp included).
+    peligroso = os.path.join(_RAIZ_SANDBOX, "x' ; touch pwned ; echo '/cache.db")
 
     report = {
         'summary': {

@@ -55,7 +55,7 @@ def _recomendaciones():
 
 
 def _recomendaciones_inteligentes():
-    """Construye un DiskAnalyzer con estado sintético que dispara las 6
+    """Construye un DiskAnalyzer con estado sintético que dispara las 4
     detecciones de detect_smart_recommendations, sin tocar el disco real
     (salvo la llamada a `tmutil`, que se mockea)."""
     home = str(Path.home())
@@ -69,27 +69,17 @@ def _recomendaciones_inteligentes():
         'size': 500 * MB, 'age_days': 200,
     })
 
-    # 2. node_modules huérfano: sin .git/HEAD ni package.json en el padre
-    node_modules = '/ruta_de_prueba_que_no_existe_xyz/proyecto/node_modules'
-    analyzer.directory_sizes[node_modules] = 300 * MB
-
-    # 3. Múltiples instalaciones de Python (Homebrew + Anaconda, ambas >100MB)
+    # 2. Múltiples instalaciones de Python (Homebrew + Anaconda, ambas >100MB)
     analyzer.directory_sizes['/opt/homebrew/lib/python3.11'] = 150 * MB
     analyzer.directory_sizes['/opt/anaconda3/lib/python3.11'] = 150 * MB
 
-    # 4. Repo git con pack files grandes (>100MB)
-    analyzer.large_files.append({
-        'path': '/ruta_de_prueba_repo/.git/objects/pack/pack-abc123.pack',
-        'size': 150 * MB, 'age_days': 5,
-    })
-
-    # 5. Snapshots locales de Time Machine (mockeado, no toca el sistema real)
+    # 3. Snapshots locales de Time Machine (mockeado, no toca el sistema real)
     fake_tmutil = subprocess.CompletedProcess(
         args=['tmutil', 'listlocalsnapshots', '/'], returncode=0,
         stdout='com.apple.TimeMachine.2024-01-01-000000.local\n',
     )
 
-    # 6. Xcode Archives antiguos (>1GB)
+    # 4. Xcode Archives antiguos (>1GB)
     xcode_archives = f'{home}/Library/Developer/Xcode/Archives'
     analyzer.directory_sizes[f'{xcode_archives}/2024-01-01/App.xcarchive'] = 2 * GB
 
@@ -131,8 +121,8 @@ def test_toda_recomendacion_inteligente_declara_su_efecto():
     el motor compartido."""
     recs = _recomendaciones_inteligentes()
     tipos_esperados = {
-        'Entorno Conda Obsoleto', 'node_modules Huerfano',
-        'Multiples Instalaciones Python', 'Git Pack Files Grandes',
+        'Entorno Conda Obsoleto',
+        'Multiples Instalaciones Python',
         'Snapshots Locales de Time Machine', 'Xcode Archives Antiguos',
     }
     tipos_encontrados = {r['type'] for r in recs}
@@ -150,9 +140,7 @@ def test_recomendaciones_inteligentes_con_efecto_correcto():
     """Cada detección inteligente clasificada según su comando real."""
     esperado = {
         'Entorno Conda Obsoleto': 'irreversible',       # conda env remove
-        'node_modules Huerfano': 'borra',                # comandos.borrar_rutas
         'Multiples Instalaciones Python': 'solo_lista',  # comentario, no acción
-        'Git Pack Files Grandes': 'irreversible',        # git gc --aggressive
         'Snapshots Locales de Time Machine': 'irreversible',  # tmutil
         'Xcode Archives Antiguos': 'borra',              # comandos.borrar_contenido
     }
