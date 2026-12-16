@@ -21,7 +21,7 @@ pub const PREFIJO_SECCION: &str = "secciones:";
 
 /// The presets of the last step, in order: (id, title, description). The
 /// texts are translation keys: `panel` and `ids` translate them.
-pub const PRESETS: [(&str, &str, &str); 3] = [
+pub const PRESETS: [(&str, &str, &str); 4] = [
     (
         "disco",
         "Solo disco",
@@ -35,22 +35,30 @@ pub const PRESETS: [(&str, &str, &str); 3] = [
     (
         "desarrollador",
         "Desarrollador",
-        "Todo, con CPU, proyectos, worktrees y ambientes.",
+        "Actividad, memoria, CPU, proyectos, worktrees y ambientes.",
+    ),
+    (
+        "completo",
+        "Completo",
+        "Todo: también las pestañas Red y Sistema.",
     ),
 ];
 
 /// What a preset turns on. None: not a preset.
 pub fn preset(id: &str) -> Option<Secciones> {
-    let (actividad, memoria, cpu, desarrollo) = match id {
-        "disco" => (false, false, false, false),
-        "disco_memoria" => (true, true, false, false),
-        "desarrollador" => (true, true, true, true),
+    let (actividad, memoria, cpu, red, sistema, desarrollo) = match id {
+        "disco" => (false, false, false, false, false, false),
+        "disco_memoria" => (true, true, false, false, false, false),
+        "desarrollador" => (true, true, true, false, false, true),
+        "completo" => (true, true, true, true, true, true),
         _ => return None,
     };
     Some(Secciones {
         actividad,
         memoria,
         cpu,
+        red,
+        sistema,
         desarrollo,
     })
 }
@@ -63,6 +71,8 @@ pub fn pestanas(s: &Secciones) -> Vec<Pestana> {
             (s.actividad, Pestana::Actividad),
             (s.memoria, Pestana::Memoria),
             (s.cpu, Pestana::Cpu),
+            (s.red, Pestana::Red),
+            (s.sistema, Pestana::Sistema),
         ]
         .into_iter()
         .filter_map(|(si, p)| si.then_some(p)),
@@ -72,10 +82,12 @@ pub fn pestanas(s: &Secciones) -> Vec<Pestana> {
 
 /// The check items of Ajustes › Secciones: (key, text). The text is a
 /// translation key.
-pub const SECCIONES: [(&str, &str); 4] = [
+pub const SECCIONES: [(&str, &str); 6] = [
     ("actividad", "Pestaña Actividad"),
     ("memoria", "Pestaña Memoria"),
     ("cpu", "Pestaña CPU"),
+    ("red", "Pestaña Red"),
+    ("sistema", "Pestaña Sistema"),
     ("desarrollo", "Desarrollo (proyectos, worktrees, ambientes)"),
 ];
 
@@ -84,6 +96,8 @@ pub fn seccion(s: &Secciones, clave: &str) -> Option<bool> {
         "actividad" => s.actividad,
         "memoria" => s.memoria,
         "cpu" => s.cpu,
+        "red" => s.red,
+        "sistema" => s.sistema,
         "desarrollo" => s.desarrollo,
         _ => return None,
     })
@@ -94,6 +108,8 @@ pub fn poner_seccion(s: &mut Secciones, clave: &str, si: bool) -> bool {
         "actividad" => &mut s.actividad,
         "memoria" => &mut s.memoria,
         "cpu" => &mut s.cpu,
+        "red" => &mut s.red,
+        "sistema" => &mut s.sistema,
         "desarrollo" => &mut s.desarrollo,
         _ => return false,
     };
@@ -173,8 +189,30 @@ mod tests {
         );
         assert!(!m.desarrollo);
         let t = preset("desarrollador").unwrap();
-        assert_eq!(pestanas(&t).len(), 4);
+        assert_eq!(
+            pestanas(&t),
+            vec![
+                Pestana::Disco,
+                Pestana::Actividad,
+                Pestana::Memoria,
+                Pestana::Cpu
+            ],
+            "como antes de Red y Sistema"
+        );
         assert!(t.desarrollo);
+        let c = preset("completo").unwrap();
+        assert_eq!(
+            pestanas(&c),
+            vec![
+                Pestana::Disco,
+                Pestana::Actividad,
+                Pestana::Memoria,
+                Pestana::Cpu,
+                Pestana::Red,
+                Pestana::Sistema
+            ]
+        );
+        assert_eq!(c, Secciones::default(), "completo es todo encendido");
         assert_eq!(preset("otro"), None);
     }
 
@@ -198,7 +236,7 @@ mod tests {
     fn cerrar_a_mitad_deja_todo_a_la_vista() {
         // Nothing chosen: what the app showed before B9.
         let s = Ajustes::default().secciones;
-        assert_eq!(pestanas(&s).len(), 4);
+        assert_eq!(pestanas(&s).len(), 6);
         assert!(s.desarrollo);
     }
 

@@ -90,7 +90,7 @@ describe('panel in English', () => {
 
   it('writes its own texts in the language Rust sends', async () => {
     const r = await pintar(enIngles());
-    expect(r.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Disk', 'Activity', 'Memory', 'CPU']);
+    expect(r.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Disk', 'Activity', 'Memory', 'CPU', 'Network', 'System']);
     expect(r.getByText('What takes up space')).toBeTruthy();
     expect(r.getAllByText('Purgeable').length).toBeGreaterThan(0);
     expect(r.getByRole('contentinfo').textContent).toContain('Version');

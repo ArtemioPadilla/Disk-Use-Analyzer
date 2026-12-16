@@ -1693,10 +1693,10 @@ pestaña o sección del panel.
 | | Qué | Cómo | Bloqueos |
 |---|---|---|---|
 | S3 | Red: subida, bajada, IP local, latencia | `getifaddrs` y `sysctl NET_RT_IFLIST2`; interfaz primaria con `SCDynamicStore`. IP pública solo si E8.c lo permite. SSID con CoreWLAN, que pide Ubicación: apagado por defecto | E8.c |
-| S4 | Batería | `IOPSCopyPowerSourcesInfo` (en `objc2-io-kit`, feature `ps`) y `AppleSmartBattery`: ciclos, capacidad de diseño y máxima, temperatura, adaptador | — |
+| S4 | Batería | `IOPSCopyPowerSourcesInfo` (en `objc2-io-kit`, feature `ps`) y `AppleSmartBattery`: ciclos, capacidad de diseño y máxima, temperatura, adaptador | — · **Implementado** (`bateria.rs`, pestaña Sistema, `$bateria%`): IOPS declarado a mano; «Capacidad máxima» = `NominalChargeCapacity` / `DesignCapacity`, tope 100 % como Ajustes del Sistema. Cada 30 s solo con la pestaña o la etiqueta. Sin aviso (no cabe en `reglas.rs` sin interfaz) ni apps por energía (no es público). Falta un Mac: claves, esa capacidad, «sin batería» en un sobremesa |
 | S5 | Temperaturas | Apple Silicon: `IOHIDEventSystemClient` (API privada). Intel: SMC. La del SSD ya la da D5 | API privada |
 | S6 | GPU, ANE, FPS | `IOAccelerator` › `PerformanceStatistics`; ANE y FPS con IOReport (privada) | API privada |
-| S7 | Batería de Bluetooth | IOBluetooth y `system_profiler` (lento, en caché); pide permiso de Bluetooth | Permiso TCC |
+| S7 | Batería de Bluetooth | IOBluetooth y `system_profiler` (lento, en caché); pide permiso de Bluetooth | Permiso TCC · **Implementado** (`bluetooth.rs`): `BatteryPercent` del IORegistry sin permiso; auriculares con `system_profiler` solo con Ajustes › Sistema › «Incluir auriculares» (apagado), en su hilo, cada 10 min como mucho, tope 20 s; `NSBluetoothAlwaysUsageDescription` en `Info.plist`. Falta un Mac: qué clases publican la batería, el JSON real, si sale el diálogo |
 | B12 | Widget de escritorio | Extensión WidgetKit en Swift; la app escribe `widget.json` en un App Group | **R5** |
 
 ## 11. Al cerrar la épica

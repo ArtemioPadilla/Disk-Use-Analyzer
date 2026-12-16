@@ -260,7 +260,11 @@ The project has three interfaces: CLI, GUI, and Web.
     and the app holding it), `volumenes.rs` + `volumenes_app.rs` (every mounted
     volume, its submenu), `actividad.rs` (read/write rates per physical disk),
     `procesos.rs` (who reads and writes, per app), `ram.rs`, `cpu.rs`, `smart.rs`
-    (NVMe health), `desglose.rs` (what "Sistema y otros" is made of; read-only)
+    (NVMe health), `desglose.rs` (what "Sistema y otros" is made of; read-only),
+    `bateria.rs` (charge, time left and health of the battery; `None` on a desktop),
+    `bluetooth.rs` (device batteries from the IORegistry; headphones through
+    `system_profiler` only with Ajustes › Sistema › "Incluir auriculares", off by
+    default), `ioreg.rs` (registry properties as plain values, for pure parsing)
   - Memory of the past: `historial.rs` + `historial.sql` (SQLite, written by one
     thread; the web's `/monitor` reads it read-only), `prediccion.rs` ("se llena en…")
   - Alerts: `reglas.rs` (the alert rules, `reglas.json` in the app's config dir,

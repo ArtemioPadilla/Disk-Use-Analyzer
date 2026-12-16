@@ -15,7 +15,15 @@ import {
   formatoTasa,
   formatoTotal,
 } from '../lib/format';
-import type { Consecuencia, Nivel, Pestana, Veredicto, VolumenPanel } from './tipos';
+import type {
+  Alimentacion,
+  CondicionBateria,
+  Consecuencia,
+  Nivel,
+  Pestana,
+  Veredicto,
+  VolumenPanel,
+} from './tipos';
 
 export type Idioma = 'es' | 'en';
 
@@ -48,7 +56,14 @@ const es = {
 
   // Tabs
   secciones: 'Secciones',
-  pestana: { disco: 'Disco', actividad: 'Actividad', memoria: 'Memoria', cpu: 'CPU' } as Record<Pestana, string>,
+  pestana: {
+    disco: 'Disco',
+    actividad: 'Actividad',
+    memoria: 'Memoria',
+    cpu: 'CPU',
+    red: 'Red',
+    sistema: 'Sistema',
+  } as Record<Pestana, string>,
 
   // Rows and buttons
   nivel: {
@@ -187,6 +202,50 @@ const es = {
   appsQueMasUsan: 'Apps que más usan',
   appsQueMasMemoria: 'Apps que más memoria usan',
 
+  // Sistema: battery (S4) and devices (S7)
+  bateria: 'Batería',
+  alimentacion: {
+    cargando: 'Cargando',
+    adaptador: 'Con adaptador',
+    bateria: 'Con batería',
+  } as Record<Alimentacion, string>,
+  alimentacionCorta: {
+    cargando: 'cargando',
+    adaptador: 'conectada',
+    bateria: 'con batería',
+  } as Record<Alimentacion, string>,
+  etiquetaBateria: (pct: string, estado: string | null) => `Batería: ${pct}${estado ? `, ${estado}` : ''}`,
+  hastaVaciarse: 'Hasta vaciarse',
+  hastaLlenarse: 'Hasta llenarse',
+  calculando: 'Calculando…',
+  duracion: (min: number) => {
+    const h = Math.floor(min / 60);
+    const m = Math.round(min % 60);
+    return h ? `${h} h ${m} min` : `${m} min`;
+  },
+  saludBateria: 'Salud de la batería',
+  capacidadMaximaMinuscula: 'capacidad máxima',
+  capacidad: 'Capacidad',
+  mahDe: (max: string, diseno: string) => `${max} de ${diseno} mAh`,
+  mah: (n: string) => `${n} mAh`,
+  ciclos: 'Ciclos',
+  adaptador: 'Adaptador',
+  vatios: (w: string) => `${w} W`,
+  condicion: 'Condición',
+  condicionValor: {
+    normal: { texto: 'Normal', tono: 'ok' },
+    revisar: { texto: 'Se recomienda revisión', tono: 'aviso' },
+    fallo: { texto: 'Fallo permanente', tono: 'critico' },
+  } as Record<CondicionBateria, { texto: string; tono: Tono }>,
+  dispositivos: 'Dispositivos',
+  izquierdo: 'Izq.',
+  derecho: 'Der.',
+  estuche: 'Estuche',
+  nivelesDe: (nombre: string, niveles: string) => `${nombre}: ${niveles}`,
+  sinBateriaNiDispositivos: 'Este Mac no tiene batería y ningún dispositivo conectado informa de la suya.',
+  sinDispositivos: 'Ningún dispositivo conectado informa de su batería.',
+  pistaAuriculares: 'Para ver los auriculares: Ajustes › Sistema › Incluir auriculares.',
+
   // Welcome
   pasos: ['Bienvenida', 'Acceso total al disco', 'Avisos', 'Actualizaciones', 'Qué enseñar'],
   pasoDe: (n: number, total: number) => `Paso ${n} de ${total}`,
@@ -225,7 +284,14 @@ const en: Textos = {
   version: (v: string) => `Version ${v}`,
 
   secciones: 'Sections',
-  pestana: { disco: 'Disk', actividad: 'Activity', memoria: 'Memory', cpu: 'CPU' },
+  pestana: {
+    disco: 'Disk',
+    actividad: 'Activity',
+    memoria: 'Memory',
+    cpu: 'CPU',
+    red: 'Network',
+    sistema: 'System',
+  },
 
   nivel: {
     ok: { texto: 'Good', tono: 'ok' },
@@ -358,6 +424,49 @@ const en: Textos = {
   repartoMemoria: (partes: string) => `Memory breakdown: ${partes}`,
   appsQueMasUsan: 'Top apps',
   appsQueMasMemoria: 'Apps using the most memory',
+
+  bateria: 'Battery',
+  alimentacion: {
+    cargando: 'Charging',
+    adaptador: 'On power adapter',
+    bateria: 'On battery',
+  },
+  alimentacionCorta: {
+    cargando: 'charging',
+    adaptador: 'plugged in',
+    bateria: 'on battery',
+  },
+  etiquetaBateria: (pct: string, estado: string | null) => `Battery: ${pct}${estado ? `, ${estado}` : ''}`,
+  hastaVaciarse: 'Until empty',
+  hastaLlenarse: 'Until full',
+  calculando: 'Calculating…',
+  duracion: (min: number) => {
+    const h = Math.floor(min / 60);
+    const m = Math.round(min % 60);
+    return h ? `${h} h ${m} min` : `${m} min`;
+  },
+  saludBateria: 'Battery health',
+  capacidadMaximaMinuscula: 'maximum capacity',
+  capacidad: 'Capacity',
+  mahDe: (max: string, diseno: string) => `${max} of ${diseno} mAh`,
+  mah: (n: string) => `${n} mAh`,
+  ciclos: 'Cycle count',
+  adaptador: 'Power adapter',
+  vatios: (w: string) => `${w} W`,
+  condicion: 'Condition',
+  condicionValor: {
+    normal: { texto: 'Normal', tono: 'ok' },
+    revisar: { texto: 'Service recommended', tono: 'aviso' },
+    fallo: { texto: 'Permanent failure', tono: 'critico' },
+  },
+  dispositivos: 'Devices',
+  izquierdo: 'L',
+  derecho: 'R',
+  estuche: 'Case',
+  nivelesDe: (nombre: string, niveles: string) => `${nombre}: ${niveles}`,
+  sinBateriaNiDispositivos: 'This Mac has no battery, and no connected device reports one.',
+  sinDispositivos: 'No connected device reports its battery.',
+  pistaAuriculares: 'To see headphones: Settings › System › Include Headphones.',
 
   pasos: ['Welcome', 'Full Disk Access', 'Alerts', 'Updates', 'What to show'],
   pasoDe: (n: number, total: number) => `Step ${n} of ${total}`,

@@ -21,12 +21,14 @@ pub struct Valores {
     pub swap: Option<u64>,
     pub memoria_pct: Option<f64>,
     pub cpu_pct: Option<f64>,
+    /// The battery's charge (S4). None too on a Mac without one.
+    pub bateria_pct: Option<f64>,
 }
 
 /// The variables, longest first where one is the start of another, so
 /// `$usado%` wins over `$usado`. The names are the same in every language;
 /// what they show is translated by `ayuda`.
-pub const VARIABLES: [(&str, &str); 10] = [
+pub const VARIABLES: [(&str, &str); 11] = [
     ("$libre%", "porcentaje libre"),
     ("$libre", "espacio libre"),
     ("$usado%", "porcentaje usado"),
@@ -37,6 +39,7 @@ pub const VARIABLES: [(&str, &str); 10] = [
     ("$swap", "swap en uso"),
     ("$memoria%", "memoria usada"),
     ("$cpu%", "carga de CPU"),
+    ("$bateria%", "carga de la batería"),
 ];
 
 /// The three labels the menu has always offered, now as templates.
@@ -75,6 +78,7 @@ fn valor(var: &str, v: &Valores) -> Option<String> {
         "$swap" => v.swap.map(tamano),
         "$memoria%" => v.memoria_pct.map(pct),
         "$cpu%" => v.cpu_pct.map(pct),
+        "$bateria%" => v.bateria_pct.map(pct),
         _ => None,
     }
 }
@@ -114,9 +118,15 @@ pub fn usa_actividad(plantilla: &str) -> bool {
     plantilla.contains("$lectura") || plantilla.contains("$escritura")
 }
 
+/// The template shows the battery: its reader runs with the panel closed (S4).
+pub fn usa_bateria(plantilla: &str) -> bool {
+    plantilla.contains("$bateria%")
+}
+
 /// The template shows something besides the disk: redraw when it changes.
 pub fn usa_otras(plantilla: &str) -> bool {
     usa_actividad(plantilla)
+        || usa_bateria(plantilla)
         || ["$swap", "$memoria%", "$cpu%"]
             .iter()
             .any(|v| plantilla.contains(v))
@@ -158,6 +168,7 @@ mod tests {
             swap: Some(GB),
             memoria_pct: Some(71.4),
             cpu_pct: Some(12.6),
+            bateria_pct: Some(76.4),
         }
     }
 
@@ -174,6 +185,16 @@ mod tests {
         assert_eq!(r("$swap"), "1,0 GB");
         assert_eq!(r("$memoria%"), "71 %");
         assert_eq!(r("$cpu%"), "13 %");
+        assert_eq!(r("$bateria%"), "76 %");
+    }
+
+    #[test]
+    fn la_bateria_sin_bateria_es_una_raya_y_mantiene_vivo_su_lector() {
+        assert_eq!(render("🔋$bateria%", &Valores::default()), vec!["🔋—"]);
+        assert!(usa_bateria("$libre · $bateria%"));
+        assert!(usa_otras("$bateria%"));
+        assert!(!usa_bateria("$libre"));
+        assert!(ayuda().contains("$bateria%"));
     }
 
     #[test]

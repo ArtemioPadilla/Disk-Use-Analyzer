@@ -12,7 +12,7 @@
 // - `null` means "could not measure", never zero.
 // - Sections of later stories are `null` until the app measures them.
 
-export type Pestana = 'disco' | 'actividad' | 'memoria' | 'cpu';
+export type Pestana = 'disco' | 'actividad' | 'memoria' | 'cpu' | 'red' | 'sistema';
 export type Nivel = 'ok' | 'aviso' | 'critico';
 export type Consecuencia = 'regenera' | 'redescarga' | 'permanente';
 
@@ -227,6 +227,40 @@ export interface CpuPanel {
   monitor: string | null;
 }
 
+/** What powers the Mac: charging, on the adapter without charging, on battery. */
+export type Alimentacion = 'cargando' | 'adaptador' | 'bateria';
+/** macOS's verdict on the battery, when it gives one. */
+export type CondicionBateria = 'normal' | 'revisar' | 'fallo';
+
+/** The battery (S4). The whole section is `null` on a Mac without one. */
+export interface BateriaPanel {
+  /** Charge, 0–100. */
+  porcentaje: number | null;
+  alimentacion: Alimentacion | null;
+  /** To empty on battery, to full while charging; `null` while macOS estimates. */
+  minutos: number | null;
+  ciclos: number | null;
+  /** mAh. */
+  capacidad_diseno: number | null;
+  capacidad_maxima: number | null;
+  /** Maximum over design capacity, percent, at most 100. */
+  salud: number | null;
+  temperatura_c: number | null;
+  /** Only while an adapter is connected. */
+  adaptador_w: number | null;
+  condicion: CondicionBateria | null;
+}
+
+/** A device with a battery (S7). Headphones give left, right and case. */
+export interface DispositivoBt {
+  /** The user's own name for it, shown as is. */
+  nombre: string;
+  bateria: number | null;
+  izquierda: number | null;
+  derecha: number | null;
+  estuche: number | null;
+}
+
 export interface PiePanel {
   /** "Abrir analizador completo". */
   analizador: string | null;
@@ -268,6 +302,9 @@ export interface EstadoPanel {
   historial: HistorialPanel | null;
   memoria: MemoriaPanel | null;
   cpu: CpuPanel | null;
+  bateria: BateriaPanel | null;
+  /** `null` until read; empty when no device reports a battery. */
+  bluetooth: DispositivoBt[] | null;
   pie: PiePanel;
   /** The welcome replaces the tabs the first time (B9). */
   primera_vez: PrimeraVezPanel | null;

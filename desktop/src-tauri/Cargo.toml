@@ -43,4 +43,4 @@ tauri-plugin-updater = "=2.12.0"
 # interface itself is declared by hand in `smart.rs`.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-io-kit = { version = "0.3.2", default-features = false, features = ["std", "libc"] }
-objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFString", "CFNumber", "CFUUID", "CFPlugInCOM", "CFDictionary"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFString", "CFNumber", "CFUUID", "CFPlugInCOM", "CFDictionary", "CFArray"] }

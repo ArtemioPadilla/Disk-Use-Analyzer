@@ -26,6 +26,8 @@ pub enum Pestana {
     Actividad,
     Memoria,
     Cpu,
+    Red,
+    Sistema,
 }
 
 /// What is on screen right now.
@@ -71,6 +73,10 @@ pub enum Muestra {
     Cpu(crate::cpu::CpuTotales),
     /// The apps using the most CPU, % of one core (only with the CPU tab open).
     CpuApps(Vec<(crate::procesos::AppDe, f64)>),
+    /// The internal battery (S4). `None`: this Mac has none.
+    Bateria(Option<crate::bateria::Bateria>),
+    /// Bluetooth devices with a battery level (S7).
+    Bluetooth(Vec<crate::bluetooth::Dispositivo>),
 }
 
 pub trait Lector: Send {
@@ -257,6 +263,9 @@ pub struct Ultimas {
     pub memoria_apps: Option<Vec<(crate::procesos::AppDe, u64)>>,
     pub cpu: Option<crate::cpu::CpuTotales>,
     pub cpu_apps: Option<Vec<(crate::procesos::AppDe, f64)>>,
+    /// `None` also when read and this Mac has no battery.
+    pub bateria: Option<crate::bateria::Bateria>,
+    pub bluetooth: Option<Vec<crate::bluetooth::Dispositivo>>,
 }
 
 impl Ultimas {
@@ -273,6 +282,8 @@ impl Ultimas {
             Muestra::MemoriaApps(a) => self.memoria_apps = Some(a.clone()),
             Muestra::Cpu(c) => self.cpu = Some(c.clone()),
             Muestra::CpuApps(a) => self.cpu_apps = Some(a.clone()),
+            Muestra::Bateria(b) => self.bateria = b.clone(),
+            Muestra::Bluetooth(d) => self.bluetooth = Some(d.clone()),
         }
     }
 }
@@ -623,6 +634,45 @@ mod tests {
             INTERVALO_SWAP,
             "sin nombre aún: vuelve a mirar en el siguiente tick"
         );
+    }
+
+    #[test]
+    fn las_pestanas_viajan_en_minusculas_en_el_orden_del_panel() {
+        let todas = [
+            Pestana::Disco,
+            Pestana::Actividad,
+            Pestana::Memoria,
+            Pestana::Cpu,
+            Pestana::Red,
+            Pestana::Sistema,
+        ];
+        assert_eq!(
+            serde_json::to_string(&todas).unwrap(),
+            r#"["disco","actividad","memoria","cpu","red","sistema"]"#
+        );
+        let p: Pestana = serde_json::from_str(r#""sistema""#).unwrap();
+        assert_eq!(p, Pestana::Sistema);
+    }
+
+    #[test]
+    fn sin_bateria_tambien_es_una_lectura() {
+        let mut u = Ultimas::default();
+        u.guardar(&Muestra::Bateria(Some(crate::bateria::Bateria {
+            porcentaje: Some(50.0),
+            alimentacion: None,
+            minutos: None,
+            ciclos: None,
+            capacidad_diseno: None,
+            capacidad_maxima: None,
+            temperatura_c: None,
+            adaptador_w: None,
+            condicion: None,
+        })));
+        assert!(u.bateria.is_some());
+        u.guardar(&Muestra::Bateria(None));
+        assert_eq!(u.bateria, None, "un Mac de sobremesa: sin sección");
+        u.guardar(&Muestra::Bluetooth(Vec::new()));
+        assert_eq!(u.bluetooth, Some(Vec::new()), "leído: ningún dispositivo");
     }
 
     #[test]

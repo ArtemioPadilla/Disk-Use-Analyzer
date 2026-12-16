@@ -25,7 +25,7 @@ const objeto = (o: Record<string, Esquema>): Esquema => ({ objeto: o });
 const uno = (...v: (string | number)[]): Esquema => ({ uno: v });
 
 const CONSECUENCIA = uno('regenera', 'redescarga', 'permanente');
-const PESTANA = uno('disco', 'actividad', 'memoria', 'cpu');
+const PESTANA = uno('disco', 'actividad', 'memoria', 'cpu', 'red', 'sistema');
 
 const ACCION = objeto({
   id: 'texto',
@@ -193,6 +193,31 @@ const ESTADO: Esquema = objeto({
       historial: nulo(lista(PUNTO)),
       monitor: nulo('texto'),
     }),
+  ),
+  bateria: nulo(
+    objeto({
+      porcentaje: nulo('numero'),
+      alimentacion: nulo(uno('cargando', 'adaptador', 'bateria')),
+      minutos: nulo('numero'),
+      ciclos: nulo('numero'),
+      capacidad_diseno: nulo('numero'),
+      capacidad_maxima: nulo('numero'),
+      salud: nulo('numero'),
+      temperatura_c: nulo('numero'),
+      adaptador_w: nulo('numero'),
+      condicion: nulo(uno('normal', 'revisar', 'fallo')),
+    }),
+  ),
+  bluetooth: nulo(
+    lista(
+      objeto({
+        nombre: 'texto',
+        bateria: nulo('numero'),
+        izquierda: nulo('numero'),
+        derecha: nulo('numero'),
+        estuche: nulo('numero'),
+      }),
+    ),
   ),
   pie: objeto({
     analizador: nulo('texto'),
