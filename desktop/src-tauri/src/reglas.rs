@@ -59,6 +59,12 @@ pub enum Metrica {
     Crecimiento { minutos: u32 },
     /// At the current rate the disk fills in fewer than `umbral` days.
     LlenoEnDiasMenorQue,
+    /// The battery's charge in percent below `umbral`, while it discharges.
+    /// On the adapter the condition never holds, but the charge still counts
+    /// for re-arming, so a rule that warned at 19 % speaks again only after
+    /// charging past `umbral + histeresis`. A Mac without a battery never
+    /// has this figure, so the rule never speaks there.
+    BateriaPctMenorQue,
 }
 
 /// How the alert is shown. A dialog interrupts, so only a critical rule may
@@ -133,6 +139,32 @@ pub fn por_defecto() -> Vec<Regla> {
             tipo: TipoAviso::Notificacion,
             critica: false,
             activa: true,
+        },
+        // Low battery, at macOS's own thresholds. Off until the user turns
+        // them on in /settings#avisos: macOS already warns about a low battery
+        // by itself, and a rule that is off reads nothing new (see
+        // `vigila_bateria`). Re-armed by charging 5 points past the threshold.
+        Regla {
+            id: "bateria-baja".into(),
+            metrica: Metrica::BateriaPctMenorQue,
+            volumen: None,
+            umbral: 20.0,
+            histeresis: 5.0,
+            durante_s: 0,
+            tipo: TipoAviso::Notificacion,
+            critica: false,
+            activa: false,
+        },
+        Regla {
+            id: "bateria-critica".into(),
+            metrica: Metrica::BateriaPctMenorQue,
+            volumen: None,
+            umbral: 10.0,
+            histeresis: 5.0,
+            durante_s: 0,
+            tipo: TipoAviso::Notificacion,
+            critica: true,
+            activa: false,
         },
     ]
 }
@@ -212,7 +244,9 @@ pub fn validar(reglas: &[Regla]) -> Result<(), String> {
         }
         let rango_ok = match r.metrica {
             Metrica::LibreGbMenorQue | Metrica::SwapGbMayorQue => r.umbral >= 0.0,
-            Metrica::UsadoPctMayorQue => (0.0..=100.0).contains(&r.umbral),
+            Metrica::UsadoPctMayorQue | Metrica::BateriaPctMenorQue => {
+                (0.0..=100.0).contains(&r.umbral)
+            }
             Metrica::PresionAlMenos => {
                 r.umbral == f64::from(PRESION_AVISO) || r.umbral == f64::from(PRESION_CRITICA)
             }
@@ -412,6 +446,14 @@ pub fn ventanas(reglas: &[Regla]) -> Vec<u32> {
     v
 }
 
+/// Whether an active rule watches the battery: the battery reader then keeps
+/// reading with the panel closed (`bateria::LectorBateria`).
+pub fn vigila_bateria(reglas: &[Regla]) -> bool {
+    reglas
+        .iter()
+        .any(|r| r.activa && r.metrica == Metrica::BateriaPctMenorQue)
+}
+
 /// How far free space fell within each window, from the readings kept:
 /// `(seconds, GB free)`, oldest first. The fall is the reading at the start
 /// of the window minus the latest one. A window older than every reading is
@@ -443,6 +485,15 @@ pub struct VolumenEntrada {
     pub usado_pct: f64,
 }
 
+/// The battery, as the rules see it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BateriaEntrada {
+    /// Charge, 0–100.
+    pub pct: f64,
+    /// On battery power. False on the adapter, charging or not.
+    pub descargando: bool,
+}
+
 /// The latest readings the rules compare against. `None` means "not known
 /// right now": a rule whose figure is unknown neither warns nor re-arms.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -462,6 +513,8 @@ pub struct Entrada {
     /// not filling up (so the rule can re-arm); `None` when unknown.
     pub dias_hasta_lleno: Option<f64>,
     pub volumenes: Vec<VolumenEntrada>,
+    /// `None`: no battery, or no recent reading of it.
+    pub bateria: Option<BateriaEntrada>,
 }
 
 /// An alert to show.
@@ -489,7 +542,9 @@ enum Sentido {
 
 fn sentido(m: &Metrica) -> Sentido {
     match m {
-        Metrica::LibreGbMenorQue | Metrica::LlenoEnDiasMenorQue => Sentido::Menor,
+        Metrica::LibreGbMenorQue | Metrica::LlenoEnDiasMenorQue | Metrica::BateriaPctMenorQue => {
+            Sentido::Menor
+        }
         Metrica::UsadoPctMayorQue | Metrica::SwapGbMayorQue | Metrica::Crecimiento { .. } => {
             Sentido::Mayor
         }
@@ -523,11 +578,17 @@ fn valor(r: &Regla, e: &Entrada) -> Option<(f64, Option<String>)> {
         }
         Metrica::Crecimiento { minutos } => e.caidas_gb.iter().find(|(m, _)| *m == minutos)?.1,
         Metrica::LlenoEnDiasMenorQue => e.dias_hasta_lleno?,
+        Metrica::BateriaPctMenorQue => e.bateria?.pct,
     };
     Some((x, None))
 }
 
-fn se_cumple(r: &Regla, x: f64) -> bool {
+/// Whether the condition holds now. A low battery only counts while it
+/// discharges: on the adapter it is being dealt with already.
+fn se_cumple(r: &Regla, x: f64, e: &Entrada) -> bool {
+    if r.metrica == Metrica::BateriaPctMenorQue && !e.bateria.is_some_and(|b| b.descargando) {
+        return false;
+    }
     match sentido(&r.metrica) {
         Sentido::Menor => x < r.umbral,
         Sentido::Mayor => x > r.umbral,
@@ -597,7 +658,7 @@ impl Evaluador {
                 continue;
             }
             let Some((x, _)) = valor(r, e) else { continue };
-            if !se_cumple(r, x) {
+            if !se_cumple(r, x, e) {
                 continue;
             }
             if !r.critica {
@@ -625,7 +686,7 @@ impl Evaluador {
                 continue;
             };
             if st.armada {
-                if se_cumple(r, x) {
+                if se_cumple(r, x, e) {
                     let desde = *st.desde.get_or_insert(ahora);
                     if ahora.saturating_duration_since(desde) >= Duration::from_secs(r.durante_s) {
                         disparadas.push(i);
@@ -821,6 +882,16 @@ pub fn texto(a: &Aviso, swap: Option<(f64, &str)>) -> (String, String) {
                 &[&dias_texto(a.valor)],
             ),
             t("Conviene liberar espacio antes de que se llene.").to_string(),
+            false,
+        ),
+        (Metrica::BateriaPctMenorQue, _) if a.critica => (
+            tf("Batería muy baja: {} %", &[&cero(a.valor.floor())]),
+            t("Conecta el Mac a la corriente: entrará en reposo cuando se agote.").to_string(),
+            false,
+        ),
+        (Metrica::BateriaPctMenorQue, _) => (
+            tf("Batería baja: {} %", &[&cero(a.valor.floor())]),
+            t("Conecta el Mac a la corriente pronto.").to_string(),
             false,
         ),
     };
@@ -1586,6 +1657,178 @@ mod tests {
             ] {
                 assert!(!k.contains(prohibida), "«{k}» nombra algo ejecutable");
             }
+        }
+    }
+
+    // --- Low battery ---------------------------------------------------
+
+    fn bateria(pct: f64, descargando: bool) -> Entrada {
+        Entrada {
+            bateria: Some(BateriaEntrada { pct, descargando }),
+            ..Default::default()
+        }
+    }
+
+    fn reglas_bateria() -> Vec<Regla> {
+        por_defecto()
+            .into_iter()
+            .filter(|r| r.metrica == Metrica::BateriaPctMenorQue)
+            .map(|mut r| {
+                r.activa = true;
+                r
+            })
+            .collect()
+    }
+
+    #[test]
+    fn la_bateria_baja_solo_avisa_descargando() {
+        let t = Instant::now();
+        let (mut ev, avisos) = Evaluador::al_arrancar(&reglas_bateria(), &bateria(80.0, true));
+        assert!(avisos.is_empty());
+        assert!(
+            ev.observar(&bateria(15.0, false), t).is_empty(),
+            "cargando: no avisa"
+        );
+        let a = ev.observar(&bateria(15.0, true), t);
+        assert_eq!(a.len(), 1);
+        assert_eq!(a[0].regla, "bateria-baja");
+        assert!(!a[0].critica);
+        assert!(ev.observar(&bateria(14.0, true), t).is_empty(), "una vez");
+        let a = ev.observar(&bateria(9.0, true), t);
+        assert_eq!(a.len(), 1);
+        assert!(a[0].critica, "al 10 % habla la crítica");
+    }
+
+    #[test]
+    fn sin_bateria_la_regla_nunca_avisa() {
+        let t = Instant::now();
+        let sobremesa = Entrada {
+            libre_gb: Some(100.0),
+            ..Default::default()
+        };
+        let (mut ev, avisos) = Evaluador::al_arrancar(&reglas_bateria(), &sobremesa);
+        assert!(avisos.is_empty());
+        for _ in 0..5 {
+            assert!(ev.observar(&sobremesa, t).is_empty());
+        }
+    }
+
+    #[test]
+    fn la_bateria_se_rearma_al_cargar_pasado_el_margen() {
+        let t = Instant::now();
+        let solo_baja = vec![reglas_bateria().remove(0)];
+        let (mut ev, _) = Evaluador::al_arrancar(&solo_baja, &bateria(50.0, true));
+        assert_eq!(ev.observar(&bateria(19.0, true), t).len(), 1);
+        // A loose cable: on and off the adapter without charging much.
+        for _ in 0..10 {
+            assert!(ev.observar(&bateria(19.0, false), t).is_empty());
+            assert!(ev.observar(&bateria(19.0, true), t).is_empty());
+        }
+        assert!(ev.observar(&bateria(24.0, false), t).is_empty(), "24 < 25");
+        assert!(ev.observar(&bateria(18.0, true), t).is_empty());
+        assert!(ev.observar(&bateria(25.0, false), t).is_empty(), "rearmada");
+        assert_eq!(ev.observar(&bateria(19.0, true), t).len(), 1);
+    }
+
+    #[test]
+    fn al_arrancar_con_poca_bateria_solo_habla_la_critica_y_si_descarga() {
+        let (_, avisos) = Evaluador::al_arrancar(&reglas_bateria(), &bateria(15.0, true));
+        assert!(avisos.is_empty(), "la normal calla al arrancar");
+        let (_, avisos) = Evaluador::al_arrancar(&reglas_bateria(), &bateria(8.0, true));
+        assert_eq!(avisos.len(), 1);
+        assert!(avisos[0].critica);
+        let (mut ev, avisos) = Evaluador::al_arrancar(&reglas_bateria(), &bateria(8.0, false));
+        assert!(avisos.is_empty(), "enchufado: nada");
+        let a = ev.observar(&bateria(8.0, true), Instant::now());
+        assert_eq!(a.len(), 1, "al desenchufar al 8 %, sí");
+        assert!(a[0].critica);
+    }
+
+    #[test]
+    fn la_duracion_de_la_bateria_se_corta_al_enchufar() {
+        let mut r = reglas_bateria().remove(0);
+        r.durante_s = 120;
+        let t0 = Instant::now();
+        let s = |n: u64| t0 + Duration::from_secs(n);
+        let (mut ev, _) = Evaluador::al_arrancar(&[r], &bateria(50.0, true));
+        assert!(ev.observar(&bateria(19.0, true), s(0)).is_empty());
+        assert!(ev.observar(&bateria(19.0, false), s(60)).is_empty());
+        assert!(ev.observar(&bateria(19.0, true), s(100)).is_empty());
+        assert!(
+            ev.observar(&bateria(18.0, true), s(200)).is_empty(),
+            "cuenta desde que volvió a descargar"
+        );
+        assert_eq!(ev.observar(&bateria(18.0, true), s(220)).len(), 1);
+    }
+
+    #[test]
+    fn las_reglas_de_bateria_vienen_apagadas_y_solo_encendidas_piden_lecturas() {
+        let defecto = por_defecto();
+        let suyas: Vec<_> = defecto
+            .iter()
+            .filter(|r| r.metrica == Metrica::BateriaPctMenorQue)
+            .collect();
+        assert_eq!(suyas.len(), 2);
+        assert_eq!(
+            suyas
+                .iter()
+                .map(|r| (r.umbral, r.critica))
+                .collect::<Vec<_>>(),
+            vec![(20.0, false), (10.0, true)]
+        );
+        assert!(suyas.iter().all(|r| !r.activa));
+        assert!(!vigila_bateria(&defecto));
+        assert!(vigila_bateria(&reglas_bateria()));
+        // The defaults stay silent with any battery: nothing changes until
+        // the user turns them on.
+        let (mut ev, avisos) = Evaluador::al_arrancar(&defecto, &bateria(3.0, true));
+        assert!(avisos.is_empty());
+        assert!(ev.observar(&bateria(2.0, true), Instant::now()).is_empty());
+    }
+
+    #[test]
+    fn validar_la_bateria() {
+        let mut r = regla("b", Metrica::BateriaPctMenorQue, 20.0);
+        assert!(validar(std::slice::from_ref(&r)).is_ok());
+        r.umbral = 120.0;
+        assert!(validar(std::slice::from_ref(&r)).is_err());
+        r.umbral = 20.0;
+        r.volumen = Some("UUID".into());
+        assert!(
+            validar(std::slice::from_ref(&r)).is_err(),
+            "no va por volumen"
+        );
+        let json = a_json(&por_defecto());
+        assert!(json.contains("\"bateria_pct_menor_que\""));
+        assert_eq!(desde_json(&json).unwrap(), por_defecto());
+    }
+
+    #[test]
+    fn el_texto_de_la_bateria() {
+        let (_, mut a) = Evaluador::al_arrancar(&reglas_bateria(), &bateria(7.0, true));
+        let critico = a.pop().unwrap();
+        let (titulo, cuerpo) = texto(&critico, Some((12.0, "Xcode")));
+        assert_eq!(titulo, "Batería muy baja: 7 %");
+        assert!(cuerpo.contains("corriente") && !cuerpo.contains("swap"));
+        let mut normal = critico.clone();
+        normal.critica = false;
+        normal.valor = 19.6;
+        assert_eq!(
+            texto(&normal, None).0,
+            "Batería baja: 19 %",
+            "nunca redondea al umbral"
+        );
+        for es in [
+            "Batería muy baja: {} %",
+            "Batería baja: {} %",
+            "Conecta el Mac a la corriente: entrará en reposo cuando se agote.",
+            "Conecta el Mac a la corriente pronto.",
+        ] {
+            assert_ne!(
+                crate::textos::traducir(es, crate::textos::Idioma::En),
+                es,
+                "falta el inglés de «{es}»"
+            );
         }
     }
 

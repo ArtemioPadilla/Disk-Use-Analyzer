@@ -431,19 +431,25 @@ pub trait Fuente: Send {
 
 /// With the Sistema tab open, or a label showing `$temp`.
 pub const INTERVALO_RAPIDO: Duration = Duration::from_secs(2);
-/// Otherwise the reader only checks whether someone looks again (it reads
-/// nothing); opening the panel wakes every reader at once anyway.
+/// Otherwise once a minute while the history records (as the CPU's history
+/// is fed, `cpu::INTERVALO_LENTO`); with the history off the reader only
+/// checks whether someone looks again (it reads nothing). Opening the panel
+/// wakes every reader at once anyway.
 pub const INTERVALO_LENTO: Duration = Duration::from_secs(60);
 
 /// Temperatures and fans.
 ///
 /// Cost: one IPC to the HID system per sensor (a few dozen on Apple Silicon)
-/// and one SMC call per key read, a few milliseconds in all. Only every 2 s
-/// while the Sistema tab or a `$temp` label shows it; nothing otherwise.
+/// and one SMC call per key read, a few milliseconds in all. Every 2 s while
+/// the Sistema tab or a `$temp` label shows it; once a minute while the
+/// history records (only for the CPU's temperature, `temperatura_cpu`);
+/// nothing otherwise.
 pub struct LectorSensores {
     fuente: Box<dyn Fuente>,
     /// The bar label uses `$temp` (set by `lib.rs` when the template changes).
     etiqueta: Arc<AtomicBool>,
+    /// The history is recording (`Historial::activo`, set by `lib.rs`).
+    por_historial: Arc<AtomicBool>,
     vista: Cell<Demanda>,
     abierta: bool,
 }
@@ -457,9 +463,16 @@ impl LectorSensores {
         LectorSensores {
             fuente,
             etiqueta,
+            por_historial: Arc::new(AtomicBool::new(false)),
             vista: Cell::new(Demanda::default()),
             abierta: false,
         }
+    }
+
+    /// Reads once a minute while `por_historial` is set.
+    pub fn con_historial(mut self, por_historial: Arc<AtomicBool>) -> Self {
+        self.por_historial = por_historial;
+        self
     }
 
     fn quiere(&self, d: &Demanda) -> bool {
@@ -480,7 +493,7 @@ impl Lector for LectorSensores {
         }
     }
     fn leer(&mut self) -> Option<Muestra> {
-        if !self.quiere(&self.vista.get()) {
+        if !self.quiere(&self.vista.get()) && !self.por_historial.load(Ordering::Relaxed) {
             if self.abierta {
                 self.fuente.soltar();
                 self.abierta = false;
@@ -1279,6 +1292,32 @@ mod tests {
         etiqueta.store(true, Ordering::SeqCst);
         assert_eq!(l.intervalo(&cerrado), INTERVALO_RAPIDO, "$temp en la barra");
         assert!(l.leer().is_some());
+    }
+
+    #[test]
+    fn con_el_historial_grabando_lee_cada_minuto_con_el_panel_cerrado() {
+        let lecturas = Arc::new(std::sync::Mutex::new(0));
+        let soltada = Arc::new(AtomicBool::new(false));
+        let historial = Arc::new(AtomicBool::new(false));
+        let mut l = LectorSensores::con_fuente(
+            Box::new(Falsa {
+                lecturas: Arc::clone(&lecturas),
+                soltada: Arc::clone(&soltada),
+            }),
+            Arc::new(AtomicBool::new(false)),
+        )
+        .con_historial(Arc::clone(&historial));
+        let cerrado = Demanda::default();
+        assert_eq!(l.intervalo(&cerrado), INTERVALO_LENTO);
+        assert!(l.leer().is_none());
+        assert_eq!(*lecturas.lock().unwrap(), 0, "sin historial, nada");
+        historial.store(true, Ordering::SeqCst);
+        assert_eq!(l.intervalo(&cerrado), INTERVALO_LENTO, "cada minuto");
+        let m = l.leer();
+        assert!(matches!(&m, Some(Muestra::Sensores(x)) if temperatura_cpu(x) == Some(50.0)));
+        historial.store(false, Ordering::SeqCst);
+        assert!(l.leer().is_none());
+        assert!(soltada.load(Ordering::SeqCst), "y al apagarlo se cierra");
     }
 
     #[test]

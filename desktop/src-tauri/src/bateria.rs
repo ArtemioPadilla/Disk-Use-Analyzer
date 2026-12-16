@@ -22,13 +22,18 @@
 //! see the plan's section 10.
 //!
 //! Cost: one power-source snapshot and one registry entry, well under a
-//! millisecond. Read every 30 s, and only while the Sistema tab is on screen
-//! or the bar's label shows `$bateria%`.
+//! millisecond. Read every 30 s while the Sistema tab is on screen or the
+//! bar's label shows `$bateria%`; every minute with the panel closed while a
+//! low-battery rule is on or the history is recording (like the CPU's
+//! history, `cpu::INTERVALO_LENTO`); otherwise not at all. Once a read finds
+//! no battery, neither the rules nor the history read it again.
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+
+use crate::reglas::BateriaEntrada;
 
 use serde::Serialize;
 
@@ -275,27 +280,50 @@ mod fuentes {
 
 /// While the Sistema tab is on screen, or the bar shows `$bateria%`.
 pub const INTERVALO: Duration = Duration::from_secs(30);
-/// Otherwise the reader only wakes to see whether it is wanted again.
+/// Otherwise: a read for the rules or the history, or, when neither wants
+/// one, only a look at whether the reader is wanted again.
 pub const INTERVALO_LENTO: Duration = Duration::from_secs(60);
 
 pub struct LectorBateria {
     pub leer: fn() -> Option<Option<Bateria>>,
     /// The bar's label shows `$bateria%` (`plantilla::usa_bateria`).
     pub en_barra: Arc<AtomicBool>,
+    /// An active low-battery rule (`reglas::vigila_bateria`).
+    pub por_reglas: Arc<AtomicBool>,
+    /// The history is recording (`Historial::activo`).
+    pub por_historial: Arc<AtomicBool>,
+    /// The last read found no battery: the rules and the history stop
+    /// asking. The tab and the label still read, as they always did.
+    sin_bateria: bool,
     vista: Cell<Demanda>,
 }
 
 impl LectorBateria {
-    pub fn nuevo(en_barra: Arc<AtomicBool>) -> Self {
+    pub fn nuevo(
+        en_barra: Arc<AtomicBool>,
+        por_reglas: Arc<AtomicBool>,
+        por_historial: Arc<AtomicBool>,
+    ) -> Self {
         LectorBateria {
             leer,
             en_barra,
+            por_reglas,
+            por_historial,
+            sin_bateria: false,
             vista: Cell::new(Demanda::default()),
         }
     }
 
-    fn hace_falta(&self, d: &Demanda) -> bool {
+    /// Someone looks at the battery right now.
+    fn a_la_vista(&self, d: &Demanda) -> bool {
         d.mira(Pestana::Sistema) || self.en_barra.load(Ordering::Relaxed)
+    }
+
+    /// The rules or the history want it in the background.
+    fn de_fondo(&self) -> bool {
+        !self.sin_bateria
+            && (self.por_reglas.load(Ordering::Relaxed)
+                || self.por_historial.load(Ordering::Relaxed))
     }
 }
 
@@ -305,18 +333,39 @@ impl Lector for LectorBateria {
     }
     fn intervalo(&self, d: &Demanda) -> Duration {
         self.vista.set(*d);
-        if self.hace_falta(d) {
+        if self.a_la_vista(d) {
             INTERVALO
         } else {
             INTERVALO_LENTO
         }
     }
     fn leer(&mut self) -> Option<Muestra> {
-        if !self.hace_falta(&self.vista.get()) {
+        if !self.a_la_vista(&self.vista.get()) && !self.de_fondo() {
             return None;
         }
-        (self.leer)().map(Muestra::Bateria)
+        let leida = (self.leer)()?;
+        self.sin_bateria = leida.is_none();
+        Some(Muestra::Bateria(leida))
     }
+}
+
+/// A battery reading older than this is not "now" for the rules: a rule
+/// turned on after hours with the panel closed must not judge a charge read
+/// back then. Three background intervals.
+pub const VIGENCIA_REGLAS: Duration = Duration::from_secs(180);
+
+/// The battery as the alert rules see it. `None` with no battery, without a
+/// charge or a power source, or when the reading is older than
+/// `VIGENCIA_REGLAS` (`edad`: since it was read).
+pub fn para_reglas(b: Option<&Bateria>, edad: Option<Duration>) -> Option<BateriaEntrada> {
+    if edad? > VIGENCIA_REGLAS {
+        return None;
+    }
+    let b = b?;
+    Some(BateriaEntrada {
+        pct: b.porcentaje?,
+        descargando: b.alimentacion? == Alimentacion::Bateria,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -586,6 +635,9 @@ mod tests {
         let mut l = LectorBateria {
             leer: lectura,
             en_barra: Arc::clone(&en_barra),
+            por_reglas: Arc::new(AtomicBool::new(false)),
+            por_historial: Arc::new(AtomicBool::new(false)),
+            sin_bateria: false,
             vista: Cell::new(Demanda::default()),
         };
         assert_eq!(l.intervalo(&Demanda::default()), INTERVALO_LENTO);
@@ -599,6 +651,90 @@ mod tests {
         assert!(
             matches!(l.leer(), Some(Muestra::Bateria(None))),
             "la etiqueta la mantiene viva con el panel cerrado"
+        );
+    }
+
+    #[test]
+    fn una_regla_o_el_historial_la_leen_con_el_panel_cerrado_cada_minuto() {
+        fn con_bateria() -> Option<Option<Bateria>> {
+            Some(interpretar(&[fuente_en_bateria()], Some(&registro())))
+        }
+        let (reglas, historial) = (
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(false)),
+        );
+        let mut l = LectorBateria::nuevo(
+            Arc::new(AtomicBool::new(false)),
+            Arc::clone(&reglas),
+            Arc::clone(&historial),
+        );
+        l.leer = con_bateria;
+        let cerrado = Demanda::default();
+        assert_eq!(l.intervalo(&cerrado), INTERVALO_LENTO);
+        assert!(l.leer().is_none(), "ni regla ni historial: nada nuevo");
+        reglas.store(true, Ordering::Relaxed);
+        assert_eq!(l.intervalo(&cerrado), INTERVALO_LENTO, "cada minuto");
+        assert!(matches!(l.leer(), Some(Muestra::Bateria(Some(_)))));
+        reglas.store(false, Ordering::Relaxed);
+        historial.store(true, Ordering::Relaxed);
+        assert!(matches!(l.leer(), Some(Muestra::Bateria(Some(_)))));
+        historial.store(false, Ordering::Relaxed);
+        assert!(l.leer().is_none());
+    }
+
+    #[test]
+    fn sin_bateria_ni_la_regla_ni_el_historial_vuelven_a_leer() {
+        fn sobremesa() -> Option<Option<Bateria>> {
+            Some(None)
+        }
+        let si = || Arc::new(AtomicBool::new(true));
+        let mut l = LectorBateria::nuevo(Arc::new(AtomicBool::new(false)), si(), si());
+        l.leer = sobremesa;
+        l.intervalo(&Demanda::default());
+        assert!(
+            matches!(l.leer(), Some(Muestra::Bateria(None))),
+            "una lectura para saberlo"
+        );
+        for _ in 0..3 {
+            l.intervalo(&Demanda::default());
+            assert!(l.leer().is_none(), "y ninguna más");
+        }
+        // The Sistema tab still reads, as before.
+        l.intervalo(&panel_en(Pestana::Sistema));
+        assert!(matches!(l.leer(), Some(Muestra::Bateria(None))));
+    }
+
+    #[test]
+    fn para_las_reglas_cuenta_si_descarga_y_si_la_lectura_es_reciente() {
+        let en_bateria = interpretar(&[fuente_en_bateria()], Some(&registro())).unwrap();
+        let reciente = Some(Duration::from_secs(10));
+        let e = para_reglas(Some(&en_bateria), reciente).unwrap();
+        assert!(e.descargando);
+        assert_eq!(Some(e.pct), en_bateria.porcentaje);
+        let mut cargando = en_bateria.clone();
+        cargando.alimentacion = Some(Alimentacion::Cargando);
+        assert!(!para_reglas(Some(&cargando), reciente).unwrap().descargando);
+        cargando.alimentacion = Some(Alimentacion::Adaptador);
+        assert!(!para_reglas(Some(&cargando), reciente).unwrap().descargando);
+        assert_eq!(para_reglas(None, reciente), None, "sin batería");
+        assert_eq!(para_reglas(Some(&en_bateria), None), None, "nunca leída");
+        assert_eq!(
+            para_reglas(
+                Some(&en_bateria),
+                Some(VIGENCIA_REGLAS + Duration::from_secs(1))
+            ),
+            None,
+            "vieja"
+        );
+        let mut sin_dato = en_bateria.clone();
+        sin_dato.porcentaje = None;
+        assert_eq!(para_reglas(Some(&sin_dato), reciente), None);
+        let mut sin_fuente = en_bateria;
+        sin_fuente.alimentacion = None;
+        assert_eq!(
+            para_reglas(Some(&sin_fuente), reciente),
+            None,
+            "sin saber si descarga, no se juzga"
         );
     }
 

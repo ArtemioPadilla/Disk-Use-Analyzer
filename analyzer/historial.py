@@ -28,6 +28,9 @@ from typing import Dict, List, Literal, Optional, Tuple, TypedDict, Union, get_a
 
 Metrica = Literal[
     "libre", "purgable", "swap", "lectura", "escritura", "memoria", "presion", "cpu",
+    # Battery charge (%), CPU temperature (°C), network rates (bytes/s). A Mac
+    # without a battery has no 'bateria' rows at all: an empty series.
+    "bateria", "temperatura", "bajada", "subida",
 ]
 Rango = Literal["24h", "7d", "30d"]
 

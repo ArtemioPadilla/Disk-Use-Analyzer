@@ -1495,6 +1495,13 @@ REGLAS_POR_DEFECTO: Dict[str, Any] = {
         {"id": "crecimiento-brusco", "metrica": {"crecimiento": {"minutos": 10}},
          "volumen": None, "umbral": 5.0, "histeresis": 4.0, "durante_s": 0,
          "tipo": "notificacion", "critica": False, "activa": True},
+        # Low battery, off until the user turns it on (macOS warns by itself).
+        {"id": "bateria-baja", "metrica": "bateria_pct_menor_que", "volumen": None,
+         "umbral": 20.0, "histeresis": 5.0, "durante_s": 0, "tipo": "notificacion",
+         "critica": False, "activa": False},
+        {"id": "bateria-critica", "metrica": "bateria_pct_menor_que", "volumen": None,
+         "umbral": 10.0, "histeresis": 5.0, "durante_s": 0, "tipo": "notificacion",
+         "critica": True, "activa": False},
     ],
 }
 
@@ -1515,6 +1522,7 @@ class _MetricaCrecimiento(_ReglasEstricto):
 MetricaSimple = Literal[
     "libre_gb_menor_que", "usado_pct_mayor_que", "swap_gb_mayor_que",
     "presion_al_menos", "salud_disco", "lleno_en_dias_menor_que",
+    "bateria_pct_menor_que",
 ]
 
 
@@ -1573,7 +1581,7 @@ def _validar_valores(reglas: List[ReglaAviso]) -> None:
             ok = r.umbral > 0 and 1 <= m.crecimiento.minutos <= REGLAS_MAX_MINUTOS
         elif m in ("libre_gb_menor_que", "swap_gb_mayor_que"):
             ok = r.umbral >= 0
-        elif m == "usado_pct_mayor_que":
+        elif m in ("usado_pct_mayor_que", "bateria_pct_menor_que"):
             ok = 0 <= r.umbral <= 100
         elif m == "presion_al_menos":
             ok = r.umbral in (1.0, 2.0)

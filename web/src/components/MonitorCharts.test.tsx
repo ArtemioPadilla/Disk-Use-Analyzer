@@ -41,7 +41,7 @@ describe('MonitorCharts', () => {
     getMonitorSerie.mockImplementation(async (m) => serie(m, m === 'purgable' ? 10 : 100));
     render(<MonitorCharts />);
 
-    await waitFor(() => expect(plotly.react).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(plotly.react).toHaveBeenCalledTimes(6));
     for (const [, trazas] of plotly.react.mock.calls) {
       const lineas = trazas.filter((t: any) => t.mode === 'lines');
       expect(lineas.length).toBeGreaterThan(0);
@@ -62,9 +62,11 @@ describe('MonitorCharts', () => {
     // The stacked top line is libre + purgable where both exist, null in the gap.
     const espacio = plotly.react.mock.calls.find(([, t]) => t.some((x: any) => x.name === 'Libre'))![1];
     expect(espacio.find((x: any) => x.name === 'Purgable').y).toEqual([110, 110, null, 110]);
-    // Every chart marks the cleanup.
-    for (const [, , layout] of plotly.react.mock.calls) {
-      expect(layout.shapes).toHaveLength(1);
+    // Every disk chart marks the cleanup; battery, temperature and network do not.
+    for (const [, trazas, layout] of plotly.react.mock.calls) {
+      const nombres = trazas.map((x: any) => x.name);
+      const deDisco = ['Libre', 'Swap', 'Lectura'].some((n) => nombres.includes(n));
+      expect(layout.shapes).toHaveLength(deDisco ? 1 : 0);
     }
     expect(getMonitorSerie).toHaveBeenCalledWith('libre', '24h');
   });
@@ -83,6 +85,46 @@ describe('MonitorCharts', () => {
     render(<MonitorCharts />);
     expect(await screen.findByText(/No se pudo cargar el historial/)).toBeTruthy();
     expect(screen.queryByText(mensajeSinHistorial())).toBeNull();
+  });
+});
+
+describe('MonitorCharts: batería, temperatura y red', () => {
+  it('pide las series nuevas y las dibuja con sus huecos y sus unidades', async () => {
+    getMonitorSerie.mockImplementation(async (m) => serie(m, ({ bateria: 64, temperatura: 48 } as any)[m] ?? 100));
+    render(<MonitorCharts />);
+    await waitFor(() => expect(plotly.react).toHaveBeenCalledTimes(6));
+    for (const m of ['bateria', 'temperatura', 'bajada', 'subida']) {
+      expect(getMonitorSerie).toHaveBeenCalledWith(m, '24h');
+    }
+    const traza = (nombre: string) =>
+      plotly.react.mock.calls.flatMap(([, t]) => t).find((x: any) => x.name === nombre);
+    expect(traza('Batería').y).toEqual([64, 64, null, 64]);
+    expect(traza('Batería').text[0]).toBe('64 %');
+    expect(traza('Temperatura de la CPU').text[0]).toBe('48 °C');
+    expect(traza('Bajada').y).toEqual([100, 100, null, 100]);
+    expect(traza('Subida').connectgaps).toBe(false);
+    expect(screen.getByRole('region', { name: 'Red' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Temperatura de la CPU' }).textContent).toMatch(/cada minuto/);
+  });
+
+  it('un Mac sin batería no enseña la gráfica de batería, ni con ceros ni vacía', async () => {
+    getMonitorSerie.mockImplementation(async (m) =>
+      m === 'bateria' ? { metrica: m, rango: '24h', ancho: 60, puntos: [], limpiezas: [] } : serie(m, 100));
+    render(<MonitorCharts />);
+    await waitFor(() => expect(plotly.react).toHaveBeenCalledTimes(5));
+    expect(screen.queryByRole('region', { name: 'Batería' })).toBeNull();
+    const nombres = plotly.react.mock.calls.flatMap(([, t]) => t.map((x: any) => x.name));
+    expect(nombres).not.toContain('Batería');
+  });
+
+  it('sin sensores ni red grabada, esas gráficas dicen que no hay datos', async () => {
+    const vacia = (m: SerieMonitor['metrica']): SerieMonitor => ({ metrica: m, rango: '24h', ancho: 60, puntos: [], limpiezas: [] });
+    getMonitorSerie.mockImplementation(async (m) =>
+      ['temperatura', 'bajada', 'subida'].includes(m) ? vacia(m) : serie(m, 100));
+    render(<MonitorCharts />);
+    await waitFor(() => expect(plotly.react).toHaveBeenCalledTimes(4));
+    const red = screen.getByRole('region', { name: 'Red' });
+    expect(red.textContent).toContain('Sin datos en este rango.');
   });
 });
 
@@ -107,11 +149,14 @@ describe('MonitorCharts in English', () => {
     ponerIdiomaNavegador('en-US');
     getMonitorSerie.mockImplementation(async (m) => serie(m, m === 'purgable' ? 10 : 100));
     render(<MonitorCharts />);
-    await waitFor(() => expect(plotly.react).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(plotly.react).toHaveBeenCalledTimes(6));
     expect(screen.getByRole('region', { name: 'Free space' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Network' })).toBeTruthy();
     expect(screen.getByText('7 days')).toBeTruthy();
     const nombres = plotly.react.mock.calls.flatMap(([, t]) => t.map((x: any) => x.name)).filter(Boolean);
-    expect(nombres).toEqual(expect.arrayContaining(['Free', 'Purgeable', 'Swap', 'Read', 'Write']));
+    expect(nombres).toEqual(expect.arrayContaining([
+      'Free', 'Purgeable', 'Swap', 'Read', 'Write', 'Battery', 'CPU temperature', 'Download', 'Upload',
+    ]));
   });
 
   it('explains the missing history in English', async () => {

@@ -12,7 +12,13 @@ import { formatBytes } from '../lib/format';
 
 /**
  * Charts of the history the menu-bar app records: free + purgeable space,
- * swap, and disk read/write rate over 24 h, 7 d or 30 d.
+ * swap, disk read/write rate, battery charge, the CPU's temperature and the
+ * network's rates, over 24 h, 7 d or 30 d.
+ *
+ * The app records battery, temperature and network once a minute while its
+ * history is on, with the panel closed too (more often while the panel shows
+ * them). A Mac without a battery records no battery series, and the chart is
+ * left out rather than drawn empty or at zero.
  *
  * Gaps are the point of this page as much as the values: where the Mac was
  * asleep the server sends `v: null`, and that null must reach Plotly as null
@@ -24,7 +30,9 @@ export const mensajeSinHistorial = () => t('monitor.sinHistorial');
 
 const RANGOS: RangoMonitor[] = ['24h', '7d', '30d'];
 
-const METRICAS: MetricaMonitor[] = ['libre', 'purgable', 'swap', 'lectura', 'escritura'];
+const METRICAS: MetricaMonitor[] = [
+  'libre', 'purgable', 'swap', 'lectura', 'escritura', 'bateria', 'temperatura', 'bajada', 'subida',
+];
 
 export type Series = Record<MetricaMonitor, SerieMonitor | undefined>;
 
@@ -38,6 +46,11 @@ type Tema = keyof typeof COLORES;
 
 const fecha = (t: number) => new Date(t * 1000);
 const tasa = (v: number) => `${formatBytes(Math.max(0, v))}/s`;
+const pct = (v: number) => `${Math.round(v)} %`;
+const grados = (v: number) => `${Math.round(v)} °C`;
+
+// Cleanups are disk events: the charts that are not about the disk get none.
+const SIN_MARCAS = { shapes: [], annotations: [] };
 
 /** Splits a series at its null gap markers into runs of real values. */
 export function tramos(ts: number[], ys: (number | null)[]): { t: number[]; y: number[] }[] {
@@ -145,6 +158,22 @@ export function trazasES(lectura: PuntoMonitor[], escritura: PuntoMonitor[], tem
   return [
     linea(t('monitor.lectura'), lectura, c.azul, tasa),
     linea(t('monitor.escritura'), escritura, c.rojo, tasa),
+  ];
+}
+
+export function trazasBateria(bateria: PuntoMonitor[], tema: Tema = 'light') {
+  return [linea(t('monitor.bateria'), bateria, COLORES[tema].azul, pct)];
+}
+
+export function trazasTemperatura(temperatura: PuntoMonitor[], tema: Tema = 'light') {
+  return [linea(t('monitor.temperatura'), temperatura, COLORES[tema].rojo, grados)];
+}
+
+export function trazasRed(bajada: PuntoMonitor[], subida: PuntoMonitor[], tema: Tema = 'light') {
+  const c = COLORES[tema];
+  return [
+    linea(t('monitor.bajada'), bajada, c.azul, tasa),
+    linea(t('monitor.subida'), subida, c.naranja, tasa),
   ];
 }
 
@@ -362,6 +391,39 @@ export default function MonitorCharts() {
         layoutExtra={marcas}
         formatoY={tasa}
         vacio={!conDatos(p('lectura'), p('escritura'))}
+        tema={tema}
+      />
+      {/* No battery recorded in this range (a desktop Mac has none): no chart. */}
+      {conDatos(p('bateria')) && (
+        <Grafica
+          titulo={t('monitor.bateria')}
+          descripcion={t('monitor.descBateria', { bateria: resumen(p('bateria'), pct) })}
+          trazas={trazasBateria(p('bateria'), tema)}
+          layoutExtra={SIN_MARCAS}
+          formatoY={pct}
+          vacio={false}
+          tema={tema}
+        />
+      )}
+      <Grafica
+        titulo={t('monitor.temperatura')}
+        descripcion={t('monitor.descTemperatura', { temperatura: resumen(p('temperatura'), grados) })}
+        trazas={trazasTemperatura(p('temperatura'), tema)}
+        layoutExtra={SIN_MARCAS}
+        formatoY={grados}
+        vacio={!conDatos(p('temperatura'))}
+        tema={tema}
+      />
+      <Grafica
+        titulo={t('monitor.red')}
+        descripcion={t('monitor.descRed', {
+          bajada: resumen(p('bajada'), tasa),
+          subida: resumen(p('subida'), tasa),
+        })}
+        trazas={trazasRed(p('bajada'), p('subida'), tema)}
+        layoutExtra={SIN_MARCAS}
+        formatoY={tasa}
+        vacio={!conDatos(p('bajada'), p('subida'))}
         tema={tema}
       />
     </div>

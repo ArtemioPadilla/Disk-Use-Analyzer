@@ -25,6 +25,8 @@ interface InfoMetrica {
   umbral: number;
   histeresis: number;
   porVolumen: boolean;
+  /** A line under the threshold saying when the rule can speak. */
+  nota?: Clave;
 }
 
 const METRICAS: Record<ClaveMetrica, InfoMetrica> = {
@@ -35,6 +37,9 @@ const METRICAS: Record<ClaveMetrica, InfoMetrica> = {
   salud_disco: { etiqueta: 'reglas.m.salud', unidad: '', umbral: 0, histeresis: 0, porVolumen: false },
   crecimiento: { etiqueta: 'reglas.m.crecimiento', unidad: 'GB', umbral: 5, histeresis: 1, porVolumen: false },
   lleno_en_dias_menor_que: { etiqueta: 'reglas.m.lleno', unidad: 'dias', umbral: 7, histeresis: 1, porVolumen: false },
+  bateria_pct_menor_que: {
+    etiqueta: 'reglas.m.bateria', unidad: '%', umbral: 20, histeresis: 5, porVolumen: false, nota: 'reglas.notaBateria',
+  },
 };
 
 function clave(m: MetricaRegla): ClaveMetrica {
@@ -190,6 +195,8 @@ export default function ReglasEditor() {
                 </>
               )}
             </div>
+
+            {info.nota && <p style={{ ...pista, margin: 0 }}>{t(info.nota)}</p>}
 
             {info.porVolumen && (
               <div style={fila}>

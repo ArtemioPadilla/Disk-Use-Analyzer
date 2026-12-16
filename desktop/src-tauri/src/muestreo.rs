@@ -275,6 +275,9 @@ pub struct Ultimas {
     pub cpu_apps: Option<Vec<(crate::procesos::AppDe, f64)>>,
     /// `None` also when read and this Mac has no battery.
     pub bateria: Option<crate::bateria::Bateria>,
+    /// When the battery was last read, with or without one: the alert rules
+    /// ignore an old reading (`bateria::para_reglas`).
+    pub bateria_leida: Option<Instant>,
     pub bluetooth: Option<Vec<crate::bluetooth::Dispositivo>>,
     pub red: Option<crate::red::RedTotales>,
     pub red_info: Option<crate::red::InfoRed>,
@@ -297,7 +300,10 @@ impl Ultimas {
             Muestra::MemoriaApps(a) => self.memoria_apps = Some(a.clone()),
             Muestra::Cpu(c) => self.cpu = Some(c.clone()),
             Muestra::CpuApps(a) => self.cpu_apps = Some(a.clone()),
-            Muestra::Bateria(b) => self.bateria = b.clone(),
+            Muestra::Bateria(b) => {
+                self.bateria = b.clone();
+                self.bateria_leida = Some(Instant::now());
+            }
             Muestra::Bluetooth(d) => self.bluetooth = Some(d.clone()),
             Muestra::Red(r) => self.red = Some(r.clone()),
             Muestra::RedInfo(i) => self.red_info = Some(i.clone()),
@@ -689,7 +695,9 @@ mod tests {
             condicion: None,
         })));
         assert!(u.bateria.is_some());
+        let leida = u.bateria_leida.expect("anota cuándo se leyó");
         u.guardar(&Muestra::Bateria(None));
+        assert!(u.bateria_leida.unwrap() >= leida);
         assert_eq!(u.bateria, None, "un Mac de sobremesa: sin sección");
         u.guardar(&Muestra::Bluetooth(Vec::new()));
         assert_eq!(u.bluetooth, Some(Vec::new()), "leído: ningún dispositivo");
