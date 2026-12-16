@@ -12,10 +12,10 @@
 
 use block2::RcBlock;
 use objc2::runtime::Bool;
-use objc2_foundation::{NSError, NSString};
+use objc2_foundation::{NSError, NSObject, NSObjectProtocol, NSString};
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNMutableNotificationContent, UNNotificationRequest,
-    UNUserNotificationCenter,
+    UNNotificationResponse, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
 
 /// Asks macOS for permission to show alerts. The first call shows the system
@@ -35,6 +35,18 @@ pub fn pedir_permiso(empaquetada: bool) {
 /// Posts a notification. Fire and forget: if the user denied permission,
 /// macOS drops it, which is the user's call to make.
 pub fn enviar(empaquetada: bool, titulo: &str, cuerpo: &str) {
+    enviar_como(empaquetada, PREFIJO_DISCO, titulo, cuerpo);
+}
+
+/// Identifier prefix of the ordinary notifications.
+pub const PREFIJO_DISCO: &str = "disco";
+/// Identifier prefix of a growth alert (D9): clicking it opens the panel on
+/// the Actividad tab.
+pub const PREFIJO_ACTIVIDAD: &str = "actividad";
+
+/// Posts a notification whose identifier starts with `prefijo`, which is
+/// what `al_pulsar` gets back when the user clicks it.
+pub fn enviar_como(empaquetada: bool, prefijo: &str, titulo: &str, cuerpo: &str) {
     if !empaquetada {
         return;
     }
@@ -45,7 +57,7 @@ pub fn enviar(empaquetada: bool, titulo: &str, cuerpo: &str) {
     // A fresh identifier per notification: reusing one would make macOS
     // replace the previous alert instead of showing the new one.
     let id = NSString::from_str(&format!(
-        "disco-{}",
+        "{prefijo}-{}",
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis())
@@ -54,4 +66,51 @@ pub fn enviar(empaquetada: bool, titulo: &str, cuerpo: &str) {
     let peticion =
         UNNotificationRequest::requestWithIdentifier_content_trigger(&id, &contenido, None);
     centro.addNotificationRequest_withCompletionHandler(&peticion, None);
+}
+
+/// What runs when the user clicks one of our notifications: it gets the
+/// identifier's prefix (`PREFIJO_DISCO`, `PREFIJO_ACTIVIDAD`).
+type AlPulsar = Box<dyn Fn(&str) + Send + Sync>;
+static AL_PULSAR: std::sync::OnceLock<AlPulsar> = std::sync::OnceLock::new();
+
+objc2::define_class!(
+    // Only answers clicks: without `willPresentNotification`, macOS shows a
+    // notification exactly as it did with no delegate at all.
+    #[unsafe(super(NSObject))]
+    #[name = "DiskUseAnalyzerDelegadoAvisos"]
+    struct Delegado;
+
+    unsafe impl NSObjectProtocol for Delegado {}
+
+    unsafe impl UNUserNotificationCenterDelegate for Delegado {
+        #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
+        fn pulsada(
+            &self,
+            _centro: &UNUserNotificationCenter,
+            respuesta: &UNNotificationResponse,
+            fin: &block2::DynBlock<dyn Fn()>,
+        ) {
+            let id = respuesta.notification().request().identifier().to_string();
+            let prefijo = id.rsplit_once('-').map_or(id.as_str(), |(p, _)| p);
+            if let Some(f) = AL_PULSAR.get() {
+                f(prefijo);
+            }
+            fin.call(());
+        }
+    }
+);
+
+/// Sets what a click on a notification does. Once; later calls are ignored.
+pub fn al_pulsar(empaquetada: bool, f: impl Fn(&str) + Send + Sync + 'static) {
+    if !empaquetada || AL_PULSAR.set(Box::new(f)).is_err() {
+        return;
+    }
+    use objc2::AllocAnyThread;
+    let delegado: objc2::rc::Retained<Delegado> =
+        unsafe { objc2::msg_send![Delegado::alloc(), init] };
+    let centro = UNUserNotificationCenter::currentNotificationCenter();
+    centro.setDelegate(Some(objc2::runtime::ProtocolObject::from_ref(&*delegado)));
+    // The center keeps only a weak reference: the delegate lives as long as
+    // the app.
+    std::mem::forget(delegado);
 }

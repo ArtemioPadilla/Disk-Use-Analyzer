@@ -1,6 +1,10 @@
 import { authHeaders, notifyAuthInvalid } from './auth';
+import { idioma, t } from './i18n';
 
 const BASE = '/api';
+
+/** Sent with every request: the server writes rule titles in this language. */
+const cabecerasIdioma = () => ({ 'Accept-Language': idioma() });
 
 /**
  * Fired when the server can't be reached at all — the fetch itself rejects
@@ -121,18 +125,73 @@ export interface SessionResults {
   results: SessionResult[];
 }
 
+/**
+ * A reply with an error status. Still an `Error` with the same message as
+ * before, so existing callers that only read `.message` see no change; the
+ * ones that need to tell a 404 from a 500 read `status` instead of parsing it.
+ */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly body: string;
+
+  constructor(status: number, body: string) {
+    super(`API ${status}: ${body}`);
+    this.name = 'ApiError';
+    this.status = status;
+    this.body = body;
+  }
+
+  /** FastAPI's `detail`, when the body is its usual JSON. */
+  get detail(): string | undefined {
+    try {
+      const d = JSON.parse(this.body)?.detail;
+      return typeof d === 'string' ? d : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+/** The closed list of recorded metrics (`analyzer/historial.py`). */
+export type MetricaMonitor =
+  | 'libre' | 'purgable' | 'swap' | 'lectura' | 'escritura' | 'memoria' | 'presion' | 'cpu';
+export type RangoMonitor = '24h' | '7d' | '30d';
+
+/** One bucket: its start (unix seconds) and mean. `v: null` is a gap — the
+ * Mac was asleep — and must reach the chart as null, never as 0. */
+export interface PuntoMonitor {
+  t: number;
+  v: number | null;
+  min: number | null;
+  max: number | null;
+}
+
+export interface SerieMonitor {
+  metrica: MetricaMonitor;
+  rango: RangoMonitor;
+  /** Bucket width in seconds: 60 for 24 h, 600 for 7 and 30 days. */
+  ancho: number;
+  puntos: PuntoMonitor[];
+  limpiezas: { t: number; bytes: number | null }[];
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${BASE}${path}`, {
       ...options,
-      headers: { 'Content-Type': 'application/json', ...authHeaders(), ...(options?.headers ?? {}) },
+      headers: {
+        'Content-Type': 'application/json',
+        ...cabecerasIdioma(),
+        ...authHeaders(),
+        ...(options?.headers ?? {}),
+      },
     });
   } catch (e) {
     // `fetch` only rejects when the request never got a reply: server down,
     // DNS, connection refused. Anything with a status code lands below.
     notifyServerDown();
-    throw new Error(`No se pudo conectar con el servidor: ${(e as Error).message}`);
+    throw new Error(t('api.sinConexion', { error: (e as Error).message }));
   }
   if (res.status === 401) {
     // Stale/invalid token — most commonly because the server was restarted
@@ -140,11 +199,11 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     // sessionStorage. Surface this distinctly instead of letting it look
     // like a generic failure (e.g. "empty dashboard, no explanation").
     notifyAuthInvalid();
-    throw new Error(`API 401: invalid or expired token`);
+    throw new Error(t('api.tokenInvalido'));
   }
   if (!res.ok) {
     const body = await res.text();
-    throw new Error(`API ${res.status}: ${body}`);
+    throw new ApiError(res.status, body);
   }
   return res.json();
 }
@@ -169,14 +228,16 @@ function filenameFromContentDisposition(header: string | null): string | null {
  * trigger a normal browser download via a temporary object URL.
  */
 export async function downloadExport(id: string, format: 'json' | 'csv' | 'html'): Promise<void> {
-  const res = await fetch(`${BASE}/export/${id}/${format}`, { headers: authHeaders() });
+  const res = await fetch(`${BASE}/export/${id}/${format}`, {
+    headers: { ...cabecerasIdioma(), ...authHeaders() },
+  });
   if (res.status === 401) {
     notifyAuthInvalid();
-    throw new Error('Export failed (401): invalid or expired token');
+    throw new Error(t('api.exportarToken'));
   }
   if (!res.ok) {
     const body = await res.text().catch(() => '');
-    throw new Error(`Export failed (${res.status}): ${body || res.statusText}`);
+    throw new Error(t('api.exportarFallo', { estado: res.status, detalle: body || res.statusText }));
   }
   const blob = await res.blob();
   const fallbackPrefix = format === 'html' ? 'disk_report' : 'disk_analysis';
@@ -243,4 +304,93 @@ export const api = {
   getTerminalSessions: () =>
     request<any[]>('/terminal/sessions'),
   getPersona: () => request<any>('/persona'),
+  /** History recorded by the menu-bar app. 404 when the server was started
+   * without it (`make web`): see `ApiError.status`. */
+  getMonitorSerie: (metrica: MetricaMonitor, rango: RangoMonitor, volumen = '') =>
+    request<SerieMonitor>(
+      `/monitor/series?${new URLSearchParams({ metrica, rango, volumen })}`,
+    ),
 };
+
+// ---------------------------------------------------------------------------
+// Alert rules of the menu-bar app (B4): GET/PUT /api/bandeja/reglas.
+//
+// Same schema as desktop/src-tauri/src/reglas.rs and the validator in
+// disk_analyzer_web.py. Rules only warn: there is no field for a command, a
+// path or a cleanup rule, and the server rejects any unknown field. The
+// endpoint exists only when the menu-bar app started this server
+// (`--config-bandeja`); otherwise it answers 404 and `getReglasBandeja`
+// resolves to null.
+
+export type MetricaSimple =
+  | 'libre_gb_menor_que'
+  | 'usado_pct_mayor_que'
+  | 'swap_gb_mayor_que'
+  | 'presion_al_menos'
+  | 'salud_disco'
+  | 'lleno_en_dias_menor_que';
+
+export type MetricaRegla = MetricaSimple | { crecimiento: { minutos: number } };
+
+export interface ReglaAviso {
+  id: string;
+  metrica: MetricaRegla;
+  /** Volume id; null is the main disk. Only for free and used space. */
+  volumen: string | null;
+  umbral: number;
+  histeresis: number;
+  durante_s: number;
+  /** A dialog is only allowed on a critical rule. */
+  tipo: 'notificacion' | 'dialogo';
+  critica: boolean;
+  activa: boolean;
+}
+
+export interface ReglasBandeja {
+  version: 1;
+  reglas: ReglaAviso[];
+  /** What the app is using: `corrupto` and `version_futura` mean the defaults. */
+  estado: 'ausente' | 'valido' | 'corrupto' | 'version_futura';
+  detalle: string | null;
+}
+
+async function pedirBandeja(options?: RequestInit): Promise<Response | null> {
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/bandeja/reglas`, {
+      ...options,
+      headers: { 'Content-Type': 'application/json', ...cabecerasIdioma(), ...authHeaders() },
+    });
+  } catch (e) {
+    notifyServerDown();
+    throw new Error(t('api.sinConexion', { error: (e as Error).message }));
+  }
+  if (res.status === 401) {
+    notifyAuthInvalid();
+    throw new Error(t('api.tokenBandeja'));
+  }
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    // The server explains what it refused in `detail`, in Spanish.
+    const cuerpo = await res.json().catch(() => null);
+    const detalle = typeof cuerpo?.detail === 'string' ? cuerpo.detail : `Error ${res.status}`;
+    throw new Error(detalle);
+  }
+  return res;
+}
+
+/** The rules, or null when this server was not started by the menu-bar app. */
+export async function getReglasBandeja(): Promise<ReglasBandeja | null> {
+  const res = await pedirBandeja();
+  return res ? res.json() : null;
+}
+
+/** Replaces the rules file. Rejects with the server's reason if it refuses. */
+export async function putReglasBandeja(reglas: ReglaAviso[]): Promise<ReglasBandeja> {
+  const res = await pedirBandeja({
+    method: 'PUT',
+    body: JSON.stringify({ version: 1, reglas }),
+  });
+  if (!res) throw new Error(t('reglas.sinApp'));
+  return res.json();
+}

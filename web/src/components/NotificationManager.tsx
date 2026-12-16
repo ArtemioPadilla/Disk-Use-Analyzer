@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { on } from '../lib/events';
 import { formatBytes } from '../lib/format';
+import { idioma, t } from '../lib/i18n';
 
 export default function NotificationManager() {
   const permissionRef = useRef<NotificationPermission>('default');
@@ -26,10 +27,10 @@ export default function NotificationManager() {
           const recoverable = summary?.recoverable_space;
           const files = summary?.files_scanned;
 
-          new Notification('Disk Analysis Complete', {
+          new Notification(t('aviso.completo'), {
             body: recoverable
-              ? `Found ${formatBytes(recoverable)} recoverable space across ${files?.toLocaleString() || '?'} files`
-              : 'Analysis finished successfully',
+              ? t('aviso.encontrado', { cifra: formatBytes(recoverable), n: files?.toLocaleString(idioma()) || '?' })
+              : t('aviso.terminado'),
             icon: '/favicon.svg',
           });
         }

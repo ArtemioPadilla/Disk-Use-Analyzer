@@ -1,14 +1,20 @@
 ---
+import { TEXTOS, type Clave } from '../lib/i18n';
+
 const { currentPath } = Astro.props;
 
-const navItems = [
-  { href: '/', icon: '📊', label: 'Dashboard' },
-  { href: '/files', icon: '📁', label: 'File Browser' },
-  { href: '/cleanup', icon: '🧹', label: 'Cleanup' },
-  { href: '/export', icon: '📤', label: 'Export' },
-  { href: '/history', icon: '🕘', label: 'History' },
-  { href: '/projects', icon: '🧰', label: 'Proyectos' },
-  { href: '/digest', icon: '📰', label: 'Digest' },
+// The markup is written in Spanish; MainLayout's script switches every
+// `data-i18n` to the browser's language.
+const es = TEXTOS.es;
+const navItems: { href: string; icon: string; clave: Clave }[] = [
+  { href: '/', icon: '📊', clave: 'pagina.dashboard' },
+  { href: '/files', icon: '📁', clave: 'pagina.archivos' },
+  { href: '/cleanup', icon: '🧹', clave: 'pagina.limpieza' },
+  { href: '/export', icon: '📤', clave: 'pagina.exportar' },
+  { href: '/history', icon: '🕘', clave: 'pagina.historial' },
+  { href: '/monitor', icon: '📈', clave: 'pagina.monitor' },
+  { href: '/projects', icon: '🧰', clave: 'pagina.proyectos' },
+  { href: '/digest', icon: '📰', clave: 'pagina.resumen' },
 ];
 ---
 
@@ -21,13 +27,13 @@ const navItems = [
     {navItems.map(item => (
       <a href={item.href} class:list={['nav-item', { active: currentPath === item.href }]}>
         <span class="nav-icon">{item.icon}</span>
-        <span class="nav-label">{item.label}</span>
+        <span class="nav-label" data-i18n={item.clave}>{es[item.clave]}</span>
       </a>
     ))}
   </nav>
   <div class="sidebar-footer">
-    <a href="/settings" class:list={['nav-item', { active: currentPath === '/settings' }]} style="font-size: 0.8rem;">⚙️ Settings</a>
-    <div class="sidebar-meta" id="sidebar-meta">v2.0 · macOS · Press ? for shortcuts</div>
+    <a href="/settings" class:list={['nav-item', { active: currentPath === '/settings' }]} style="font-size: 0.8rem;" data-i18n="pagina.ajustesPie">{es['pagina.ajustesPie']}</a>
+    <div class="sidebar-meta" id="sidebar-meta" data-i18n="pagina.atajos">{es['pagina.atajos']}</div>
   </div>
 </aside>
 <div class="sidebar-overlay" id="sidebarOverlay" onclick="closeSidebar()"></div>

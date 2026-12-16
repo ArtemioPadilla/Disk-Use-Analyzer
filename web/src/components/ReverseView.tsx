@@ -3,6 +3,7 @@ import { on } from '../lib/events';
 import { api, type SessionResults } from '../lib/api';
 import { formatBytes } from '../lib/format';
 import { useLiberadoMedido } from '../hooks/useLiberadoMedido';
+import { t } from '../lib/i18n';
 import { CONSECUENCIAS, TEXTO_CONSECUENCIA, pedirLimpieza, planDe, totalEstimado, type Plan } from '../lib/limpieza';
 
 /**
@@ -44,9 +45,9 @@ export default function ReverseView() {
     <div className="card" style={{ marginBottom: '1rem' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '1rem', flexWrap: 'wrap' }}>
         <div style={{ fontWeight: 700, fontSize: '1.1rem' }}>
-          {plan.informeAntiguo && total === 0 ? 'Run a new analysis to clean up' : `You can free about ${formatBytes(total)}`}
+          {plan.informeAntiguo && total === 0 ? t('resumen.nuevoAnalisis') : t('resumen.puedesLiberar', { cifra: formatBytes(total) })}
         </div>
-        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Disk {pct.toFixed(0)}% full</div>
+        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{t('resumen.discoLleno', { pct: pct.toFixed(0) })}</div>
       </div>
       <div style={{ height: 10, background: 'var(--border)', borderRadius: 5, overflow: 'hidden', margin: '0.5rem 0 0.75rem' }}>
         <div style={{
@@ -57,18 +58,18 @@ export default function ReverseView() {
 
       {plan.informeAntiguo && (
         <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: '0.6rem' }}>
-          ⚠️ This report comes from an older version whose commands were not checked for safety, so they won't run.
+          {t('resumen.informeAntiguo')}
         </div>
       )}
 
       {CONSECUENCIAS.map(c => {
         const grupo = plan.acciones.filter(a => a.consecuencia === c);
         if (grupo.length === 0) return null;
-        const t = TEXTO_CONSECUENCIA[c];
+        const tc = TEXTO_CONSECUENCIA[c];
         return (
           <div key={c} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.35rem 0', fontSize: '0.85rem' }}>
-            <span style={{ width: 10, height: 10, borderRadius: '50%', background: t.color, display: 'inline-block', flexShrink: 0 }} />
-            <span style={{ fontWeight: 600 }}>{t.titulo}</span>
+            <span style={{ width: 10, height: 10, borderRadius: '50%', background: tc.color, display: 'inline-block', flexShrink: 0 }} />
+            <span style={{ fontWeight: 600 }}>{tc.titulo}</span>
             <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {grupo.map(a => a.titulo).join(', ')}
             </span>
@@ -80,13 +81,13 @@ export default function ReverseView() {
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginTop: '0.75rem', flexWrap: 'wrap' }}>
         {plan.acciones.length > 0 && (
           <button className="btn btn-primary" onClick={() => pedirLimpieza({ acciones: plan.acciones })}>
-            Review &amp; free space…
+            {t('resumen.revisarYLiberar')}
           </button>
         )}
         <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
           {liberado > 0
-            ? <span style={{ color: 'var(--success)', fontWeight: 600 }}>{formatBytes(liberado)} freed this session (measured)</span>
-            : 'Nothing is deleted until you confirm.'}
+            ? <span style={{ color: 'var(--success)', fontWeight: 600 }}>{t('resumen.liberadoSesion', { cifra: formatBytes(liberado) })}</span>
+            : t('resumen.nadaSinConfirmar')}
         </span>
       </div>
     </div>

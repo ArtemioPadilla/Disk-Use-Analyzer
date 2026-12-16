@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Set
 
+from analyzer import textos
 from analyzer.comandos import escapar
 from analyzer.proyectos import PROFUNDIDAD_MAXIMA, ROOTS, _tamano, raices_unicas
 
@@ -169,7 +170,7 @@ def del_repo(repo: Path, en_uso: Optional[Set[str]]) -> List[Dict]:
     prune_seguro = _prune_seguro(rotas, repo, por_defecto)
     for w in worktrees:
         ruta = Path(w.get('worktree', ''))
-        rama = w.get('branch', '').replace('refs/heads/', '') or '(sin rama)'
+        rama = w.get('branch', '').replace('refs/heads/', '') or textos.t('worktree.sin_rama')
         rota = 'prunable' in w or not ruta.is_dir()
         fila = {
             'id': f'worktree:{ruta}',
@@ -194,7 +195,7 @@ def del_repo(repo: Path, en_uso: Optional[Set[str]]) -> List[Dict]:
                 # Nothing of it is left here but git's own bookkeeping.
                 fila['command'] = f'git -C {escapar(str(repo))} worktree prune'
             else:
-                fila['motivo'] = 'su carpeta no está: podría haberse movido o estar en otro disco'
+                fila['motivo'] = textos.t('motivo.worktree_sin_carpeta')
             salida.append(fila)
             continue
         fila['space'] = _tamano(ruta)
@@ -211,23 +212,23 @@ def del_repo(repo: Path, en_uso: Optional[Set[str]]) -> List[Dict]:
         fila['en_uso'] = en_uso is not None and _en_uso(ruta, en_uso)
         ignorados = _ignorados_que_se_pierden(ruta)
         if estado is None:
-            fila['motivo'] = 'git no pudo leer su estado'
+            fila['motivo'] = textos.t('motivo.worktree_sin_estado')
         elif fila['cambios']:
-            fila['motivo'] = 'tiene cambios sin commit'
+            fila['motivo'] = textos.t('motivo.worktree_cambios')
         elif not por_defecto:
-            fila['motivo'] = 'no se sabe cuál es la rama principal'
+            fila['motivo'] = textos.t('motivo.worktree_sin_rama_principal')
         elif not fila['mergeada']:
-            fila['motivo'] = 'la rama no está mergeada'
+            fila['motivo'] = textos.t('motivo.worktree_sin_mergear')
         elif en_uso is None:
-            fila['motivo'] = 'no se pudo comprobar si hay algo trabajando dentro'
+            fila['motivo'] = textos.t('motivo.worktree_sin_comprobar_uso')
         elif fila['en_uso']:
-            fila['motivo'] = 'hay un proceso trabajando dentro'
+            fila['motivo'] = textos.t('motivo.worktree_en_uso')
         elif ignorados is None:
-            fila['motivo'] = 'git no pudo leer sus archivos ignorados'
+            fila['motivo'] = textos.t('motivo.worktree_sin_ignorados')
         elif ignorados:
-            fila['motivo'] = 'tiene archivos ignorados que no se reconstruyen'
+            fila['motivo'] = textos.t('motivo.worktree_ignorados')
         elif 'locked' in w:
-            fila['motivo'] = 'está bloqueado'
+            fila['motivo'] = textos.t('motivo.worktree_bloqueado')
         else:
             fila['command'] = comando_quitar(repo, ruta, commit, por_defecto)
         salida.append(fila)

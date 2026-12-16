@@ -10,6 +10,8 @@ use std::path::Path;
 
 use serde::Deserialize;
 
+use crate::textos::{decimal, t, tf};
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Progreso {
     pub fase: String,
@@ -35,20 +37,23 @@ fn gb(bytes: u64) -> f64 {
 
 fn archivos(n: u64) -> String {
     if n >= 1_000_000 {
-        format!("{:.1} M archivos", n as f64 / 1e6).replace('.', ",")
+        tf(
+            "{} M archivos",
+            &[&decimal(format!("{:.1}", n as f64 / 1e6))],
+        )
     } else if n >= 1_000 {
-        format!("{} mil archivos", n / 1_000)
+        tf("{} mil archivos", &[&(n / 1_000)])
     } else {
-        format!("{n} archivos")
+        tf("{} archivos", &[&n])
     }
 }
 
 fn falta(segundos: f64) -> String {
     let minutos = (segundos / 60.0).round() as u64;
     if minutos < 1 {
-        "falta menos de 1 min".into()
+        t("falta menos de 1 min").into()
     } else {
-        format!("faltan ~{minutos} min")
+        tf("faltan ~{} min", &[&minutos])
     }
 }
 
@@ -58,17 +63,17 @@ impl Progreso {
     pub fn lineas(&self) -> (String, Option<String>) {
         match self.fase.as_str() {
             "escaneo" => self.lineas_escaneo(),
-            "duplicados" => ("Buscando archivos duplicados…".into(), None),
-            "caches" => ("Midiendo cachés…".into(), None),
-            "docker" => ("Revisando Docker…".into(), None),
-            _ => ("Preparando el informe…".into(), None),
+            "duplicados" => (t("Buscando archivos duplicados…").into(), None),
+            "caches" => (t("Midiendo cachés…").into(), None),
+            "docker" => (t("Revisando Docker…").into(), None),
+            _ => (t("Preparando el informe…").into(), None),
         }
     }
 
     fn lineas_escaneo(&self) -> (String, Option<String>) {
         let Some(objetivo) = self.objetivo.filter(|o| *o > 0) else {
             return (
-                "Analizando…".into(),
+                t("Analizando…").into(),
                 Some(format!(
                     "{:.0} GB · {}",
                     gb(self.bytes),
@@ -79,17 +84,19 @@ impl Progreso {
         // Capped: the estimate can fall short of what the scan finds, and
         // "100 %" with more to go, or "104 %", would be worse than vague.
         let fraccion = (self.bytes as f64 / objetivo as f64).min(0.99);
-        let mut estado = format!("Analizando… {:.0} %", fraccion * 100.0);
+        let mut estado = tf("Analizando… {} %", &[&format!("{:.0}", fraccion * 100.0)]);
         if self.segundos >= SEGUNDOS_ANTES_DE_ESTIMAR && fraccion > 0.02 {
             let restante = self.segundos * (1.0 - fraccion) / fraccion;
             estado.push_str(" · ");
             estado.push_str(&falta(restante));
         }
-        let cuentas = format!(
-            "{:.0} de {:.0} GB · {}",
-            gb(self.bytes),
-            gb(objetivo),
-            archivos(self.archivos)
+        let cuentas = tf(
+            "{} de {} GB · {}",
+            &[
+                &format!("{:.0}", gb(self.bytes)),
+                &format!("{:.0}", gb(objetivo)),
+                &archivos(self.archivos),
+            ],
         );
         (estado, Some(cuentas))
     }

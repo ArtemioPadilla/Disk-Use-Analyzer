@@ -14,7 +14,10 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional
 
-# (group, extensions). Screen recordings are videos too: their extension cannot
+from analyzer import textos
+
+# (group, extensions). The group's name is also its id; its title is
+# translated (`grupo.<name>` in analyzer.textos). Screen recordings are videos too: their extension cannot
 # tell them apart, and telling them by file name depends on the system language.
 GRUPOS = (
     ('Videos', ('.mp4', '.mov', '.mkv', '.avi', '.webm', '.m4v')),
@@ -50,12 +53,12 @@ def agrupar(archivos: List[Dict]) -> List[Dict]:
             continue
         filas.append({
             'id': f'grupo:{nombre}',
-            'titulo': f'{nombre} ({len(propios)})',
+            'titulo': f"{textos.t(f'grupo.{nombre}')} ({len(propios)})",
             'descripcion': '',
             'categoria': 'archivos',
             'consecuencia': 'solo_lista',
             'space': sum(int(a.get('size', 0)) for a in propios),
-            'motivo': 'se eligen uno por uno',
+            'motivo': textos.t('motivo.uno_por_uno'),
             'destino': f"/files?exts={','.join(extensiones)}",
             'command': '',
         })

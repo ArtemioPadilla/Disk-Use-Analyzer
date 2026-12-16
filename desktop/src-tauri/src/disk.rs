@@ -1,6 +1,6 @@
 use sysinfo::Disks;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DiskUsage {
     pub total: u64,
     pub used: u64,

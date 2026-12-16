@@ -5,6 +5,7 @@ import { api, type LargeFile, type SessionResults } from '../lib/api';
 import { authHeaders } from '../lib/auth';
 import { formatBytes, formatAge, describePath } from '../lib/format';
 import { getCategory } from '../lib/categories';
+import { idioma, t } from '../lib/i18n';
 
 type SortKey = 'size' | 'age_days' | 'path';
 type SortDir = 'asc' | 'desc';
@@ -92,7 +93,7 @@ export default function FileTable() {
 
   const deleteSelected = async () => {
     if (selected.size === 0) return;
-    if (!window.confirm(`Delete ${selected.size} file(s)? They will be moved to Trash.`)) return;
+    if (!window.confirm(t('archivos.confirmarBorrar', { n: selected.size }))) return;
     for (const path of selected) {
       try {
         await api.deleteFile(path);
@@ -110,10 +111,10 @@ export default function FileTable() {
     return (
       <div className="card" style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
         <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem' }}>📁</div>
-        <div style={{ marginBottom: '0.5rem', fontWeight: 500 }}>No files to display</div>
-        <p style={{ fontSize: '0.85rem', marginBottom: '1.5rem' }}>Scan your disk to get started.</p>
+        <div style={{ marginBottom: '0.5rem', fontWeight: 500 }}>{t('archivos.vacio')}</div>
+        <p style={{ fontSize: '0.85rem', marginBottom: '1.5rem' }}>{t('comun.empezar')}</p>
         <button className="btn btn-primary" onClick={() => emit('analysis:new')}>
-          + New Analysis
+          {t('comun.nuevoAnalisis')}
         </button>
       </div>
     );
@@ -122,27 +123,27 @@ export default function FileTable() {
   return (
     <div>
       <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem', alignItems: 'center' }}>
-        {exts.length > 0 && <button onClick={() => setExts([])}>Quitar filtro: {exts.join(', ')}</button>}
-        <input type="text" placeholder="Search files..." value={search} onChange={e => setSearch(e.target.value)}
+        {exts.length > 0 && <button onClick={() => setExts([])}>{t('archivos.quitarFiltro', { exts: exts.join(', ') })}</button>}
+        <input type="text" placeholder={t('archivos.buscar')} value={search} onChange={e => setSearch(e.target.value)}
           style={{ flex: 1, padding: '0.5rem 0.75rem', border: '1px solid var(--border)', borderRadius: '8px', background: 'var(--card-bg)', color: 'var(--text)', fontSize: '0.875rem' }} />
         <div style={{ display: 'flex', gap: '2px', borderRadius: '8px', border: '1px solid var(--border)', overflow: 'hidden' }}>
           <button onClick={() => setViewMode('flat')}
             style={{ padding: '0.4rem 0.6rem', fontSize: '0.75rem', border: 'none', cursor: 'pointer',
               background: viewMode === 'flat' ? 'var(--primary)' : 'var(--card-bg)', color: viewMode === 'flat' ? 'white' : 'var(--text)' }}>
-            List
+            {t('archivos.lista')}
           </button>
           <button onClick={() => setViewMode('grouped')}
             style={{ padding: '0.4rem 0.6rem', fontSize: '0.75rem', border: 'none', cursor: 'pointer',
               background: viewMode === 'grouped' ? 'var(--primary)' : 'var(--card-bg)', color: viewMode === 'grouped' ? 'white' : 'var(--text)' }}>
-            Grouped
+            {t('archivos.agrupados')}
           </button>
         </div>
         {selected.size > 0 && (
           <button className="btn btn-primary" onClick={deleteSelected} style={{ background: 'var(--danger)' }}>
-            Delete {selected.size} file(s)
+            {t('archivos.borrar', { n: selected.size })}
           </button>
         )}
-        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{filtered.length.toLocaleString()} files</span>
+        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{t('archivos.cuantos', { n: filtered.length.toLocaleString(idioma()) })}</span>
       </div>
 
       <div style={{
@@ -151,10 +152,10 @@ export default function FileTable() {
         borderBottom: '2px solid var(--border)', color: 'var(--text-muted)',
       }}>
         <div></div>
-        <div onClick={() => toggleSort('path')} style={{ cursor: 'pointer' }}>Path{sortIndicator('path')}</div>
-        <div onClick={() => toggleSort('size')} style={{ cursor: 'pointer', textAlign: 'right' }}>Size{sortIndicator('size')}</div>
-        <div onClick={() => toggleSort('age_days')} style={{ cursor: 'pointer', textAlign: 'right' }}>Age{sortIndicator('age_days')}</div>
-        <div style={{ textAlign: 'center' }}>Status</div>
+        <div onClick={() => toggleSort('path')} style={{ cursor: 'pointer' }}>{t('archivos.ruta')}{sortIndicator('path')}</div>
+        <div onClick={() => toggleSort('size')} style={{ cursor: 'pointer', textAlign: 'right' }}>{t('archivos.tamano')}{sortIndicator('size')}</div>
+        <div onClick={() => toggleSort('age_days')} style={{ cursor: 'pointer', textAlign: 'right' }}>{t('archivos.antiguedad')}{sortIndicator('age_days')}</div>
+        <div style={{ textAlign: 'center' }}>{t('archivos.estado')}</div>
       </div>
 
       {viewMode === 'grouped' ? (
@@ -177,7 +178,7 @@ export default function FileTable() {
                   border: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between',
                   listStyle: 'none',
                 }}>
-                  <span>{category} ({catFiles.length} files)</span>
+                  <span>{t('archivos.enGrupo', { categoria: category, n: catFiles.length })}</span>
                   <span style={{ color: 'var(--primary)' }}>{formatBytes(totalSize)}</span>
                 </summary>
                 <div style={{ padding: '0.25rem 0' }}>
@@ -212,7 +213,7 @@ export default function FileTable() {
                   ))}
                   {catFiles.length > 50 && (
                     <div style={{ padding: '0.5rem', fontSize: '0.75rem', color: 'var(--text-muted)', textAlign: 'center' }}>
-                      ...and {catFiles.length - 50} more files
+                      {t('archivos.yMas', { n: catFiles.length - 50 })}
                     </div>
                   )}
                 </div>

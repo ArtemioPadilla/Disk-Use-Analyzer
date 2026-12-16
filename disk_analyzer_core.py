@@ -25,6 +25,7 @@ from analyzer import protection
 from analyzer import cache_types
 from analyzer import measurement
 from analyzer import comandos
+from analyzer import textos
 
 
 def descartar_recomendaciones_sin_comando(recomendaciones: List[Dict]) -> List[Dict]:
@@ -153,6 +154,9 @@ def limpiezas_rapidas(recomendaciones: List[Dict]) -> List[Dict]:
     only the rules with a place in the menu, never a 'solo_lista' one, and
     never a command that is empty or a shell comment. What comes back by itself
     goes first, largest first; the Trash goes last because it cannot be undone.
+
+    Titles come in the process's language (`analyzer.textos`); the ids, the
+    commands and the order never depend on it.
     """
     elegidas = [
         r for r in recomendaciones
@@ -163,11 +167,32 @@ def limpiezas_rapidas(recomendaciones: List[Dict]) -> List[Dict]:
         and not r['command'].lstrip().startswith('#')
     ]
     elegidas.sort(key=lambda r: (CONSECUENCIAS_RAPIDAS.index(r['consecuencia']), -r['space']))
-    return [{'id': r['id'], 'titulo': r['type'], 'descripcion': r['description'],
+    return [{'id': r['id'], 'titulo': textos.titulo_regla(r['id'], alternativa=r['type']),
+             'descripcion': r['description'],
              'space': r['space'], 'consecuencia': r['consecuencia'],
              'categoria': CATEGORIAS_RAPIDAS[r['id']],
              'requiere_admin': r.get('requiere_admin', False),
              'command': r['command']} for r in elegidas]
+
+
+def volumenes_montados(base: str = '/Volumes') -> List[str]:
+    """'/' and every mount point directly under `base`.
+
+    On macOS the boot volume also shows up in /Volumes as a symlink to '/';
+    links are skipped so it is not listed twice. A folder in /Volumes that
+    is not a mount point (left behind by an unclean unmount) is skipped too.
+    """
+    rutas = ['/']
+    try:
+        nombres = sorted(os.listdir(base))
+    except OSError:
+        return rutas
+    for nombre in nombres:
+        ruta = os.path.join(base, nombre)
+        if os.path.islink(ruta) or not os.path.ismount(ruta):
+            continue
+        rutas.append(ruta)
+    return rutas
 
 
 class DiskAnalyzerCore:
@@ -277,16 +302,21 @@ class DiskAnalyzerCore:
                     except:
                         pass
         else:
-            # En Unix-like, usar el sistema de archivos raíz
-            usage = shutil.disk_usage('/')
-            drives.append({
-                'path': '/',
-                'letter': '/',
-                'total': usage.total,
-                'used': usage.used,
-                'free': usage.free,
-                'percent': (usage.used / usage.total * 100) if usage.total > 0 else 0
-            })
+            # The root, plus every volume mounted under /Volumes (external
+            # disks, disk images, network shares), as the Finder shows them.
+            for ruta in volumenes_montados():
+                try:
+                    usage = shutil.disk_usage(ruta)
+                except OSError:
+                    continue
+                drives.append({
+                    'path': ruta,
+                    'letter': '/' if ruta == '/' else os.path.basename(ruta),
+                    'total': usage.total,
+                    'used': usage.used,
+                    'free': usage.free,
+                    'percent': (usage.used / usage.total * 100) if usage.total > 0 else 0
+                })
         return drives
     
     def get_temp_dirs(self) -> List[Path]:

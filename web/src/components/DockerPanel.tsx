@@ -3,6 +3,7 @@ import { on } from '../lib/events';
 import { type SessionResults } from '../lib/api';
 import { formatBytes } from '../lib/format';
 import { pedirLimpieza, planDe, type Accion } from '../lib/limpieza';
+import { t } from '../lib/i18n';
 
 interface DockerStats {
   images: { count: number; size: number };
@@ -38,7 +39,7 @@ export default function DockerPanel() {
     const a: Accion = accion ?? {
       clave: 'docker',
       titulo: 'Docker',
-      detalle: 'Unused images, stopped containers, networks and build cache. Volumes (your containers’ data) are kept.',
+      detalle: t('docker.detalle'),
       consecuencia: 'redescarga',
       estimado: docker?.reclaimable || 0,
       command: PRUNE_COMMAND,
@@ -55,12 +56,12 @@ export default function DockerPanel() {
   if (totalSpace === 0) return null;
 
   const items = [
-    { icon: '🖼️', label: 'Images', count: docker.images?.count || 0, size: docker.images?.size || 0, extra: undefined as string | undefined },
-    { icon: '📦', label: 'Containers', count: docker.containers?.count || 0, size: docker.containers?.size || 0, extra: docker.containers?.stopped ? `${docker.containers.stopped} stopped` : undefined },
-    { icon: '💾', label: 'Volumes', count: docker.volumes?.count || 0, size: docker.volumes?.size || 0, extra: undefined as string | undefined },
+    { icon: '🖼️', label: t('docker.imagenes'), count: docker.images?.count || 0, size: docker.images?.size || 0, extra: undefined as string | undefined },
+    { icon: '📦', label: t('docker.contenedores'), count: docker.containers?.count || 0, size: docker.containers?.size || 0, extra: docker.containers?.stopped ? t('docker.parados', { n: docker.containers.stopped }) : undefined },
+    { icon: '💾', label: t('docker.volumenes'), count: docker.volumes?.count || 0, size: docker.volumes?.size || 0, extra: undefined as string | undefined },
   ];
   if (docker.buildCache?.size) {
-    items.push({ icon: '🔨', label: 'Build Cache', count: 0, size: docker.buildCache.size, extra: undefined });
+    items.push({ icon: '🔨', label: t('docker.cacheBuild'), count: 0, size: docker.buildCache.size, extra: undefined });
   }
 
   return (
@@ -73,7 +74,7 @@ export default function DockerPanel() {
         </div>
         <button className="btn btn-primary" onClick={pruneDocker}
           style={{ fontSize: '0.75rem', padding: '0.35rem 0.75rem' }}>
-          Prune unused…
+          {t('docker.limpiar')}
         </button>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: '0.5rem' }}>
@@ -86,7 +87,7 @@ export default function DockerPanel() {
             </div>
             <div style={{ fontWeight: 600, fontSize: '0.95rem' }}>{formatBytes(item.size)}</div>
             <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-              {item.count > 0 ? `${item.count} items` : ''}
+              {item.count > 0 ? t('docker.elementos', { n: item.count }) : ''}
               {item.extra ? ` · ${item.extra}` : ''}
             </div>
           </div>

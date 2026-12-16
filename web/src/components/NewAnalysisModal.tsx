@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { api, type DriveInfo } from '../lib/api';
 import { on, emit } from '../lib/events';
+import { t } from '../lib/i18n';
 
 export default function NewAnalysisModal() {
   const [open, setOpen] = useState(false);
@@ -72,9 +73,9 @@ export default function NewAnalysisModal() {
       alignItems: 'center', justifyContent: 'center', zIndex: 10000,
     }} onClick={() => setOpen(false)}>
       <div className="card" style={{ width: 500, maxHeight: '80vh', overflow: 'auto' }} onClick={e => e.stopPropagation()}>
-        <h2 style={{ marginBottom: '1rem' }}>New Analysis</h2>
+        <h2 style={{ marginBottom: '1rem' }}>{t('nuevo.titulo')}</h2>
         <div style={{ marginBottom: '1rem' }}>
-          <label style={{ fontWeight: 600, display: 'block', marginBottom: '0.5rem' }}>Select paths to analyze</label>
+          <label style={{ fontWeight: 600, display: 'block', marginBottom: '0.5rem' }}>{t('nuevo.rutas')}</label>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
             {drives.map(d => (
               <button key={d.path} className={`btn ${selectedPaths.includes(d.path) ? 'btn-primary' : 'btn-ghost'}`}
@@ -85,22 +86,22 @@ export default function NewAnalysisModal() {
           </div>
         </div>
         <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem' }}>
-          <input type="text" placeholder="/custom/path" value={customPath}
+          <input type="text" placeholder={t('nuevo.rutaPropia')} value={customPath}
             onChange={e => setCustomPath(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && addCustomPath()}
             style={{ flex: 1, padding: '0.5rem', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--card-bg)', color: 'var(--text)' }} />
-          <button className="btn btn-ghost" onClick={addCustomPath}>Add</button>
+          <button className="btn btn-ghost" onClick={addCustomPath}>{t('comun.anadir')}</button>
         </div>
         {selectedPaths.length > 0 && (
-          <div style={{ marginBottom: '1rem', fontSize: '0.8rem', color: 'var(--text-muted)' }}>Selected: {selectedPaths.join(', ')}</div>
+          <div style={{ marginBottom: '1rem', fontSize: '0.8rem', color: 'var(--text-muted)' }}>{t('nuevo.elegidas', { rutas: selectedPaths.join(', ') })}</div>
         )}
         <div style={{ marginBottom: '1.5rem' }}>
-          <label style={{ fontWeight: 600, display: 'block', marginBottom: '0.5rem' }}>Minimum file size: {minSize} MB {minSize === 0 && <span style={{ color: 'var(--warning)', fontSize: '0.75rem' }}>(all files — may be slow)</span>}</label>
+          <label style={{ fontWeight: 600, display: 'block', marginBottom: '0.5rem' }}>{t('nuevo.minimo', { n: minSize })} {minSize === 0 && <span style={{ color: 'var(--warning)', fontSize: '0.75rem' }}>{t('comun.todosLento')}</span>}</label>
           <input type="range" min={0} max={500} value={minSize} onChange={e => setMinSize(Number(e.target.value))} style={{ width: '100%' }} />
         </div>
         <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
-          <button className="btn btn-ghost" onClick={() => setOpen(false)}>Cancel</button>
-          <button className="btn btn-primary" onClick={submit} disabled={selectedPaths.length === 0}>Start Analysis</button>
+          <button className="btn btn-ghost" onClick={() => setOpen(false)}>{t('comun.cancelar')}</button>
+          <button className="btn btn-primary" onClick={submit} disabled={selectedPaths.length === 0}>{t('nuevo.empezar')}</button>
         </div>
       </div>
     </div>

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { on } from '../lib/events';
 import { formatBytes } from '../lib/format';
+import { t } from '../lib/i18n';
 import { api } from '../lib/api';
 import type { SessionResults } from '../lib/api';
 import { getCategory, CATEGORY_COLORS } from '../lib/categories';
@@ -61,10 +62,10 @@ export default function DiskBar() {
   return (
     <div className="card" style={{ marginBottom: '1rem' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-        <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>Storage</span>
+        <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>{t('barra.almacenamiento')}</span>
         <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-          {formatBytes(diskUsed)} used of {formatBytes(diskTotal)}
-          {diskFree > 0 && ` · ${formatBytes(diskFree)} free`}
+          {t('barra.usadoDe', { usado: formatBytes(diskUsed), total: formatBytes(diskTotal) })}
+          {diskFree > 0 && t('barra.libreCifra', { cifra: formatBytes(diskFree) })}
         </span>
       </div>
 
@@ -111,7 +112,7 @@ export default function DiskBar() {
           ))}
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
             <div style={{ width: 8, height: 8, borderRadius: 2, background: 'var(--border)' }} />
-            <span style={{ color: 'var(--text-muted)' }}>Free</span>
+            <span style={{ color: 'var(--text-muted)' }}>{t('barra.libre')}</span>
             <span style={{ fontWeight: 500 }}>{formatBytes(diskFree)}</span>
           </div>
         </div>

@@ -40,7 +40,7 @@ to disable this on an isolated network.
 automatic deletion may touch. It is **stricter and different** from
 `is_protected_path`, which only says "this belongs to the OS".
 
-Every path that reaches a deletion must pass it. It is installed at the three
+Every path that reaches a deletion must pass it. It is installed at the four
 places that delete:
 
 - `analyzer/comandos.py` — `borrar_contenido`/`borrar_rutas` drop paths that
@@ -49,6 +49,14 @@ places that delete:
   `x' ; rm -rf victim ; '` came to execute arbitrary commands.
 - `disk_analyzer.py::clean_cache` — bulk permanent deletion from the CLI.
 - `disk_analyzer_web.py::_perform_cleanup_deletes` — bulk deletion from the API.
+- `agents_manager.py::run_agent` — the background agents. An agent carries no
+  command of its own: it names rule ids (`reglas`) of the engine's quick cleanup,
+  and runs only the commands `DiskAnalyzerCore.limpieza_rapida()` gives for them
+  right now: path deletions built and filtered by `analyzer/comandos.py`, or the
+  engine's fixed tool commands (`brew cleanup`, `npm cache clean`, `docker builder
+  prune`). Only `regenera` rules, never one that needs a password; a definition
+  with `commands`, or an id that is not a `regenera` rule, raises before anything
+  runs.
 
 `/api/files/delete` deliberately still uses `is_protected_path`: it is a
 single file the user picked, and on macOS it moves to the Finder trash.
@@ -138,13 +146,13 @@ This is a **macOS Disk Usage Analyzer** - a powerful standalone Python tool for 
 │   ├── package.json        # Node.js dependencies
 │   ├── src/
 │   │   ├── layouts/        # MainLayout.astro, global CSS
-│   │   ├── pages/          # 5 pages: index, files, cleanup, export, history
+│   │   ├── pages/          # index, files, cleanup, export, history, monitor, projects, digest, settings
 │   │   ├── components/     # React islands (StatsCards, FileTable, FloatingTerminal, etc.)
 │   │   ├── hooks/          # useCleanupRunner (only RevisarLimpieza calls run), useTerminal
 │   │   └── lib/            # api.ts, events.ts, format.ts, categories.ts, limpieza.ts
 │   └── dist/               # Built static files (served by FastAPI)
 ├── desktop/                # macOS menu-bar app (Tauri 2 + Rust)
-│   └── src-tauri/src/      # disk.rs, estado.rs, analisis.rs, lib.rs
+│   └── src-tauri/src/      # lib.rs, muestreo.rs, panel.rs, reglas.rs… (see Menu-bar app)
 ├── tests/                  # Backend tests (PTY manager + terminal API)
 ├── static/                 # Legacy web static assets (fallback)
 ├── docs/                   # Documentation
@@ -219,6 +227,7 @@ The project has three interfaces: CLI, GUI, and Web.
 
 ### Web Interface (Astro + React + FastAPI)
 - **`disk_analyzer_web.py`** - FastAPI backend: REST API, WebSocket progress streaming, terminal PTY endpoints, serves the Astro build from `web/dist/`
+- **`analyzer/historial.py`** - reads the menu-bar app's `historial.sqlite` read-only (`mode=ro` + `query_only`) for `GET /api/monitor/series?metrica=&rango=24h|7d|30d&volumen=`. Enabled only with `--historial <ruta>` (the app passes it); without it the endpoint answers 404. Missing buckets are sleep: they come back as `v: null` gap markers, never zeros, and the `/monitor` page keeps them as gaps
 - **`disk_analyzer_core.py`** - Shared analysis engine used by the web backend
 - **`pty_manager.py`** - Manages pseudo-terminal sessions for the floating terminal feature (spawns shells via `pty.openpty()`, streams I/O over WebSocket)
 - **`web/`** - Astro 4 + React 18 frontend with islands architecture:
@@ -233,20 +242,59 @@ The project has three interfaces: CLI, GUI, and Web.
 
 ### Menu-bar app (Tauri 2 + Rust)
 
-- **`desktop/src-tauri/src/`** — a macOS status-bar app showing live disk usage:
-  `disk.rs` (reads usage), `estado.rs` (classifies into ok/aviso/critico),
-  `analisis.rs` (runs the Python engine as a child process), `lib.rs` (tray, menu, poller),
-  `anillo.rs` (draws the live tray ring), `categorias.rs` (splits used space into
-  categories without triggering TCC prompts), `ajustes.rs` (label and palette
-  prefs), `avisos.rs` + `notificar.rs` (low-disk notifications), `memoria.rs`
-  (swap and the app holding it), `liberar.rs` (the category submenus and "Liberar lo seguro":
-  lists what `disk_analyzer.py --limpieza-rapida` offers, confirms with a native
-  dialog, runs it, notifies the measured savings — it never builds a deletion
-  command itself), `progreso.rs` (the status lines during a scan, from the
-  engine's `--progreso` file), `menu_nativo.rs` (what Tauri's menu API cannot do:
-  bold titles, readable info rows, aligned figures, category dots and the cleanup's
-  progress bar, written on the `NSMenu`; call `aplicar` after changing any menu text), `desglose.rs` (what
-  "Sistema y otros" is made of; read-only)
+- **`desktop/src-tauri/src/`** — a macOS status-bar app showing live disk usage,
+  with a webview panel anchored to the icon (left click) and the native menu (right click):
+  - Tray and menu: `lib.rs` (tray, menu, the consumer thread that handles every
+    reading), `anillo.rs` (draws the live ring), `barra.rs` (the status item's own
+    button: VoiceOver label, two-line title), `plantilla.rs` (the label template:
+    `$libre`, `$lectura`, `$cpu%`…), `item_actividad.rs` (optional second item with
+    disk rates), `menu_nativo.rs` (what Tauri's menu API cannot do: bold titles,
+    readable info rows, aligned figures, category dots and the cleanup's progress
+    bar, written on the `NSMenu`; call `aplicar` after changing any menu text),
+    `ajustes.rs` (prefs, export/import), `dialogo.rs` (an `NSAlert` with a text field),
+    `primera_vez.rs` (first-run welcome, Ajustes › Secciones)
+  - Readings: `muestreo.rs` (the `Lector` trait and the scheduler: each reader
+    runs at its own interval, faster only while something shows it — see
+    `Demanda`), `disk.rs`, `estado.rs` (ok/aviso/critico), `categorias.rs` (splits
+    used space into categories without triggering TCC prompts), `memoria.rs` (swap
+    and the app holding it), `volumenes.rs` + `volumenes_app.rs` (every mounted
+    volume, its submenu), `actividad.rs` (read/write rates per physical disk),
+    `procesos.rs` (who reads and writes, per app), `ram.rs`, `cpu.rs`, `smart.rs`
+    (NVMe health), `desglose.rs` (what "Sistema y otros" is made of; read-only)
+  - Memory of the past: `historial.rs` + `historial.sql` (SQLite, written by one
+    thread; the web's `/monitor` reads it read-only), `prediccion.rs` ("se llena en…")
+  - Alerts: `reglas.rs` (the alert rules, `reglas.json` in the app's config dir,
+    edited at `/settings#avisos`; defaults in `reglas-por-defecto.json`, which the
+    Python and web tests pin too), `crecimiento.rs` (who wrote the most when free
+    space falls fast), `avisos.rs` (disk-health notifications), `notificar.rs`
+    (`UNUserNotificationCenter`, and what a click opens)
+  - Cleanup and the engine: `analisis.rs` (runs the Python engine as a child
+    process), `liberar.rs` (the category submenus and "Liberar lo seguro": lists what
+    `disk_analyzer.py --limpieza-rapida` offers, confirms with a native dialog, runs
+    it, notifies the measured savings — it never builds a deletion command itself),
+    `progreso.rs` (the status lines during a scan), `servidor.rs` (the bundled web
+    server), `monitor.rs` (Activity Monitor on a given tab), `actualizar.rs`
+    (updates: Ajustes › Actualizaciones, the panel's footer)
+  - The panel: `panel.rs` (the window), `estado_panel.rs` (`EstadoPanel`, all it
+    receives), `vista.rs` (what the menu offers right now), `iconos.rs` (app icons by
+    opaque id). Frontend in `web/src/panel/`, built to `web/dist-panel/`.
+- **Panel rules.** The webview never gets a path or a command, and never sends
+  one back. `EstadoPanel` carries names, figures and opaque tokens
+  (`vista::opaco` of a menu id); a token the panel sends is resolved by
+  `vista::resolver` against the ids the menu offers *right now* (`Vista::poner_grupo`),
+  and an action not offered there does not run. `estado_panel::rutas_o_comandos`, run in its tests, scans
+  every string of `EstadoPanel` for anything that reads as a path or a command.
+  Something not measured is `null`, never `0`; gaps in a series (the Mac slept)
+  stay gaps.
+- **Language.** Every text the app shows goes through `textos.rs`: `t("…")` and
+  `tf("… {} …", &[…])`, keyed by the Spanish text, with the English in the one
+  `EN` table. The language comes from the Mac's first preferred language ("es…"
+  is Spanish, anything else English), set once at the start of `setup` before any
+  menu is built. Menu ids never change with it (`Categoria::id_menu`). A test scans
+  every `src/*.rs` and fails if a literal passed to `t`/`tf` has no English entry
+  or the `{}` counts differ; texts kept in tables are checked by their module's
+  own test. Decimals go through `textos::decimal` (comma in Spanish, point in
+  English). Logs, ids, file names and the engine's own texts stay untranslated.
 - **Build:** `cd desktop && npm run tauri build -- --bundles app`
 - **Tests:** `cargo test --manifest-path desktop/src-tauri/Cargo.toml` (also run by `make test`)
 - **Bundled engine:** the `.app` ships its own trimmed CPython
@@ -264,9 +312,17 @@ The project has three interfaces: CLI, GUI, and Web.
   `venv-web/bin/python` when no bundled engine is found, which means a broken
   packaging looks fine on a dev machine — check with
   `ps -ax -o command | grep disk_analyzer.py` which interpreter actually runs.
-  And it is **unsigned** (arm64 only), so Gatekeeper blocks a double click
-  (right-click → Open) and the Full Disk Access grant breaks on every rebuild.
-  Both have runbook entries: `docs/runbooks/app-bandeja.md`.
+  And it is **not notarized**, so Gatekeeper blocks a double click
+  (right-click → Open). Without the self-signed "Disk Analyzer Dev"
+  certificate in the keychain, `empaquetar-release.sh` signs ad hoc and the
+  Full Disk Access grant breaks on every rebuild; with it, the grant survives.
+  Both have runbook entries: `docs/runbooks/app-bandeja.md`, which also covers
+  Intel builds (`--arch x86_64`), releases and the Homebrew cask.
+- **Updates** (`actualizar.rs`, `tauri-plugin-updater`): off unless
+  `tauri.conf.json` carries the public key and the app runs from a `.app`; off
+  means it never contacts GitHub. It only checks; installing always asks
+  first. `createUpdaterArtifacts` lives in `tauri.actualizador.conf.json`, used
+  only when the signing key is set, so a plain `tauri build` keeps working.
 - `analisis.rs` uses POSIX process groups and signals, so it **only compiles on Unix**.
 
 ### GUI (CustomTkinter, legacy)
@@ -322,7 +378,7 @@ When modifying the web interface:
 1. Run backend tests: `python -m pytest tests/ -v`
 2. Run frontend tests: `cd web && npm test`
 3. Build the frontend: `cd web && npm run build`
-4. Verify FastAPI serves all pages: start server and check `/`, `/files`, `/cleanup`, `/export`, `/history`
+4. Verify FastAPI serves all pages: start server and check `/`, `/files`, `/cleanup`, `/export`, `/history`, `/monitor`
 5. Test terminal: click "Terminal" button, verify shell spawns and accepts input
 6. If you add a cleanup button, call `pedirLimpieza()` (`web/src/lib/limpieza.ts`) — never `useCleanupRunner().run` or `api.createTerminal` directly. The review sheet is the only thing that runs cleanup; the runner behind it measures the savings a command actually produced and serializes commands through the one visible PTY
 
@@ -365,7 +421,7 @@ When modifying the web interface:
 
 ### Hosted Web UI (2026)
 
-- **Astro + React Frontend**: Modern web UI with 5 pages (Dashboard, File Browser, Cleanup, Export, History) using Astro's island architecture with React for interactive components
+- **Astro + React Frontend**: Modern web UI with pages for Dashboard, File Browser, Cleanup, Export, History, Monitor (the menu-bar app's recorded history), Projects and Digest, using Astro's island architecture with React for interactive components
 - **Floating Terminal**: xterm.js-based terminal overlay that connects via WebSocket to server-side PTY sessions. Users can run cleanup commands directly from the browser.
 - **PTY Manager**: Backend module (`pty_manager.py`) that spawns pseudo-terminal sessions with safety limits (blocked dangerous commands, max 3 concurrent sessions, idle timeout, command logging)
 - **Background Task Execution**: Analysis runs in background with real-time progress via WebSocket. Cleanup commands execute in the floating terminal while users continue browsing.

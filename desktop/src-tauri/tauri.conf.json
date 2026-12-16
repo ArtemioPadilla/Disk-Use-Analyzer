@@ -4,14 +4,16 @@
   "version": "0.1.0",
   "identifier": "dev.diskanalyzer.app",
   "build": {
-    "frontendDist": "../src"
+    "frontendDist": "../../web/dist-panel",
+    "beforeBuildCommand": "npm --prefix ../web run build:panel"
   },
   "app": {
-    "withGlobalTauri": true,
+    "withGlobalTauri": false,
     "windows": [],
     "security": {
-      "csp": null
-    }
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
+    },
+    "macOSPrivateApi": true
   },
   "bundle": {
     "active": true,
@@ -25,7 +27,18 @@
     ],
     "resources": [
       "resources/engine/**/*"
-    ]
+    ],
+    "macOS": {
+      "hardenedRuntime": false
+    }
   },
-  "mainBinaryName": "Disk Use Analyzer"
+  "mainBinaryName": "Disk Use Analyzer",
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "endpoints": [
+        "https://github.com/ArtemioPadilla/Disk-Use-Analyzer/releases/latest/download/latest.json"
+      ]
+    }
+  }
 }

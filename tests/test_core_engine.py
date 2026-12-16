@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from disk_analyzer_core import DiskAnalyzerCore, KB, MB, GB
+from disk_analyzer_core import DiskAnalyzerCore, KB, MB, GB, limpiezas_rapidas, volumenes_montados
 
 
 class TestParseDockerSize:
@@ -67,3 +67,35 @@ class TestRecommendationLabels:
         # must be producible by categorize_cache.
         assert self.core.categorize_cache(Path("/Users/x/Library/Caches/Code")) == "VS Code Cache"
         assert self.core.categorize_cache(Path("/Users/x/.npm")) == "NPM Cache"
+
+
+class TestVolumenes:
+    def test_solo_puntos_de_montaje_y_sin_enlaces(self, tmp_path, monkeypatch):
+        (tmp_path / "USB").mkdir()
+        (tmp_path / "Restos").mkdir()
+        (tmp_path / "Macintosh HD").symlink_to("/")
+        montados = {str(tmp_path / "USB")}
+        monkeypatch.setattr("os.path.ismount", lambda r: r in montados or r == "/")
+        assert volumenes_montados(str(tmp_path)) == ["/", str(tmp_path / "USB")]
+
+    def test_sin_carpeta_de_volumenes_queda_la_raiz(self, tmp_path):
+        assert volumenes_montados(str(tmp_path / "no-existe")) == ["/"]
+
+    def test_get_all_drives_incluye_la_raiz(self):
+        drives = DiskAnalyzerCore(".").get_all_drives()
+        if DiskAnalyzerCore(".").is_windows:
+            return
+        assert drives[0]["path"] == "/"
+        assert all(d["total"] >= d["free"] for d in drives)
+
+    def test_la_limpieza_rapida_no_toca_otros_volumenes(self):
+        """Caches found on an external disk never become a menu cleanup."""
+        core = DiskAnalyzerCore(".")
+        core.cache_locations = [
+            {"path": "/Volumes/USB/Library/Caches/x", "size": 2 * GB, "type": "Cache de Aplicaciones"},
+            {"path": "/Volumes/USB/.npm", "size": 3 * GB, "type": "NPM Cache"},
+            {"path": "/Volumes/USB/Library/Application Support/Code/Cache", "size": 2 * GB, "type": "VS Code Cache"},
+            {"path": "/Volumes/USB/.Trash", "size": 2 * GB, "type": "Papelera"},
+        ]
+        reglas = limpiezas_rapidas(core.generate_recommendations())
+        assert not [r for r in reglas if "/Volumes/" in r["command"]], reglas

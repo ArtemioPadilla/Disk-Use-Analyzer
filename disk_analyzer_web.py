@@ -9,26 +9,32 @@ import sys
 import uuid
 import asyncio
 import json
+import math
+import re
 import shutil
+import tempfile
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Literal, Optional, Any, Union
 from concurrent.futures import ThreadPoolExecutor
 import threading
 
 import secrets
+import sqlite3
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, BackgroundTasks, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.responses import JSONResponse as _StarletteJSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 import uvicorn
 
 # Import our core analyzer
 from disk_analyzer_core import DiskAnalyzerCore, MB, GB, IS_MACOS, IS_WINDOWS
 from analyzer.protection import is_protected_path, puede_borrarse
+from analyzer import historial
+from analyzer import textos
 from pty_manager import PTYManager
 from agents_manager import AgentsManager
 from persona_detector import detect_personas, generate_persona_recommendations
@@ -98,7 +104,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
     allow_credentials=False,
-    allow_methods=["GET", "POST", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["X-Auth-Token", "Content-Type"],
 )
 
@@ -663,8 +669,39 @@ async def cancel_analysis(session_id: str):
 
     return {"status": "cancelled"}
 
+def resultados_en(results: Any, idioma: str) -> Any:
+    """The results with each recommendation's title (`type`) in `idioma`.
+
+    The engine writes its reports in Spanish, and they are stored that way;
+    the browser's language only changes the titles it gets back, by rule id.
+    Ids, commands, sizes and the stored report are never touched. A rule
+    without a translated title, and every description, stay as written.
+    """
+    if textos.normalizar(idioma) == textos.POR_DEFECTO or not isinstance(results, list):
+        return results
+    salida = []
+    for r in results:
+        informe = r.get("report") if isinstance(r, dict) else None
+        recs = informe.get("recommendations") if isinstance(informe, dict) else None
+        if not isinstance(recs, list):
+            salida.append(r)
+            continue
+        traducidas = [
+            {**x, "type": textos.titulo_regla(x.get("id"), idioma, x.get("type", ""))}
+            if isinstance(x, dict) else x
+            for x in recs
+        ]
+        salida.append({**r, "report": {**informe, "recommendations": traducidas}})
+    return salida
+
+
+def idioma_de(request: Request) -> str:
+    """The browser's language, from the Accept-Language the frontend sends."""
+    return textos.idioma_de_cabecera(request.headers.get("accept-language"))
+
+
 @app.get("/api/analysis/{session_id}/results")
-async def get_analysis_results(session_id: str):
+async def get_analysis_results(session_id: str, request: Request):
     """Get analysis results"""
     if session_id not in analysis_sessions:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -685,7 +722,7 @@ async def get_analysis_results(session_id: str):
     return {
         "id": session_id,
         "status": session["status"],
-        "results": session["results"],
+        "results": resultados_en(session["results"], idioma_de(request)),
         "started_at": session["started_at"],
         "completed_at": session["completed_at"]
     }
@@ -784,14 +821,47 @@ async def get_proyectos():
     return {"proyectos": await asyncio.to_thread(inventario)}
 
 
+# The menu-bar app records the history and passes its path with
+# `--historial`. Kept in an env var, like the auth settings, so the uvicorn
+# reload worker (a fresh process re-importing this module) sees it too.
+HISTORIAL_ENV = "DISK_ANALYZER_HISTORIAL"
+SIN_HISTORIAL = "El historial lo graba la app de la barra"
+
+
+@app.get("/api/monitor/series")
+def get_monitor_series(
+    metrica: historial.Metrica,
+    rango: historial.Rango = "24h",
+    volumen: str = "",
+):
+    """A recorded series (free space, swap, I/O…) over 24 h, 7 d or 30 d.
+
+    Read-only: the file is opened with `mode=ro` and `query_only`. `metrica`
+    and `rango` are closed lists, so FastAPI answers 422 to anything else.
+    Gaps (the Mac asleep) come as `v: null`, never as zeros.
+    """
+    ruta = os.environ.get(HISTORIAL_ENV)
+    if not ruta:
+        raise HTTPException(status_code=404, detail=SIN_HISTORIAL)
+    if not Path(ruta).is_file():
+        # The app creates the file when it starts recording; until then there
+        # is nothing to show, and `mode=ro` must not create it.
+        raise HTTPException(status_code=404, detail="Todavía no hay historial grabado")
+    try:
+        return historial.serie_de_fichero(ruta, metrica, rango, volumen)
+    except sqlite3.Error:
+        raise HTTPException(status_code=503, detail="No se pudo leer el historial")
+
+
 @app.get("/api/analysis/latest")
-async def get_latest_results():
+async def get_latest_results(request: Request):
     """Get the most recent completed analysis results."""
     # Check in-memory first
     completed = [s for s in analysis_sessions.values() if s.get("status") == "completed" and s.get("results")]
     if completed:
         latest = max(completed, key=lambda s: s.get("completed_at", s.get("started_at", "")))
-        return {"id": latest["id"], "status": latest["status"], "results": latest["results"]}
+        return {"id": latest["id"], "status": latest["status"],
+                "results": resultados_en(latest["results"], idioma_de(request))}
 
     # Try loading from disk
     result_files = sorted(RESULTS_DIR.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
@@ -799,7 +869,8 @@ async def get_latest_results():
         sid = result_files[0].stem
         results = load_analysis_results(sid)
         if results:
-            return {"id": sid, "status": "completed", "results": results}
+            return {"id": sid, "status": "completed",
+                    "results": resultados_en(results, idioma_de(request))}
 
     raise HTTPException(status_code=404, detail="No completed analysis found")
 
@@ -1388,6 +1459,239 @@ async def get_persona():
     return {"profile": profile, "recommendations": persona_recs}
 
 
+# --- Alert rules of the menu-bar app (B4) -----------------------------------
+#
+# The menu-bar app starts this server with `--config-bandeja <its config dir>`
+# and rereads `reglas.json` there when its mtime changes. This block lets the
+# /settings page read and replace that file. The schema mirrors
+# `desktop/src-tauri/src/reglas.rs` field for field: closed enums, unknown
+# fields rejected (a rule with an "accion" is refused whole), the same value
+# checks as `reglas::validar`. Rules only warn: nothing here names a command, a
+# path or a cleanup rule, and the only file ever written is REGLAS_FICHERO
+# inside CONFIG_BANDEJA.
+
+CONFIG_BANDEJA: Optional[str] = os.environ.get("DISK_ANALYZER_CONFIG_BANDEJA") or None
+REGLAS_FICHERO = "reglas.json"
+REGLAS_VERSION = 1
+REGLAS_MAX = 50
+REGLAS_MAX_ID = 64
+REGLAS_MAX_VOLUMEN = 256
+REGLAS_MAX_DURANTE_S = 86_400
+REGLAS_MAX_MINUTOS = 1_440
+_REGLA_ID = re.compile(r"[A-Za-z0-9_-]+")
+
+# Same list as `reglas::por_defecto()`; tests pin both against
+# desktop/src-tauri/src/reglas-por-defecto.json. Kept inline because the
+# bundled server ships without the desktop/ tree.
+REGLAS_POR_DEFECTO: Dict[str, Any] = {
+    "version": 1,
+    "reglas": [
+        {"id": "libre-bajo", "metrica": "libre_gb_menor_que", "volumen": None,
+         "umbral": 20.0, "histeresis": 2.0, "durante_s": 0, "tipo": "notificacion",
+         "critica": False, "activa": True},
+        {"id": "libre-critico", "metrica": "libre_gb_menor_que", "volumen": None,
+         "umbral": 5.0, "histeresis": 2.0, "durante_s": 0, "tipo": "notificacion",
+         "critica": True, "activa": True},
+        {"id": "crecimiento-brusco", "metrica": {"crecimiento": {"minutos": 10}},
+         "volumen": None, "umbral": 5.0, "histeresis": 4.0, "durante_s": 0,
+         "tipo": "notificacion", "critica": False, "activa": True},
+    ],
+}
+
+
+class _ReglasEstricto(BaseModel):
+    # strict: no "20" for 20, no true for 1 -- as serde does.
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class _Minutos(_ReglasEstricto):
+    minutos: int
+
+
+class _MetricaCrecimiento(_ReglasEstricto):
+    crecimiento: _Minutos
+
+
+MetricaSimple = Literal[
+    "libre_gb_menor_que", "usado_pct_mayor_que", "swap_gb_mayor_que",
+    "presion_al_menos", "salud_disco", "lleno_en_dias_menor_que",
+]
+
+
+class ReglaAviso(_ReglasEstricto):
+    id: str
+    metrica: Union[MetricaSimple, _MetricaCrecimiento]
+    volumen: Optional[str] = None
+    umbral: float
+    histeresis: float
+    durante_s: int
+    tipo: Literal["notificacion", "dialogo"]
+    critica: bool
+    activa: bool
+
+
+class FicheroReglas(_ReglasEstricto):
+    version: int
+    reglas: List[ReglaAviso]
+
+
+class ReglasInvalidas(ValueError):
+    """The text is not a rules file this version accepts."""
+
+
+class ReglasVersionFutura(ValueError):
+    """Written by a newer app: not read, not overwritten."""
+
+
+def _validar_valores(reglas: List[ReglaAviso]) -> None:
+    """Mirror of `reglas::validar`: what the schema alone cannot check."""
+    if len(reglas) > REGLAS_MAX:
+        raise ReglasInvalidas(f"Como mucho {REGLAS_MAX} reglas.")
+    vistos = set()
+    for r in reglas:
+        if not (_REGLA_ID.fullmatch(r.id) and len(r.id) <= REGLAS_MAX_ID):
+            raise ReglasInvalidas(
+                f"Id no válido: «{r.id}». Usa letras, números, «-» o «_».")
+        if r.id in vistos:
+            raise ReglasInvalidas(f"Id repetido: «{r.id}».")
+        vistos.add(r.id)
+        if not (math.isfinite(r.umbral) and math.isfinite(r.histeresis)) or r.histeresis < 0:
+            raise ReglasInvalidas(f"«{r.id}»: umbral o histéresis no válidos.")
+        if not 0 <= r.durante_s <= REGLAS_MAX_DURANTE_S:
+            raise ReglasInvalidas(
+                f"«{r.id}»: la duración va de 0 a {REGLAS_MAX_DURANTE_S} s.")
+        if r.tipo == "dialogo" and not r.critica:
+            raise ReglasInvalidas(
+                f"«{r.id}»: solo una regla crítica puede abrir un diálogo.")
+        if r.volumen is not None:
+            if r.metrica not in ("libre_gb_menor_que", "usado_pct_mayor_que"):
+                raise ReglasInvalidas(f"«{r.id}»: esta métrica no va por volumen.")
+            if not r.volumen or len(r.volumen.encode("utf-8")) > REGLAS_MAX_VOLUMEN:
+                raise ReglasInvalidas(f"«{r.id}»: volumen no válido.")
+        m = r.metrica
+        if isinstance(m, _MetricaCrecimiento):
+            ok = r.umbral > 0 and 1 <= m.crecimiento.minutos <= REGLAS_MAX_MINUTOS
+        elif m in ("libre_gb_menor_que", "swap_gb_mayor_que"):
+            ok = r.umbral >= 0
+        elif m == "usado_pct_mayor_que":
+            ok = 0 <= r.umbral <= 100
+        elif m == "presion_al_menos":
+            ok = r.umbral in (1.0, 2.0)
+        elif m == "lleno_en_dias_menor_que":
+            ok = r.umbral > 0
+        else:  # salud_disco: no threshold
+            ok = True
+        if not ok:
+            raise ReglasInvalidas(f"«{r.id}»: umbral fuera de rango para esta métrica.")
+
+
+def _rechazar_constante(nombre: str):
+    # NaN and Infinity are not JSON, and serde_json refuses them.
+    raise ReglasInvalidas(f"Valor no válido en JSON: {nombre}")
+
+
+def validar_reglas(datos: Any) -> Dict[str, Any]:
+    """Validates a parsed rules file; returns it normalized as the app writes it.
+
+    Raises ReglasVersionFutura or ReglasInvalidas. Strict like the Rust side:
+    anything off rejects the whole file, never a part of it.
+    """
+    if not isinstance(datos, dict):
+        raise ReglasInvalidas("Se esperaba un objeto con «version» y «reglas».")
+    version = datos.get("version")
+    if not isinstance(version, int) or isinstance(version, bool):
+        raise ReglasInvalidas("Falta «version».")
+    if version > REGLAS_VERSION:
+        raise ReglasVersionFutura(
+            "Las reglas son de una versión más nueva de la app.")
+    if version != REGLAS_VERSION:
+        raise ReglasInvalidas(f"Versión {version} desconocida.")
+    try:
+        fichero = FicheroReglas.model_validate(datos)
+    except ValidationError as e:
+        primero = e.errors()[0]
+        donde = ".".join(str(p) for p in primero.get("loc", ()))
+        raise ReglasInvalidas(f"Esquema no válido en «{donde}»: {primero.get('msg')}") from None
+    _validar_valores(fichero.reglas)
+    return fichero.model_dump(mode="json")
+
+
+def _ruta_reglas() -> Path:
+    """The one file these endpoints touch. 404 when the server was not started
+    by the menu-bar app: there are no app rules to edit then."""
+    if not CONFIG_BANDEJA:
+        raise HTTPException(status_code=404, detail="Sin app de la barra")
+    return Path(CONFIG_BANDEJA) / REGLAS_FICHERO
+
+
+def _leer_reglas(ruta: Path) -> Dict[str, Any]:
+    """What the app is using: the file, or the defaults and why."""
+    try:
+        texto = ruta.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {**REGLAS_POR_DEFECTO, "estado": "ausente", "detalle": None}
+    except (OSError, UnicodeDecodeError) as e:
+        return {**REGLAS_POR_DEFECTO, "estado": "corrupto", "detalle": str(e)}
+    try:
+        datos = json.loads(texto, parse_constant=_rechazar_constante)
+        return {**validar_reglas(datos), "estado": "valido", "detalle": None}
+    except ReglasVersionFutura as e:
+        return {**REGLAS_POR_DEFECTO, "estado": "version_futura", "detalle": str(e)}
+    except (ValueError, ReglasInvalidas) as e:
+        return {**REGLAS_POR_DEFECTO, "estado": "corrupto", "detalle": str(e)}
+
+
+def _escribir_atomico(ruta: Path, datos: Dict[str, Any]) -> None:
+    """Temp file in the same directory, synced, then renamed over the old one:
+    the app never reads a half-written file. `os.replace` replaces a symlink
+    at `ruta` instead of following it."""
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(ruta.parent), prefix=".reglas.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(datos, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, ruta)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+@app.get("/api/bandeja/reglas")
+async def get_reglas_bandeja():
+    return _leer_reglas(_ruta_reglas())
+
+
+@app.put("/api/bandeja/reglas")
+async def put_reglas_bandeja(request: Request):
+    ruta = _ruta_reglas()
+    cuerpo = await request.body()
+    try:
+        datos = json.loads(cuerpo, parse_constant=_rechazar_constante)
+        limpio = validar_reglas(datos)
+    except ReglasVersionFutura as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except ReglasInvalidas as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except ValueError:
+        raise HTTPException(status_code=422, detail="El cuerpo no es JSON.")
+    if _leer_reglas(ruta)["estado"] == "version_futura":
+        # A newer app wrote it; this one must not downgrade it.
+        raise HTTPException(
+            status_code=409,
+            detail="Las reglas son de una versión más nueva de la app: actualízala para editarlas.",
+        )
+    try:
+        _escribir_atomico(ruta, limpio)
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=f"No se pudieron guardar: {e}")
+    return {**limpio, "estado": "valido", "detalle": None}
+
+
 @app.get("/{path:path}")
 async def serve_astro(path: str):
     """Serve Astro frontend pages. API routes take priority (registered first).
@@ -1445,9 +1749,29 @@ if __name__ == "__main__":
     parser.add_argument("--host", default="0.0.0.0",
                         help="Interface to bind (default: 0.0.0.0, the whole LAN; "
                              "use 127.0.0.1 to keep it on this machine only)")
+    parser.add_argument("--historial", metavar="RUTA", default=None,
+                        help="historial.sqlite recorded by the menu-bar app; "
+                             "enables /api/monitor/series (read-only)")
+    # The menu-bar app passes its own config directory, so /settings can edit
+    # the app's alert rules (`reglas.json` there, and only that file). Without
+    # it, /api/bandeja/reglas answers 404.
+    parser.add_argument("--config-bandeja", default=None, metavar="DIR",
+                        help="Config directory of the menu-bar app (enables /api/bandeja/reglas)")
     args = parser.parse_args()
 
     app.state.default_min_size_mb = args.min_size
+
+    # Via the environment, like auth, so the reload worker sees it.
+    if args.historial:
+        os.environ[HISTORIAL_ENV] = str(Path(args.historial).expanduser().resolve())
+    else:
+        os.environ.pop(HISTORIAL_ENV, None)
+    # Through the environment, like the auth settings: the uvicorn reload
+    # worker re-imports this module and reads it from there.
+    if args.config_bandeja:
+        os.environ["DISK_ANALYZER_CONFIG_BANDEJA"] = os.path.abspath(args.config_bandeja)
+    else:
+        os.environ.pop("DISK_ANALYZER_CONFIG_BANDEJA", None)
 
     # Propagate auth config via env vars so the uvicorn reload worker (a fresh
     # process that re-imports the module) sees the same token/flag.

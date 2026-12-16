@@ -19,23 +19,22 @@ import { useState, useEffect } from 'react';
 import { on } from '../lib/events';
 import { AUTH_INVALID_EVENT } from '../lib/auth';
 import { SERVER_DOWN_EVENT } from '../lib/api';
+import { t } from '../lib/i18n';
 
 // Both messages point at the same remedy — reopen the link — but naming the
 // actual cause matters: "sesión caducada" sends the user looking for a login
 // that does not exist, when the real problem is that nothing is listening.
-const MENSAJE_SESION =
-  'Sesión caducada o token inválido. El servidor genera un enlace con un token nuevo cada vez que arranca: vuelve a abrir ese enlace para reconectar.';
+const MENSAJE_SESION = () => t('auth.sesion');
 
-const MENSAJE_SERVIDOR_CAIDO =
-  'No hay conexión con el servidor: no está corriendo. Si lo abriste desde el icono de la barra, vuelve a pulsar "Abrir analizador completo" — el servidor se cierra junto con la app, y al arrancar de nuevo genera otro token, así que esta pestaña ya no vale.';
+const MENSAJE_SERVIDOR_CAIDO = () => t('auth.servidor');
 
 export default function AuthErrorBanner() {
   const [mensaje, setMensaje] = useState<string | null>(null);
 
-  useEffect(() => on(AUTH_INVALID_EVENT, () => setMensaje(MENSAJE_SESION)), []);
+  useEffect(() => on(AUTH_INVALID_EVENT, () => setMensaje(MENSAJE_SESION())), []);
   // El servidor caído gana: si no hay nadie escuchando, hablar de tokens
   // manda al usuario a buscar el problema donde no está.
-  useEffect(() => on(SERVER_DOWN_EVENT, () => setMensaje(MENSAJE_SERVIDOR_CAIDO)), []);
+  useEffect(() => on(SERVER_DOWN_EVENT, () => setMensaje(MENSAJE_SERVIDOR_CAIDO())), []);
 
   if (!mensaje) return null;
 
@@ -63,7 +62,7 @@ export default function AuthErrorBanner() {
       <span>{mensaje}</span>
       <button
         onClick={() => setMensaje(null)}
-        aria-label="Descartar"
+        aria-label={t('auth.descartar')}
         style={{
           background: 'transparent',
           border: '1px solid rgba(255,255,255,0.6)',

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { on } from '../lib/events';
+import { t } from '../lib/i18n';
 
 interface Task {
   id: string;
@@ -14,25 +15,25 @@ export default function TaskList() {
   useEffect(() => {
     const offs = [
       on('analysis:started', (session: any) => {
-        setTasks(prev => [...prev, { id: session.id, label: `Analysis of ${session.paths.join(', ')}`, status: 'running' }]);
+        setTasks(prev => [...prev, { id: session.id, label: t('tareas.analisisDe', { rutas: session.paths.join(', ') }), status: 'running' }]);
       }),
       on('analysis:progress', (data: any) => {
-        setTasks(prev => prev.map(t =>
-          t.status === 'running' && data.current_path
-            ? { ...t, detail: `${data.progress ?? 0}% — ${data.current_path}` } : t
+        setTasks(prev => prev.map(x =>
+          x.status === 'running' && data.current_path
+            ? { ...x, detail: `${data.progress ?? 0}% — ${data.current_path}` } : x
         ));
       }),
       on('analysis:completed', (data: any) => {
-        setTasks(prev => prev.map(t => t.id === data.id ? { ...t, status: 'completed', detail: undefined } : t));
+        setTasks(prev => prev.map(x => x.id === data.id ? { ...x, status: 'completed', detail: undefined } : x));
       }),
       on('analysis:error', (data: any) => {
-        setTasks(prev => prev.map(t => t.status === 'running' ? { ...t, status: 'error', detail: data.message } : t));
+        setTasks(prev => prev.map(x => x.status === 'running' ? { ...x, status: 'error', detail: data.message } : x));
       }),
       on('terminal:started', (data: any) => {
-        setTasks(prev => [...prev, { id: data.pty_id, label: `Running: ${data.command || 'interactive shell'}`, status: 'running' }]);
+        setTasks(prev => [...prev, { id: data.pty_id, label: t('tareas.ejecutando', { comando: data.command || t('tareas.shell') }), status: 'running' }]);
       }),
       on('terminal:exited', (data: any) => {
-        setTasks(prev => prev.map(t => t.id === data.pty_id ? { ...t, status: data.code === 0 ? 'completed' : 'error' } : t));
+        setTasks(prev => prev.map(x => x.id === data.pty_id ? { ...x, status: data.code === 0 ? 'completed' : 'error' } : x));
       }),
     ];
     return () => offs.forEach(off => off());
@@ -43,14 +44,14 @@ export default function TaskList() {
   // that alpha blends with --card-bg, giving a readable tint in both themes
   // instead of a fixed pastel that goes near-white-on-near-white in dark mode.
   const statusColors: Record<string, string> = { running: '#6366f1', completed: '#10b981', error: '#ef4444' };
-  const statusLabels: Record<string, string> = { running: 'In Progress', completed: 'Completed', error: 'Error' };
+  const statusLabels: Record<string, string> = { running: t('tareas.enCurso'), completed: t('tareas.terminada'), error: t('tareas.error') };
 
   if (tasks.length === 0) {
     return (
       <div className="card">
-        <div style={{ fontWeight: 600, marginBottom: '0.5rem' }}>Background Tasks</div>
+        <div style={{ fontWeight: 600, marginBottom: '0.5rem' }}>{t('tareas.titulo')}</div>
         <div style={{ color: 'var(--text-muted)', fontSize: '0.875rem', padding: '0.5rem 0' }}>
-          No active tasks. Start an analysis or run a command.
+          {t('tareas.vacio')}
         </div>
       </div>
     );
@@ -58,7 +59,7 @@ export default function TaskList() {
 
   return (
     <div className="card">
-      <div style={{ fontWeight: 600, marginBottom: '0.5rem' }}>Background Tasks</div>
+      <div style={{ fontWeight: 600, marginBottom: '0.5rem' }}>{t('tareas.titulo')}</div>
       {tasks.map(task => (
         <div key={task.id} style={{
           display: 'flex', alignItems: 'center', gap: '0.5rem',

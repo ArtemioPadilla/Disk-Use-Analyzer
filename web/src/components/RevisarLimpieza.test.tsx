@@ -3,6 +3,7 @@ import { render, cleanup, screen, fireEvent, act } from '@testing-library/react'
 import RevisarLimpieza from './RevisarLimpieza';
 import { emit } from '../lib/events';
 import { pedirLimpieza, type Accion } from '../lib/limpieza';
+import { ponerIdiomaNavegador } from '../test-setup';
 
 const run = vi.fn();
 vi.mock('../hooks/useCleanupRunner', () => ({
@@ -15,6 +16,8 @@ const acc = (clave: string, consecuencia: Accion['consecuencia'], estimado = 1e9
 const ACCIONES = [acc('logs', 'regenera'), acc('docker', 'redescarga'), acc('papelera', 'permanente')];
 
 beforeEach(() => {
+  // These cases check the English texts; the Spanish ones are at the end.
+  ponerIdiomaNavegador('en-US');
   run.mockClear();
   // Page mode loads the latest analysis on mount; keep that offline.
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 404 }));
@@ -100,5 +103,19 @@ describe('invariante', () => {
       .filter(([, codigo]) => /\brun\b[^}]*\}\s*=\s*useCleanupRunner\(|useCleanupRunner\(\)\s*\.\s*run\b/.test(codigo))
       .map(([f]) => f);
     expect(culpables).toEqual([]);
+  });
+});
+
+describe('RevisarLimpieza en español', () => {
+  beforeEach(() => ponerIdiomaNavegador('es-ES'));
+
+  it('habla español con el navegador en español', () => {
+    render(<RevisarLimpieza />);
+    abrir();
+    expect(screen.getByText('Revisa antes de liberar espacio')).toBeTruthy();
+    expect(screen.getByText('Vuelve solo')).toBeTruthy();
+    expect(screen.getByText('Se pierde para siempre')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Liberar ~/ })).toBeTruthy();
+    expect(screen.getByText('Cancelar')).toBeTruthy();
   });
 });

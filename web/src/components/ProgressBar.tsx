@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { api } from '../lib/api';
 import { on, emit } from '../lib/events';
+import { idioma, t } from '../lib/i18n';
 
 export default function ProgressBar() {
   const [active, setActive] = useState(false);
@@ -19,7 +20,7 @@ export default function ProgressBar() {
       on('analysis:started', (data: any) => {
         setActive(true);
         setProgress(0);
-        setMessage('Starting analysis...');
+        setMessage(t('progreso.empezando'));
         setFilesScanned(0);
         startTimeRef.current = Date.now();
         setEta('');
@@ -34,9 +35,9 @@ export default function ProgressBar() {
             const elapsed = (Date.now() - startTimeRef.current) / 1000;
             const rate = data.progress / elapsed;
             const remaining = (100 - data.progress) / rate;
-            if (remaining < 60) setEta(`~${Math.ceil(remaining)}s remaining`);
-            else if (remaining < 3600) setEta(`~${Math.ceil(remaining / 60)}min remaining`);
-            else setEta(`~${(remaining / 3600).toFixed(1)}h remaining`);
+            if (remaining < 60) setEta(t('progreso.segundos', { n: Math.ceil(remaining) }));
+            else if (remaining < 3600) setEta(t('progreso.minutos', { n: Math.ceil(remaining / 60) }));
+            else setEta(t('progreso.horas', { n: (remaining / 3600).toFixed(1) }));
           }
         }
         if (data.current_path) setMessage(data.current_path);
@@ -44,17 +45,17 @@ export default function ProgressBar() {
       }),
       on('analysis:completed', () => {
         setProgress(100);
-        setMessage('Analysis complete!');
+        setMessage(t('progreso.completo'));
         setEta('');
         setTimeout(() => setActive(false), 2000);
       }),
       on('analysis:error', () => {
-        setMessage('Analysis failed');
+        setMessage(t('progreso.fallo'));
         setEta('');
         setTimeout(() => setActive(false), 3000);
       }),
       on('analysis:cancelled', () => {
-        setMessage('Analysis cancelled');
+        setMessage(t('progreso.cancelado'));
         setProgress(0);
         setTimeout(() => setActive(false), 2000);
       }),
@@ -114,11 +115,11 @@ export default function ProgressBar() {
                 padding: '0.15rem 0.5rem', borderRadius: '4px', fontSize: '0.7rem',
                 cursor: cancelling ? 'default' : 'pointer', opacity: cancelling ? 0.5 : 1,
               }}>
-              {cancelling ? 'Cancelling...' : 'Cancel'}
+              {cancelling ? t('progreso.cancelando') : t('comun.cancelar')}
             </button>
           )}
           <span>
-            {progress.toFixed(0)}% &middot; {filesScanned.toLocaleString()} files{eta && ` \u00b7 ${eta}`}
+            {t('progreso.archivos', { pct: progress.toFixed(0), n: filesScanned.toLocaleString(idioma()) })}{eta && ` \u00b7 ${eta}`}
           </span>
         </div>
       </div>
