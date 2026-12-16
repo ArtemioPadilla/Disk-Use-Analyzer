@@ -80,12 +80,25 @@ def test_caches_de_apps_no_arrastra_coresimulator_ni_var_folders():
         {'type': cache_types.GENERAL, 'path': coresim, 'size': 15 * GB},
         {'type': cache_types.GENERAL, 'path': varfolders, 'size': 4 * GB},
     ])
-    recs = {r['id']: r for r in core.generate_recommendations()}
+    # The deletion gate in comandos.py also drops both paths, so with the gate
+    # in place the command alone could not tell whether the RULE scoped them
+    # out: removing the rule's path filter left this test green. The rule's
+    # own filter is pinned twice: by the space it promises (the gate never
+    # touches that figure) and by its command with the gate opened wide.
+    with patch.object(comandos, 'puede_borrarse', lambda _ruta: True):
+        recs = {r['id']: r for r in core.generate_recommendations()}
     assert 'caches_de_apps' in recs
+    assert recs['caches_de_apps']['space'] == 21 * GB, (
+        "prometió el espacio de simuladores instalados o de /private/var/folders")
     cmd = recs['caches_de_apps']['command']
     assert coresim not in cmd, "arrastró simuladores instalados a un 'borra'"
     assert varfolders not in cmd, "arrastró /private/var/folders, lo gestiona macOS"
     assert caches in cmd
+
+    # And with the real gate the result is the same rule, not an empty one.
+    recs = {r['id']: r for r in core.generate_recommendations()}
+    assert recs['caches_de_apps']['space'] == 21 * GB
+    assert caches in recs['caches_de_apps']['command']
 
 
 # -- Requisito añadido: instalar la verja de borrado en comandos.py. --
