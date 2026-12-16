@@ -261,6 +261,38 @@ pub struct CpuPanel {
     pub monitor: Option<String>,
 }
 
+pub use crate::bateria::{Alimentacion, Condicion};
+
+/// The battery section of the Sistema tab (S4). Absent on a Mac without one.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BateriaPanel {
+    pub porcentaje: Option<f64>,
+    pub alimentacion: Option<Alimentacion>,
+    /// To empty on battery, to full while charging; `null` while macOS
+    /// estimates.
+    pub minutos: Option<u32>,
+    pub ciclos: Option<u32>,
+    /// mAh.
+    pub capacidad_diseno: Option<u32>,
+    pub capacidad_maxima: Option<u32>,
+    /// Maximum over design capacity, percent, at most 100.
+    pub salud: Option<f64>,
+    pub temperatura_c: Option<f64>,
+    pub adaptador_w: Option<u32>,
+    pub condicion: Option<Condicion>,
+}
+
+/// A device with a battery, in the Sistema tab (S7). Headphones give left,
+/// right and case; the rest `bateria`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DispositivoBt {
+    pub nombre: String,
+    pub bateria: Option<u8>,
+    pub izquierda: Option<u8>,
+    pub derecha: Option<u8>,
+    pub estuche: Option<u8>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PiePanel {
     pub analizador: Option<String>,
@@ -312,6 +344,9 @@ pub struct EstadoPanel {
     pub historial: Option<HistorialPanel>,
     pub memoria: Option<MemoriaPanel>,
     pub cpu: Option<CpuPanel>,
+    pub bateria: Option<BateriaPanel>,
+    /// `null` until read; an empty list when no device reports a battery.
+    pub bluetooth: Option<Vec<DispositivoBt>>,
     pub pie: PiePanel,
     pub primera_vez: Option<PrimeraVezPanel>,
 }
@@ -326,6 +361,8 @@ pub struct Extras {
     pub historial: Option<HistorialPanel>,
     pub memoria: Option<MemoriaPanel>,
     pub cpu: Option<CpuPanel>,
+    pub bateria: Option<BateriaPanel>,
+    pub bluetooth: Option<Vec<DispositivoBt>>,
     pub primera_vez: Option<PrimeraVezPanel>,
     pub actualizacion: Option<AccionPanel>,
     /// Menu id of the analyzer's alert rules page (B4).
@@ -553,6 +590,8 @@ pub fn construir(e: Entrada) -> EstadoPanel {
         historial: e.extras.historial,
         memoria: e.extras.memoria,
         cpu: e.extras.cpu,
+        bateria: e.extras.bateria,
+        bluetooth: e.extras.bluetooth,
         pie: PiePanel {
             analizador,
             avisos: e.extras.avisos,
@@ -841,6 +880,25 @@ pub mod ejemplo {
                 historial: Some(serie()),
                 monitor: Some("externo:monitor:cpu".into()),
             }),
+            bateria: Some(BateriaPanel {
+                porcentaje: Some(76.0),
+                alimentacion: Some(Alimentacion::Bateria),
+                minutos: Some(312),
+                ciclos: Some(123),
+                capacidad_diseno: Some(5000),
+                capacidad_maxima: Some(4600),
+                salud: Some(92.0),
+                temperatura_c: Some(30.5),
+                adaptador_w: None,
+                condicion: Some(Condicion::Normal),
+            }),
+            bluetooth: Some(vec![DispositivoBt {
+                nombre: "Auriculares".into(),
+                bateria: None,
+                izquierda: Some(90),
+                derecha: Some(88),
+                estuche: Some(40),
+            }]),
             primera_vez: None,
             actualizacion: Some(accion("actualizar:instalar", "Instalar")),
             avisos: Some("ir:/settings#avisos".into()),

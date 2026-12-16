@@ -13,5 +13,11 @@
 	     plainly rather than leaving the user guessing what is being asked. -->
 	<key>NSSystemAdministrationUsageDescription</key>
 	<string>Disk Use Analyzer necesita leer todo el disco para mostrarte qué lo está llenando.</string>
+	<!-- S7: only used when Ajustes › Sistema › "Incluir auriculares" is on,
+	     which runs `system_profiler SPBluetoothDataType`. macOS may hold the
+	     app responsible for that child's Bluetooth access, and without this
+	     key it would refuse it outright instead of asking. -->
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Disk Use Analyzer lee el nivel de batería de tus auriculares solo si activas Ajustes › Sistema › Incluir auriculares.</string>
 </dict>
 </plist>

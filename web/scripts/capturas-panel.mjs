@@ -18,7 +18,7 @@ const { chromium } = require('playwright');
 const raiz = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const salida = path.join(raiz, 'capturas-panel');
 
-const ESCENARIOS = ['', 'primera-vez', 'sin-acceso', 'limpiando', 'vacio', 'critico'];
+const ESCENARIOS = ['', 'primera-vez', 'sin-acceso', 'limpiando', 'vacio', 'critico', 'sin-bateria'];
 // Spanish everywhere; English once, light, for each scenario and tab.
 const PASADAS = [
   { tema: 'light', idioma: 'es' },
@@ -60,7 +60,7 @@ try {
       for (const i of nombres.keys()) {
         if (pestanas[i]) await pestanas[i].click();
         await pagina.waitForTimeout(150);
-        const pestana = pestanas[i] ? `-${['disco', 'actividad', 'memoria', 'cpu'][i] ?? i}` : '';
+        const pestana = pestanas[i] ? `-${['disco', 'actividad', 'memoria', 'cpu', 'red', 'sistema'][i] ?? i}` : '';
         const fichero = `${esc || 'normal'}${pestana}-${tema}${idioma === 'es' ? '' : `-${idioma}`}.png`;
         await pagina.locator('#raiz').screenshot({ path: path.join(salida, fichero) });
         hechas.push(fichero);

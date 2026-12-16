@@ -1,7 +1,7 @@
 {
   "version": 1,
   "idioma": "es",
-  "pestanas": ["disco","actividad","memoria","cpu"],
+  "pestanas": ["disco","actividad","memoria","cpu","red","sistema"],
   "pausado": false,
   "disco": {
     "total": 536870912000,
@@ -1652,6 +1652,8 @@
     ],
     "monitor": "externo:monitor_cpu"
   },
+  "bateria": null,
+  "bluetooth": null,
   "pie": {
     "analizador": "abrir_analizador",
     "avisos": "ir:avisos",
@@ -1681,7 +1683,12 @@
       {
         "id": "preset:desarrollador",
         "titulo": "Desarrollador",
-        "descripcion": "Todo, con CPU, proyectos, worktrees y Docker."
+        "descripcion": "Actividad, memoria, CPU, proyectos, worktrees y ambientes."
+      },
+      {
+        "id": "preset:completo",
+        "titulo": "Completo",
+        "descripcion": "Todo: también las pestañas Red y Sistema."
       }
     ],
     "terminar": "primera_vez:terminar"

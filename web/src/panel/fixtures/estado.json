@@ -1,7 +1,7 @@
 {
   "version": 1,
   "idioma": "es",
-  "pestanas": ["disco","actividad","memoria","cpu"],
+  "pestanas": ["disco","actividad","memoria","cpu","red","sistema"],
   "pausado": false,
   "disco": {
     "total": 536870912000,
@@ -1652,6 +1652,23 @@
     ],
     "monitor": "externo:monitor_cpu"
   },
+  "bateria": {
+    "porcentaje": 76,
+    "alimentacion": "bateria",
+    "minutos": 312,
+    "ciclos": 123,
+    "capacidad_diseno": 5000,
+    "capacidad_maxima": 4600,
+    "salud": 92,
+    "temperatura_c": 30.5,
+    "adaptador_w": null,
+    "condicion": "normal"
+  },
+  "bluetooth": [
+    {"nombre": "Auriculares", "bateria": null, "izquierda": 90, "derecha": 88, "estuche": 40},
+    {"nombre": "Ratón", "bateria": 12, "izquierda": null, "derecha": null, "estuche": null},
+    {"nombre": "Teclado", "bateria": 76, "izquierda": null, "derecha": null, "estuche": null}
+  ],
   "pie": {
     "analizador": "abrir_analizador",
     "avisos": "ir:avisos",

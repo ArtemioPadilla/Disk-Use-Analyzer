@@ -59,9 +59,16 @@ export function escenario(nombre: string | null): EstadoPanel {
       // What a fresh install shows before the later stories fill their sections.
       e.liberar_seguro = null;
       e.volumenes = e.actividad = e.salud = e.historial = e.memoria = e.cpu = null;
+      e.bateria = null;
+      e.bluetooth = null;
       e.disco.dias_hasta_lleno = null;
       e.pie.actualizacion = null;
       e.analisis = INACTIVO;
+      return e;
+    case 'sin-bateria':
+      // A desktop Mac with nothing on Bluetooth that reports a battery.
+      e.bateria = null;
+      e.bluetooth = [];
       return e;
     case 'critico':
       e.disco.libre = 8 * 1024 ** 3;

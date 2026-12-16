@@ -24,7 +24,7 @@ describe('App: tabs', () => {
   it('shows the tabs from the data, Disco first, and tells Rust which is visible', async () => {
     const r = await pintar();
     const tabs = r.getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['Disco', 'Actividad', 'Memoria', 'CPU']);
+    expect(tabs.map((t) => t.textContent)).toEqual(['Disco', 'Actividad', 'Memoria', 'CPU', 'Red', 'Sistema']);
     expect(tabs[0].getAttribute('aria-selected')).toBe('true');
     expect(r.fuente.pestana).toHaveBeenLastCalledWith('disco');
     fireEvent.click(tabs[2]);
@@ -38,16 +38,18 @@ describe('App: tabs', () => {
     expect(pestanasVisibles(e)).toEqual(['disco', 'cpu']);
   });
 
-  it('switches tabs with ⌘1–⌘4 and with the arrows', async () => {
+  it('switches tabs with ⌘1–⌘6 and with the arrows', async () => {
     const r = await pintar();
     fireEvent.keyDown(window, { key: '3', metaKey: true });
     expect(r.getByRole('tab', { name: 'Memoria' }).getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(window, { key: '4', metaKey: true });
     expect(r.fuente.pestana).toHaveBeenLastCalledWith('cpu');
+    fireEvent.keyDown(window, { key: '6', metaKey: true });
+    expect(r.fuente.pestana).toHaveBeenLastCalledWith('sistema');
     // Without ⌘ a digit does nothing.
     fireEvent.keyDown(window, { key: '1' });
-    expect(r.getByRole('tab', { name: 'CPU' }).getAttribute('aria-selected')).toBe('true');
-    fireEvent.keyDown(r.getByRole('tab', { name: 'CPU' }), { key: 'ArrowRight' });
+    expect(r.getByRole('tab', { name: 'Sistema' }).getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(r.getByRole('tab', { name: 'Sistema' }), { key: 'ArrowRight' });
     expect(r.getByRole('tab', { name: 'Disco' }).getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(r.getByRole('tab', { name: 'Disco' }));
   });
