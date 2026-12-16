@@ -1,8 +1,9 @@
 // The Sistema tab: the battery (S4) and the batteries of connected devices
 // (S7). A Mac without a battery shows no battery section at all, never "0 %".
-// Temperatures and fans (S5) get their own section here, from another file.
+// Temperatures and fans (S5) get their own section, from `Sensores.tsx`.
 
 import { Midiendo } from './Midiendo';
+import { Sensores } from './Sensores';
 import { useTextos, type Textos } from './textos';
 import type { BateriaPanel, DispositivoBt, EstadoPanel } from './tipos';
 import { AnilloPorcentaje } from './ui/Anillo';
@@ -152,16 +153,11 @@ export function Sistema({ estado }: { estado: EstadoPanel }) {
   const t = useTextos();
   const b = estado.bateria;
   const bt = estado.bluetooth;
-  if (!b && bt === null) return <Midiendo />;
+  if (!b && bt === null && !estado.sensores) return <Midiendo />;
   return (
     <div className="pestana-contenido">
       {b && <Bateria b={b} />}
-      {/*
-        S5 (temperatures and fans) goes here, in its own file:
-          {estado.sensores && <Sensores sensores={estado.sensores} />}
-        Keep it between the battery and the devices, and keep its data in its
-        own `EstadoPanel` field.
-      */}
+      {estado.sensores && <Sensores sensores={estado.sensores} />}
       {!b && bt?.length === 0 ? (
         <div className="sistema-vacio">
           <p className="nota centrada">{t.sinBateriaNiDispositivos}</p>

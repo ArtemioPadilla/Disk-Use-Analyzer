@@ -83,6 +83,10 @@ pub enum Muestra {
     RedInfo(crate::red::InfoRed),
     /// The apps using the network the most (only with the Red tab open).
     RedApps(Vec<(crate::procesos::AppDe, crate::estado_panel::TasaRed)>),
+    /// Temperatures and fans (only with the Sistema tab open, or `$temp`).
+    Sensores(crate::sensores::LecturaSensores),
+    /// GPU use and power (only with the CPU tab open, or `$gpu%`).
+    Gpu(crate::gpu::GpuTotales),
 }
 
 pub trait Lector: Send {
@@ -275,6 +279,8 @@ pub struct Ultimas {
     pub red: Option<crate::red::RedTotales>,
     pub red_info: Option<crate::red::InfoRed>,
     pub red_apps: Option<Vec<(crate::procesos::AppDe, crate::estado_panel::TasaRed)>>,
+    pub sensores: Option<crate::sensores::LecturaSensores>,
+    pub gpu: Option<crate::gpu::GpuTotales>,
 }
 
 impl Ultimas {
@@ -296,6 +302,8 @@ impl Ultimas {
             Muestra::Red(r) => self.red = Some(r.clone()),
             Muestra::RedInfo(i) => self.red_info = Some(i.clone()),
             Muestra::RedApps(a) => self.red_apps = Some(a.clone()),
+            Muestra::Sensores(l) => self.sensores = Some(l.clone()),
+            Muestra::Gpu(g) => self.gpu = Some(g.clone()),
         }
     }
 }

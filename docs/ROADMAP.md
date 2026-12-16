@@ -148,7 +148,7 @@ Runbook: [app-bandeja](runbooks/app-bandeja.md)
 | ✅ | **E4.1** "Liberar lo seguro" en el menú | Un clic muestra qué se borra y cuánto; ejecuta solo nivel 1 tras confirmar; el resultado es el espacio medido | Submenú "Liberar espacio": lo que `regenera` y, aparte, la papelera (v0.4.0) |
 | ✅ | El anillo se anima mientras trabaja | Una estela recorre el anillo durante un análisis o una limpieza | v0.4.0 |
 | 🔶 | **E4.2** Rebanada B: vigilancia de carpetas | Te avisa cuando una carpeta crece de golpe, sin que la abras | Cubierta por [D9](superpowers/plans/2026-12-10-e8-plan-detallado.md#d9--e42-crecimiento-brusco-con-culpable): en vez de vigilar carpetas, vigila la caída del espacio libre y nombra qué app escribía. Falta revisarlo en un Mac real |
-| 🔶 | **E4.3** Rebanada C: ventana del panel | Clic izquierdo en el icono abre un panel anclado con pestañas Disco, Actividad, Memoria y CPU; clic derecho abre el menú de siempre. El panel no tiene acciones propias: cada botón dispara un id del menú vigente | [E8](superpowers/plans/2026-12-10-e8-plan-detallado.md#6-el-panel), historias PN.1–PN.5. Implementadas en la rama de E8; falta revisarlas en un Mac real |
+| 🔶 | **E4.3** Rebanada C: ventana del panel | Clic izquierdo en el icono abre un panel anclado con pestañas Disco, Actividad, Memoria, CPU, Red y Sistema; clic derecho abre el menú de siempre. El panel no tiene acciones propias: cada botón dispara un id del menú vigente | [E8](superpowers/plans/2026-12-10-e8-plan-detallado.md#6-el-panel), historias PN.1–PN.5. Implementadas y en `main`; falta revisarlas en un Mac real |
 | ✅ | **E4.3a** ¿Ventana nativa con gráficas propias, o ventana sobre la web que ya lleva dentro? | Decidida el 10 de diciembre de 2026: panel con webview anclado al icono, con un frontend React ligero que comparte formatos, colores y tipos con la web y recibe los datos de Rust sin el servidor Python | [E8](superpowers/plans/2026-12-10-e8-plan-detallado.md#decisión-de-partida-e43a-panel-anclado-al-icono) |
 | ❓ | **E4.4** ¿El servidor que lanza la bandeja lleva la terminal desactivada? | Decisión pendiente desde el spec. Hoy va **activada** (atada a loopback) | — |
 | ✅ | **E4.5** Arranque al iniciar sesión | La app vuelve tras reiniciar el Mac | v0.3.0 |
@@ -208,11 +208,14 @@ panel anclado al icono (E4.3), las secciones que le añaden volúmenes, activida
 lectura y escritura, quién escribe, SMART, historial, reglas, memoria y CPU, y los
 ajustes de la barra, la bienvenida, el inglés (B11) y la distribución (R1–R4:
 firma con el certificado del llavero, autoactualización, build Intel y cask de
-Homebrew) están implementados en la rama de E8 y probados sin un Mac. Lo que queda
+Homebrew) están en `main`, probados sin un Mac. E8.a se decidió por el monitor
+completo: también están red (S3), batería (S4), temperaturas y ventiladores (S5),
+GPU (S6) y baterías de Bluetooth (S7). El widget de escritorio (B12) espera a la
+cuenta de desarrollador (E5.2). Lo que queda
 es la revisión en un Mac real que pide cada historia del plan y los pasos manuales
 de distribución del [runbook](runbooks/app-bandeja.md): crear el certificado, la
 clave de firma de actualizaciones y el repositorio del tap. Las decisiones
-E8.a–E8.e están en el plan.
+E8.b–E8.e están en el plan.
 
 ## Decisiones abiertas
 
@@ -221,10 +224,9 @@ Todas son tuyas; ninguna bloquea el paso siguiente del orden recomendado.
 | | Decisión | Qué depende de ella |
 |---|---|---|
 | E4.4 | Terminal activada o desactivada en el servidor que lanza la bandeja | La postura de seguridad de «Abrir analizador completo» (el panel de la rebanada C no arranca el servidor) |
-| E5.2 | Cuenta de desarrollador de Apple | Notarización y distribución sin "clic derecho → Abrir" |
+| E5.2 | Cuenta de desarrollador de Apple | Notarización y distribución sin "clic derecho → Abrir"; el widget de escritorio (B12 del plan E8) |
 | E6.3 | Proteger `main` | Que el CI deje de ser solo informativo |
 | E6.5 | Idioma de los comentarios de código | Consistencia de los módulos nuevos |
-| E8.a | Monitor de almacenamiento o monitor general completo | Fase 4 del plan E8 y las pestañas del panel |
 
 ## Historial: planes cerrados
 

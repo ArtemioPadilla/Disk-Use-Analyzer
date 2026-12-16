@@ -637,6 +637,9 @@ const EN: &[(&str, &str)] = &[
     ),
     ("bajada de red por segundo", "network download per second"),
     ("subida de red por segundo", "network upload per second"),
+    // S5 and S6: temperatures, fans and GPU (the bar template's help).
+    ("temperatura de la CPU", "CPU temperature"),
+    ("uso de la GPU", "GPU use"),
 ];
 
 #[cfg(test)]

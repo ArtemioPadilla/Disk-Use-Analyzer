@@ -259,6 +259,56 @@ pub struct CpuPanel {
     pub apps: Option<Vec<AppCpu>>,
     pub historial: Option<Vec<Punto>>,
     pub monitor: Option<String>,
+    /// S6: the GPU section, `None` until read or on a Mac without one.
+    pub gpu: Option<GpuPanel>,
+}
+
+/// S6: one GPU. `id` is opaque (a React key); `nombre` is the model, `None`
+/// when the registry did not say.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GpuFilaPanel {
+    pub id: String,
+    pub nombre: Option<String>,
+    pub uso: Option<f64>,
+    pub renderizado: Option<f64>,
+    pub teselado: Option<f64>,
+    pub serie: Vec<Option<f64>>,
+}
+
+/// S6: the GPUs and, on Apple Silicon, the GPU's and Neural Engine's watts.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GpuPanel {
+    pub gpus: Vec<GpuFilaPanel>,
+    pub vatios_gpu: Option<f64>,
+    pub vatios_ane: Option<f64>,
+}
+
+pub use crate::sensores::Grupo as GrupoTemperatura;
+
+/// S5: a group of temperature sensors: average, hottest, how many.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TemperaturaPanel {
+    pub grupo: GrupoTemperatura,
+    pub celsius: f64,
+    pub maxima: f64,
+    pub sensores: u32,
+}
+
+/// S5: a fan, 1-based. Figures in rpm, `None` where the SMC did not say.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct VentiladorPanel {
+    pub numero: u32,
+    pub rpm: Option<f64>,
+    pub minimo: Option<f64>,
+    pub maximo: Option<f64>,
+}
+
+/// S5: the Sistema tab's temperatures and fans. Both empty: this Mac
+/// reports neither.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SensoresPanel {
+    pub temperaturas: Vec<TemperaturaPanel>,
+    pub ventiladores: Vec<VentiladorPanel>,
 }
 
 pub use crate::bateria::{Alimentacion, Condicion};
@@ -428,6 +478,7 @@ pub struct EstadoPanel {
     /// `null` until read; an empty list when no device reports a battery.
     pub bluetooth: Option<Vec<DispositivoBt>>,
     pub red: Option<RedPanel>,
+    pub sensores: Option<SensoresPanel>,
     pub pie: PiePanel,
     pub primera_vez: Option<PrimeraVezPanel>,
 }
@@ -445,6 +496,7 @@ pub struct Extras {
     pub bateria: Option<BateriaPanel>,
     pub bluetooth: Option<Vec<DispositivoBt>>,
     pub red: Option<RedPanel>,
+    pub sensores: Option<SensoresPanel>,
     pub primera_vez: Option<PrimeraVezPanel>,
     pub actualizacion: Option<AccionPanel>,
     /// Menu id of the analyzer's alert rules page (B4).
@@ -675,6 +727,7 @@ pub fn construir(e: Entrada) -> EstadoPanel {
         bateria: e.extras.bateria,
         bluetooth: e.extras.bluetooth,
         red: e.extras.red,
+        sensores: e.extras.sensores,
         pie: PiePanel {
             analizador,
             avisos: e.extras.avisos,
@@ -962,6 +1015,32 @@ pub mod ejemplo {
                 }]),
                 historial: Some(serie()),
                 monitor: Some("externo:monitor:cpu".into()),
+                gpu: Some(GpuPanel {
+                    gpus: vec![GpuFilaPanel {
+                        id: "1".into(),
+                        nombre: Some("GPU".into()),
+                        uso: Some(30.0),
+                        renderizado: Some(28.0),
+                        teselado: Some(9.0),
+                        serie: vec![Some(30.0), None],
+                    }],
+                    vatios_gpu: Some(1.5),
+                    vatios_ane: Some(0.0),
+                }),
+            }),
+            sensores: Some(SensoresPanel {
+                temperaturas: vec![TemperaturaPanel {
+                    grupo: GrupoTemperatura::Cpu,
+                    celsius: 50.0,
+                    maxima: 60.0,
+                    sensores: 4,
+                }],
+                ventiladores: vec![VentiladorPanel {
+                    numero: 1,
+                    rpm: Some(1800.0),
+                    minimo: Some(1200.0),
+                    maximo: Some(5000.0),
+                }],
             }),
             bateria: Some(BateriaPanel {
                 porcentaje: Some(76.0),

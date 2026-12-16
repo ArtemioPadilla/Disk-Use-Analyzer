@@ -26,6 +26,7 @@ pub mod dialogo;
 pub mod disk;
 pub mod estado;
 pub mod estado_panel;
+pub mod gpu;
 pub mod historial;
 pub mod iconos;
 pub mod ioreg;
@@ -49,6 +50,7 @@ pub mod red_apps;
 pub mod red_menu;
 pub mod red_opciones;
 pub mod reglas;
+pub mod sensores;
 pub mod servidor;
 pub mod smart;
 pub mod textos;
@@ -483,6 +485,8 @@ fn valores_etiqueta(uso: &DiskUsage, u: &Ultimas) -> plantilla::Valores {
         bateria_pct: u.bateria.as_ref().and_then(|b| b.porcentaje),
         bajada: red::tasas_etiqueta(u.red.as_ref()).map(|t| t.bajada),
         subida: red::tasas_etiqueta(u.red.as_ref()).map(|t| t.subida),
+        temp_c: u.sensores.as_ref().and_then(sensores::temperatura_cpu),
+        gpu_pct: u.gpu.as_ref().and_then(gpu::uso_maximo),
     }
 }
 
@@ -685,6 +689,10 @@ pub struct Muestreo {
     pub etiqueta_red: Arc<AtomicBool>,
     /// Ajustes › Red: public IP and Wi-Fi name, both off unless turned on.
     pub red_opciones: red_opciones::Opciones,
+    /// The label shows `$temp` / `$gpu%`: their readers keep reading with
+    /// the panel closed (S5, S6).
+    pub etiqueta_temp: Arc<AtomicBool>,
+    pub etiqueta_gpu: Arc<AtomicBool>,
     planificador: Mutex<Option<Planificador>>,
 }
 
@@ -702,6 +710,8 @@ impl Muestreo {
         let auriculares = Arc::new(AtomicBool::new(false));
         let etiqueta_red = Arc::new(AtomicBool::new(false));
         let red_opciones = red_opciones::Opciones::default();
+        let etiqueta_temp = Arc::new(AtomicBool::new(false));
+        let etiqueta_gpu = Arc::new(AtomicBool::new(false));
         let lectores: Vec<Box<dyn Lector>> = vec![
             Box::new(muestreo::LectorDisco {
                 leer: disk::read,
@@ -735,6 +745,9 @@ impl Muestreo {
             Box::new(red::LectorRed::nuevo(Arc::clone(&etiqueta_red))),
             Box::new(red::LectorRedInfo::nuevo(red_opciones.clone())),
             Box::new(red_apps::LectorRedApps::nuevo()),
+            // S5, S6.
+            Box::new(sensores::LectorSensores::nuevo(Arc::clone(&etiqueta_temp))),
+            Box::new(gpu::LectorGpu::nuevo(Arc::clone(&etiqueta_gpu))),
         ];
         let planificador =
             Planificador::nuevo(lectores, Arc::clone(&pausado), Arc::clone(&demanda));
@@ -749,6 +762,8 @@ impl Muestreo {
             auriculares,
             etiqueta_red,
             red_opciones,
+            etiqueta_temp,
+            etiqueta_gpu,
             planificador: Mutex::new(Some(planificador)),
         }
     }
@@ -927,16 +942,28 @@ fn estado_actual(app: &tauri::AppHandle) -> Option<EstadoPanel> {
                     &icono,
                 )
             });
-            let cpu = ultimas
-                .cpu
-                .as_ref()
-                .map(|t| cpu::cpu_panel(t, ultimas.cpu_apps.as_deref(), leido.cpu.clone(), &icono));
+            let cpu = ultimas.cpu.as_ref().map(|t| {
+                let mut p =
+                    cpu::cpu_panel(t, ultimas.cpu_apps.as_deref(), leido.cpu.clone(), &icono);
+                p.gpu = ultimas.gpu.as_ref().and_then(gpu::gpu_panel);
+                p
+            });
             let red = red::red_panel(
                 ultimas.red.as_ref(),
                 ultimas.red_info.as_ref(),
                 ultimas.red_apps.as_deref(),
                 &icono,
             );
+            // S5: the SMART temperature (D5) covers the SSD when no live
+            // sensor does.
+            let sensores = ultimas.sensores.as_ref().map(|l| {
+                let smart = ultimas
+                    .salud
+                    .flatten()
+                    .and_then(|s| s.temperatura_c)
+                    .map(f64::from);
+                sensores::sensores_panel(l, smart)
+            });
             estado_panel::Extras {
                 dias_hasta_lleno: leido.tendencia.map(|t| t.dias),
                 historial: leido.panel,
@@ -946,6 +973,7 @@ fn estado_actual(app: &tauri::AppHandle) -> Option<EstadoPanel> {
                 bateria: ultimas.bateria.as_ref().map(bateria::bateria_panel),
                 bluetooth: ultimas.bluetooth.as_deref().map(bluetooth::bluetooth_panel),
                 red,
+                sensores,
                 volumenes,
                 salud: estado_panel::salud_de(&ultimas),
                 avisos: Some(estado_panel::id_panel(ID_REGLAS)),
@@ -1145,22 +1173,28 @@ fn poner_demanda_etiqueta(app: &tauri::AppHandle) {
     ) else {
         return;
     };
-    let (si, bateria, red) = {
+    let (si, bateria, red, temp, gpu) = {
         let a = pintor.ajustes.lock().unwrap();
+        let p = a.plantilla();
         (
-            a.actividad_en_barra || plantilla::usa_actividad(a.plantilla()),
-            plantilla::usa_bateria(a.plantilla()),
-            plantilla::usa_red(a.plantilla()),
+            a.actividad_en_barra || plantilla::usa_actividad(p),
+            plantilla::usa_bateria(p),
+            plantilla::usa_red(p),
+            plantilla::usa_temp(p),
+            plantilla::usa_gpu(p),
         )
     };
     let antes = muestreo.bateria_en_barra.swap(bateria, Ordering::Relaxed);
-    let cambio = {
+    let mut cambio = {
         let mut d = muestreo.demanda.lock().unwrap();
         let cambio = d.etiqueta_actividad != si;
         d.etiqueta_actividad = si;
         cambio
     };
-    let cambio = muestreo.etiqueta_red.swap(red, Ordering::Relaxed) != red || cambio;
+    cambio |= muestreo.etiqueta_red.swap(red, Ordering::Relaxed) != red;
+    // S5, S6: `$temp` and `$gpu%` keep their readers going.
+    cambio |= muestreo.etiqueta_temp.swap(temp, Ordering::Relaxed) != temp;
+    cambio |= muestreo.etiqueta_gpu.swap(gpu, Ordering::Relaxed) != gpu;
     if cambio || antes != bateria {
         muestreo.despertador.despertar();
     }
@@ -3108,6 +3142,13 @@ pub fn run() {
                                 Muestra::Cpu(t) => {
                                     historial.anotar(Metrica::Cpu, "", t.total);
                                     repintar_si(&pintor, &muestreo, plantilla::usa_otras);
+                                }
+                                // S5, S6: only the label may need them here.
+                                Muestra::Sensores(_) => {
+                                    repintar_si(&pintor, &muestreo, plantilla::usa_temp);
+                                }
+                                Muestra::Gpu(_) => {
+                                    repintar_si(&pintor, &muestreo, plantilla::usa_gpu);
                                 }
                                 Muestra::UsoDisco(u) => {
                                     let ventana = reglas::ventanas(evaluador.reglas())

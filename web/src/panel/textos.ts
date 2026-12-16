@@ -19,6 +19,7 @@ import type {
   Alimentacion,
   CondicionBateria,
   Consecuencia,
+  GrupoTemperatura,
   Nivel,
   Pestana,
   TipoInterfaz,
@@ -183,6 +184,38 @@ const es = {
   appsQueMasConsumen: 'Apps que más consumen',
   appsQueMasProcesador: 'Apps que más procesador consumen',
 
+  // GPU (S6), in the Cpu tab
+  gpu: 'GPU',
+  gpuN: (n: number) => `GPU ${n}`,
+  usoGpuReciente: (nombre: string) => `Uso reciente de ${nombre}`,
+  renderizado: 'Renderizado',
+  teselado: 'Teselado',
+  consumoGpu: 'Consumo de la GPU',
+  neuralEngine: 'Neural Engine',
+  vatios: (w: string) => `${w} W`,
+
+  // Temperatures and fans (S5), in the Sistema tab
+  temperaturas: 'Temperaturas',
+  grupoTemperatura: {
+    cpu: 'CPU',
+    cpu_rendimiento: 'Núcleos de rendimiento',
+    cpu_eficiencia: 'Núcleos de eficiencia',
+    gpu: 'GPU',
+    chip: 'Chip',
+    ssd: 'SSD',
+    bateria: 'Batería',
+    otros: 'Otros',
+  } as Record<GrupoTemperatura, string>,
+  grados: (c: string) => `${c} °C`,
+  maximaDe: (c: string) => `máx. ${c}`,
+  temperaturaDe: (grupo: string, media: string, maxima: string) => `${grupo}: ${media}, la más alta ${maxima}`,
+  ventiladores: 'Ventiladores',
+  ventilador: 'Ventilador',
+  ventiladorN: (n: number) => `Ventilador ${n}`,
+  rpm: (n: string) => `${n} rpm`,
+  rangoRpm: (min: string, max: string) => `de ${min} a ${max} rpm`,
+  sinSensores: 'Este Mac no informa de sus temperaturas ni de sus ventiladores.',
+
   // Memoria
   presion: {
     normal: { texto: 'Normal', tono: 'ok' },
@@ -231,7 +264,6 @@ const es = {
   mah: (n: string) => `${n} mAh`,
   ciclos: 'Ciclos',
   adaptador: 'Adaptador',
-  vatios: (w: string) => `${w} W`,
   condicion: 'Condición',
   condicionValor: {
     normal: { texto: 'Normal', tono: 'ok' },
@@ -430,6 +462,36 @@ const en: Textos = {
   appsQueMasConsumen: 'Top apps',
   appsQueMasProcesador: 'Apps using the most processor',
 
+  gpu: 'GPU',
+  gpuN: (n: number) => `GPU ${n}`,
+  usoGpuReciente: (nombre: string) => `Recent ${nombre} usage`,
+  renderizado: 'Renderer',
+  teselado: 'Tiler',
+  consumoGpu: 'GPU power',
+  neuralEngine: 'Neural Engine',
+  vatios: (w: string) => `${w} W`,
+
+  temperaturas: 'Temperatures',
+  grupoTemperatura: {
+    cpu: 'CPU',
+    cpu_rendimiento: 'Performance cores',
+    cpu_eficiencia: 'Efficiency cores',
+    gpu: 'GPU',
+    chip: 'Chip',
+    ssd: 'SSD',
+    bateria: 'Battery',
+    otros: 'Other',
+  },
+  grados: (c: string) => `${c} °C`,
+  maximaDe: (c: string) => `max. ${c}`,
+  temperaturaDe: (grupo: string, media: string, maxima: string) => `${grupo}: ${media}, hottest ${maxima}`,
+  ventiladores: 'Fans',
+  ventilador: 'Fan',
+  ventiladorN: (n: number) => `Fan ${n}`,
+  rpm: (n: string) => `${n} rpm`,
+  rangoRpm: (min: string, max: string) => `${min} to ${max} rpm`,
+  sinSensores: 'This Mac does not report its temperatures or its fans.',
+
   presion: {
     normal: { texto: 'Normal', tono: 'ok' },
     aviso: { texto: 'High', tono: 'aviso' },
@@ -476,7 +538,6 @@ const en: Textos = {
   mah: (n: string) => `${n} mAh`,
   ciclos: 'Cycle count',
   adaptador: 'Power adapter',
-  vatios: (w: string) => `${w} W`,
   condicion: 'Condition',
   condicionValor: {
     normal: { texto: 'Normal', tono: 'ok' },

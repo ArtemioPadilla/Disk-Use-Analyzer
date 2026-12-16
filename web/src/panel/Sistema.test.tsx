@@ -19,6 +19,7 @@ describe('Sistema', () => {
     const e = con((x) => {
       x.bateria = null;
       x.bluetooth = null;
+      x.sensores = null;
     });
     expect(conFuente(<Sistema estado={e} />).getByRole('status').textContent).toBe('Midiendo…');
   });
@@ -101,10 +102,22 @@ describe('Sistema', () => {
     expect(r.queryByText(/%/, { selector: '.anillo-cifra' })).toBeNull();
     expect(r.getByRole('region', { name: 'Dispositivos' })).toBeTruthy();
     cleanup();
-    const nada = conFuente(<Sistema estado={con((x) => ((x.bateria = null), (x.bluetooth = [])))} />);
+    const nada = conFuente(<Sistema estado={con((x) => ((x.bateria = null), (x.bluetooth = []), (x.sensores = null)))} />);
     expect(nada.getByText(/no tiene batería/)).toBeTruthy();
     expect(nada.getByText(/Incluir auriculares/)).toBeTruthy();
     expect(nada.queryByRole('region')).toBeNull();
+  });
+
+  it('puts the temperatures between the battery and the devices, and shows them on a Mac with nothing else', () => {
+    const r = conFuente(<Sistema estado={con()} />);
+    const nombres = r.getAllByRole('region').map((n) => n.getAttribute('aria-label') ?? n.querySelector('h2,h3')?.textContent);
+    const temp = nombres.indexOf('Temperaturas');
+    expect(temp).toBeGreaterThan(nombres.indexOf('Salud de la batería'));
+    expect(temp).toBeLessThan(nombres.indexOf('Dispositivos'));
+    cleanup();
+    const solo = conFuente(<Sistema estado={con((x) => ((x.bateria = null), (x.bluetooth = null)))} />);
+    expect(solo.queryByRole('status')).toBeNull();
+    expect(solo.getByRole('region', { name: 'Temperaturas' })).toBeTruthy();
   });
 
   it('writes in English when Rust says so', () => {

@@ -40,7 +40,9 @@ tauri-plugin-updater = "=2.12.0"
 
 
 # D3, D5: disk counters and the boot disk's NVMe SMART log. Only what that needs; the NVMe SMART
-# interface itself is declared by hand in `smart.rs`.
+# interface itself is declared by hand in `smart.rs`. S5, S6: `CFArray` and `CFData` for the
+# sensor list, IOReport's channels and the GPU's model; their private functions are looked up
+# at run time (`sensores.rs`, `gpu.rs`), never linked.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-io-kit = { version = "0.3.2", default-features = false, features = ["std", "libc"] }
-objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFString", "CFNumber", "CFUUID", "CFPlugInCOM", "CFDictionary", "CFArray"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFString", "CFNumber", "CFUUID", "CFPlugInCOM", "CFDictionary", "CFArray", "CFData"] }

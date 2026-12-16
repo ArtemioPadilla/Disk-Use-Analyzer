@@ -1184,3 +1184,27 @@ button {
 .sistema-vacio {
   padding: 10px 0 4px;
 }
+
+/* --- Temperatures, fans (S5) and GPU (S6) ------------------------------ */
+
+.sensor-sub .fila-detalle-nombre {
+  padding-left: 12px;
+}
+.sensor-maxima {
+  margin-right: 6px;
+  font-weight: 400;
+  font-size: 10.5px;
+  color: var(--texto-2);
+}
+.sensor-ventilador {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.sensor-rango {
+  font-size: 10px;
+  color: var(--texto-3);
+}
+.gpu + .gpu {
+  margin-top: 10px;
+}

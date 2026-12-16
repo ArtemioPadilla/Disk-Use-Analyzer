@@ -27,8 +27,15 @@ con sus apps; etiqueta con plantilla y dos líneas, paletas, atajo, intervalo,
 VoiceOver, bienvenida, inglés, autoactualización, build Intel y cask de Homebrew.
 Todo está probado sin un Mac (comprobación de tipos para macOS, pruebas puras,
 capturas sobre datos sintéticos); falta la revisión en un Mac real que pide cada
-historia, y los pasos manuales de distribución del runbook. Siguen sin hacer, por
-diseño, S3–S7 y B12 (sección 10 del plan).
+historia, y los pasos manuales de distribución del runbook.
+
+**Actualización del 16 de diciembre de 2026: monitor completo (E8.a).** También pasan a
+✅ red (tasas por interfaz, IP local, router, latencia, apps que más usan la red; IP
+pública y SSID como opción apagada), batería (carga, tiempo, salud, ciclos,
+adaptador), temperaturas y ventiladores, GPU y, en Apple Silicon, vatios de GPU y
+Neural Engine, y baterías de dispositivos Bluetooth. Siguen fuera: FPS (no hay API
+estable), apps por consumo de energía (no es público) y el widget de escritorio (B12,
+espera a la cuenta de desarrollador).
 
 **Fuentes.** De Stats se leyó el código fuente en `master` (`8f748c2`, 2026-12-10):
 módulos, lectores, widgets y notificaciones. Las novedades del último año se

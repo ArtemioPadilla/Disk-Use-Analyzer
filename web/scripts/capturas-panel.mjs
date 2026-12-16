@@ -18,7 +18,7 @@ const { chromium } = require('playwright');
 const raiz = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const salida = path.join(raiz, 'capturas-panel');
 
-const ESCENARIOS = ['', 'primera-vez', 'sin-acceso', 'limpiando', 'vacio', 'critico', 'sin-bateria'];
+const ESCENARIOS = ['', 'primera-vez', 'sin-acceso', 'limpiando', 'vacio', 'critico', 'sin-bateria', 'intel'];
 // Spanish everywhere; English once, light, for each scenario and tab.
 const PASADAS = [
   { tema: 'light', idioma: 'es' },
