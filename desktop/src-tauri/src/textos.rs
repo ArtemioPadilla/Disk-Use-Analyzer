@@ -615,6 +615,19 @@ const EN: &[(&str, &str)] = &[
         "No se pudo descargar o instalar. Sigues con la versión que tenías.\n\n{}",
         "Could not download or install. You still have the version you had.\n\n{}",
     ),
+    // S3: network.
+    ("Red", "Network"),
+    ("Pestaña Red", "Network Tab"),
+    (
+        "Mostrar la IP pública (consulta un servicio externo)",
+        "Show the public IP (asks an outside service)",
+    ),
+    (
+        "Mostrar el nombre de la red Wi-Fi (pide permiso de Ubicación)",
+        "Show the Wi-Fi network name (asks for Location permission)",
+    ),
+    ("bajada de red por segundo", "network download per second"),
+    ("subida de red por segundo", "network upload per second"),
 ];
 
 #[cfg(test)]

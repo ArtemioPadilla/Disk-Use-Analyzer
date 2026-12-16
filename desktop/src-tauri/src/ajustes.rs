@@ -153,6 +153,12 @@ pub struct Ajustes {
     /// Check GitHub for a new version once a day (R2). Only checks: an update
     /// is never installed without a yes in a dialog.
     pub actualizar_auto: bool,
+    /// Show the public IP in the Red tab: asks an outside service (S3). Off
+    /// unless turned on.
+    pub ip_publica: bool,
+    /// Show the Wi-Fi network's name: needs Location permission (S3). Off
+    /// unless turned on.
+    pub ssid_wifi: bool,
 }
 
 fn verdadero() -> bool {
@@ -167,6 +173,7 @@ pub struct Secciones {
     pub actividad: bool,
     pub memoria: bool,
     pub cpu: bool,
+    pub red: bool,
     /// Proyectos, Worktrees and Ambientes, in the menu and the panel.
     pub desarrollo: bool,
 }
@@ -177,6 +184,7 @@ impl Default for Secciones {
             actividad: true,
             memoria: true,
             cpu: true,
+            red: true,
             desarrollo: true,
         }
     }
@@ -321,6 +329,8 @@ impl Default for Ajustes {
             secciones: Secciones::default(),
             primera_vez_hecha: false,
             actualizar_auto: true,
+            ip_publica: false,
+            ssid_wifi: false,
         }
     }
 }
@@ -484,6 +494,8 @@ mod tests {
             },
             primera_vez_hecha: true,
             actualizar_auto: false,
+            ip_publica: true,
+            ssid_wifi: true,
         };
         a.guardar(&d).unwrap();
         assert_eq!(Ajustes::cargar(&d), a);
@@ -521,6 +533,17 @@ mod tests {
         let apagado: Ajustes = serde_json::from_str(r#"{"actualizar_auto":false}"#).unwrap();
         assert!(!apagado.actualizar_auto);
         assert_eq!(apagado.etiqueta, Etiqueta::Gb, "lo demás, por defecto");
+    }
+
+    #[test]
+    fn lo_que_sale_de_la_red_o_pide_permiso_viene_apagado() {
+        let a = Ajustes::default();
+        assert!(!a.ip_publica && !a.ssid_wifi);
+        let viejo: Ajustes = serde_json::from_str(r#"{"etiqueta":"Gb"}"#).unwrap();
+        assert!(
+            !viejo.ip_publica && !viejo.ssid_wifi,
+            "un fichero de antes de S3"
+        );
     }
 
     #[test]

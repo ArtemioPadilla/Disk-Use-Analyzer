@@ -25,7 +25,7 @@ const objeto = (o: Record<string, Esquema>): Esquema => ({ objeto: o });
 const uno = (...v: (string | number)[]): Esquema => ({ uno: v });
 
 const CONSECUENCIA = uno('regenera', 'redescarga', 'permanente');
-const PESTANA = uno('disco', 'actividad', 'memoria', 'cpu');
+const PESTANA = uno('disco', 'actividad', 'memoria', 'cpu', 'red');
 
 const ACCION = objeto({
   id: 'texto',
@@ -48,6 +48,8 @@ const FILA: Esquema = {
 
 const PUNTO = objeto({ t: 'numero', v: nulo('numero') });
 const TASA = objeto({ lectura: 'numero', escritura: 'numero' });
+const TASA_RED = objeto({ bajada: 'numero', subida: 'numero' });
+const TIPO_INTERFAZ = uno('wifi', 'ethernet', 'otra');
 
 const ESTADO: Esquema = objeto({
   version: uno(1),
@@ -191,6 +193,39 @@ const ESTADO: Esquema = objeto({
       serie: lista(nulo('numero')),
       apps: nulo(lista(objeto({ id: 'texto', nombre: 'texto', porcentaje: 'numero' }))),
       historial: nulo(lista(PUNTO)),
+      monitor: nulo('texto'),
+    }),
+  ),
+  red: nulo(
+    objeto({
+      actual: nulo(TASA_RED),
+      serie: lista(nulo(TASA_RED)),
+      interfaces: lista(
+        objeto({
+          id: 'texto',
+          nombre: 'texto',
+          tipo: TIPO_INTERFAZ,
+          principal: 'booleano',
+          actual: nulo(TASA_RED),
+          bajados_total: 'numero',
+          subidos_total: 'numero',
+        }),
+      ),
+      conexion: nulo(
+        objeto({
+          interfaz: 'texto',
+          nombre: 'texto',
+          tipo: TIPO_INTERFAZ,
+          ipv4: nulo('texto'),
+          ipv6: nulo('texto'),
+          router: nulo('texto'),
+        }),
+      ),
+      latencia_ms: nulo('numero'),
+      ip_publica: nulo('texto'),
+      ip_publica_activa: 'booleano',
+      ssid: nulo(objeto({ nombre: nulo('texto'), sin_permiso: 'booleano' })),
+      apps: nulo(lista(objeto({ id: 'texto', nombre: 'texto', bajada: 'numero', subida: 'numero' }))),
       monitor: nulo('texto'),
     }),
   ),

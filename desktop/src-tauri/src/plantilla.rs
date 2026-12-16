@@ -21,12 +21,15 @@ pub struct Valores {
     pub swap: Option<u64>,
     pub memoria_pct: Option<f64>,
     pub cpu_pct: Option<f64>,
+    /// Network, bytes per second, all interfaces (S3).
+    pub bajada: Option<f64>,
+    pub subida: Option<f64>,
 }
 
 /// The variables, longest first where one is the start of another, so
 /// `$usado%` wins over `$usado`. The names are the same in every language;
 /// what they show is translated by `ayuda`.
-pub const VARIABLES: [(&str, &str); 10] = [
+pub const VARIABLES: [(&str, &str); 12] = [
     ("$libre%", "porcentaje libre"),
     ("$libre", "espacio libre"),
     ("$usado%", "porcentaje usado"),
@@ -37,6 +40,8 @@ pub const VARIABLES: [(&str, &str); 10] = [
     ("$swap", "swap en uso"),
     ("$memoria%", "memoria usada"),
     ("$cpu%", "carga de CPU"),
+    ("$bajada", "bajada de red por segundo"),
+    ("$subida", "subida de red por segundo"),
 ];
 
 /// The three labels the menu has always offered, now as templates.
@@ -75,6 +80,8 @@ fn valor(var: &str, v: &Valores) -> Option<String> {
         "$swap" => v.swap.map(tamano),
         "$memoria%" => v.memoria_pct.map(pct),
         "$cpu%" => v.cpu_pct.map(pct),
+        "$bajada" => v.bajada.map(tasa),
+        "$subida" => v.subida.map(tasa),
         _ => None,
     }
 }
@@ -114,9 +121,16 @@ pub fn usa_actividad(plantilla: &str) -> bool {
     plantilla.contains("$lectura") || plantilla.contains("$escritura")
 }
 
+/// The template shows network rates: the network reader keeps running with
+/// the panel closed (S3).
+pub fn usa_red(plantilla: &str) -> bool {
+    plantilla.contains("$bajada") || plantilla.contains("$subida")
+}
+
 /// The template shows something besides the disk: redraw when it changes.
 pub fn usa_otras(plantilla: &str) -> bool {
     usa_actividad(plantilla)
+        || usa_red(plantilla)
         || ["$swap", "$memoria%", "$cpu%"]
             .iter()
             .any(|v| plantilla.contains(v))
@@ -158,6 +172,8 @@ mod tests {
             swap: Some(GB),
             memoria_pct: Some(71.4),
             cpu_pct: Some(12.6),
+            bajada: Some(2_621_440.0),
+            subida: Some(51_200.0),
         }
     }
 
@@ -174,6 +190,23 @@ mod tests {
         assert_eq!(r("$swap"), "1,0 GB");
         assert_eq!(r("$memoria%"), "71 %");
         assert_eq!(r("$cpu%"), "13 %");
+        assert_eq!(r("$bajada"), "2,5 MB/s");
+        assert_eq!(r("$subida"), "50 KB/s");
+    }
+
+    #[test]
+    fn la_red_en_la_etiqueta_mantiene_vivo_su_lector() {
+        assert!(usa_red("↓$bajada ↑$subida"));
+        assert!(usa_red("$subida"));
+        assert!(!usa_red("$libre · $lectura"));
+        assert!(usa_otras("$bajada"), "redraw when it changes");
+        assert!(!usa_actividad("$bajada"), "not the disk's reader");
+        assert_eq!(
+            render("$bajada", &Valores::default()),
+            vec!["—"],
+            "not measured yet: a dash, never 0"
+        );
+        assert!(ayuda().contains("$bajada") && ayuda().contains("$subida"));
     }
 
     #[test]

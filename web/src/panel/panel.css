@@ -560,6 +560,10 @@ button {
   font-weight: 500;
   text-align: right;
 }
+/* An IPv6 address can be wider than the value's half of the row. */
+.texto-ip {
+  overflow-wrap: anywhere;
+}
 
 /* --- Categories and groups ------------------------------------------- */
 

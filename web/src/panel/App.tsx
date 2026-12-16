@@ -9,13 +9,14 @@ import { Memoria } from './Memoria';
 import { Midiendo } from './Midiendo';
 import { Pie } from './Pie';
 import { PrimeraVez } from './PrimeraVez';
+import { Red } from './Red';
 import { IdiomaContexto, idiomaDelSistema, TEXTOS } from './textos';
 import type { EstadoPanel, Pestana } from './tipos';
 import { Cabecera } from './ui/Cabecera';
 import { Pestanas } from './ui/Pestanas';
 import { validar } from './validar';
 
-const CONOCIDAS: Pestana[] = ['disco', 'actividad', 'memoria', 'cpu'];
+const CONOCIDAS: Pestana[] = ['disco', 'actividad', 'memoria', 'cpu', 'red'];
 
 /** Tabs to show: known ones, in Rust's order, Disco always first. */
 export function pestanasVisibles(e: EstadoPanel): Pestana[] {
@@ -31,6 +32,8 @@ function Contenido({ estado, pestana }: { estado: EstadoPanel; pestana: Pestana 
       return <Memoria estado={estado} />;
     case 'cpu':
       return <Cpu cpu={estado.cpu} />;
+    case 'red':
+      return <Red red={estado.red} />;
     default:
       return <Disco estado={estado} />;
   }
@@ -89,7 +92,7 @@ export function App({ fuente }: { fuente: Fuente }) {
         fuente.cerrar();
         return;
       }
-      if (e.metaKey && !e.altKey && !e.ctrlKey && /^[1-4]$/.test(e.key) && !bienvenida) {
+      if (e.metaKey && !e.altKey && !e.ctrlKey && /^[1-9]$/.test(e.key) && !bienvenida) {
         const p = pestanas[Number(e.key) - 1];
         if (p) {
           e.preventDefault();

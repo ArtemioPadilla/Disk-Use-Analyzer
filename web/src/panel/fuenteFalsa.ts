@@ -58,7 +58,7 @@ export function escenario(nombre: string | null): EstadoPanel {
     case 'vacio':
       // What a fresh install shows before the later stories fill their sections.
       e.liberar_seguro = null;
-      e.volumenes = e.actividad = e.salud = e.historial = e.memoria = e.cpu = null;
+      e.volumenes = e.actividad = e.salud = e.historial = e.memoria = e.cpu = e.red = null;
       e.disco.dias_hasta_lleno = null;
       e.pie.actualizacion = null;
       e.analisis = INACTIVO;

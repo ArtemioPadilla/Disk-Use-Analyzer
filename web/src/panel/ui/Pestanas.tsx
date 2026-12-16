@@ -2,7 +2,7 @@ import type { KeyboardEvent } from 'react';
 import { useTextos } from '../textos';
 import type { Pestana } from '../tipos';
 
-/** A segmented control. Arrows move between tabs; ⌘1–⌘4 live in App. */
+/** A segmented control. Arrows move between tabs; ⌘1–⌘9 live in App. */
 export function Pestanas({
   pestanas,
   activa,

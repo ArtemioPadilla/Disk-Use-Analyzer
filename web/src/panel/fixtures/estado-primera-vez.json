@@ -1,7 +1,7 @@
 {
   "version": 1,
   "idioma": "es",
-  "pestanas": ["disco","actividad","memoria","cpu"],
+  "pestanas": ["disco","actividad","memoria","cpu","red"],
   "pausado": false,
   "disco": {
     "total": 536870912000,
@@ -1652,6 +1652,7 @@
     ],
     "monitor": "externo:monitor_cpu"
   },
+  "red": null,
   "pie": {
     "analizador": "abrir_analizador",
     "avisos": "ir:avisos",

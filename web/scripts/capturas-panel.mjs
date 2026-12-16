@@ -60,7 +60,7 @@ try {
       for (const i of nombres.keys()) {
         if (pestanas[i]) await pestanas[i].click();
         await pagina.waitForTimeout(150);
-        const pestana = pestanas[i] ? `-${['disco', 'actividad', 'memoria', 'cpu'][i] ?? i}` : '';
+        const pestana = pestanas[i] ? `-${['disco', 'actividad', 'memoria', 'cpu', 'red'][i] ?? i}` : '';
         const fichero = `${esc || 'normal'}${pestana}-${tema}${idioma === 'es' ? '' : `-${idioma}`}.png`;
         await pagina.locator('#raiz').screenshot({ path: path.join(salida, fichero) });
         hechas.push(fichero);

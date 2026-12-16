@@ -260,7 +260,12 @@ The project has three interfaces: CLI, GUI, and Web.
     and the app holding it), `volumenes.rs` + `volumenes_app.rs` (every mounted
     volume, its submenu), `actividad.rs` (read/write rates per physical disk),
     `procesos.rs` (who reads and writes, per app), `ram.rs`, `cpu.rs`, `smart.rs`
-    (NVMe health), `desglose.rs` (what "Sistema y otros" is made of; read-only)
+    (NVMe health), `desglose.rs` (what "Sistema y otros" is made of; read-only),
+    `red.rs` (network rates per interface, the primary interface, its addresses and
+    router), `latencia.rs` (unprivileged ICMP echo to the router), `red_apps.rs`
+    (`nettop`, per app, only while the Red tab is open), `red_opciones.rs` +
+    `red_menu.rs` (public IP and Wi-Fi name: Ajustes › Red, off by default, because
+    one calls an outside service and the other asks for Location permission)
   - Memory of the past: `historial.rs` + `historial.sql` (SQLite, written by one
     thread; the web's `/monitor` reads it read-only), `prediccion.rs` ("se llena en…")
   - Alerts: `reglas.rs` (the alert rules, `reglas.json` in the app's config dir,

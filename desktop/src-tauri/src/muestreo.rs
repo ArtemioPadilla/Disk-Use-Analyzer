@@ -26,6 +26,7 @@ pub enum Pestana {
     Actividad,
     Memoria,
     Cpu,
+    Red,
 }
 
 /// What is on screen right now.
@@ -71,6 +72,12 @@ pub enum Muestra {
     Cpu(crate::cpu::CpuTotales),
     /// The apps using the most CPU, % of one core (only with the CPU tab open).
     CpuApps(Vec<(crate::procesos::AppDe, f64)>),
+    /// Network throughput per interface and in total (S3).
+    Red(crate::red::RedTotales),
+    /// The primary interface, router, latency and the opt-in figures (S3).
+    RedInfo(crate::red::InfoRed),
+    /// The apps using the network the most (only with the Red tab open).
+    RedApps(Vec<(crate::procesos::AppDe, crate::estado_panel::TasaRed)>),
 }
 
 pub trait Lector: Send {
@@ -257,6 +264,9 @@ pub struct Ultimas {
     pub memoria_apps: Option<Vec<(crate::procesos::AppDe, u64)>>,
     pub cpu: Option<crate::cpu::CpuTotales>,
     pub cpu_apps: Option<Vec<(crate::procesos::AppDe, f64)>>,
+    pub red: Option<crate::red::RedTotales>,
+    pub red_info: Option<crate::red::InfoRed>,
+    pub red_apps: Option<Vec<(crate::procesos::AppDe, crate::estado_panel::TasaRed)>>,
 }
 
 impl Ultimas {
@@ -273,6 +283,9 @@ impl Ultimas {
             Muestra::MemoriaApps(a) => self.memoria_apps = Some(a.clone()),
             Muestra::Cpu(c) => self.cpu = Some(c.clone()),
             Muestra::CpuApps(a) => self.cpu_apps = Some(a.clone()),
+            Muestra::Red(r) => self.red = Some(r.clone()),
+            Muestra::RedInfo(i) => self.red_info = Some(i.clone()),
+            Muestra::RedApps(a) => self.red_apps = Some(a.clone()),
         }
     }
 }

@@ -15,7 +15,7 @@ import {
   formatoTasa,
   formatoTotal,
 } from '../lib/format';
-import type { Consecuencia, Nivel, Pestana, Veredicto, VolumenPanel } from './tipos';
+import type { Consecuencia, Nivel, Pestana, TipoInterfaz, Veredicto, VolumenPanel } from './tipos';
 
 export type Idioma = 'es' | 'en';
 
@@ -48,7 +48,7 @@ const es = {
 
   // Tabs
   secciones: 'Secciones',
-  pestana: { disco: 'Disco', actividad: 'Actividad', memoria: 'Memoria', cpu: 'CPU' } as Record<Pestana, string>,
+  pestana: { disco: 'Disco', actividad: 'Actividad', memoria: 'Memoria', cpu: 'CPU', red: 'Red' } as Record<Pestana, string>,
 
   // Rows and buttons
   nivel: {
@@ -187,6 +187,30 @@ const es = {
   appsQueMasUsan: 'Apps que más usan',
   appsQueMasMemoria: 'Apps que más memoria usan',
 
+  // Red
+  bajada: 'Bajada',
+  subida: 'Subida',
+  traficoDeRed: 'Tráfico de red en los últimos 2 min',
+  resumenRed: (que: string, bajada: string, subida: string) => `${que}: bajada hasta ${bajada}, subida hasta ${subida}`,
+  sinConexion: 'Sin conexión',
+  interfaz: 'Interfaz',
+  tipoInterfaz: { wifi: 'Wi-Fi', ethernet: 'Ethernet', otra: 'Otra' } as Record<TipoInterfaz, string>,
+  redWifi: 'Red Wi-Fi',
+  sinPermisoUbicacion: 'Sin permiso de Ubicación',
+  sinWifi: 'Sin red Wi-Fi',
+  router: 'Router',
+  latencia: 'Latencia al router',
+  milisegundos: (n: string) => `${n} ms`,
+  sinRespuesta: 'sin respuesta',
+  ipPublica: 'IP pública',
+  consultando: 'consultando…',
+  interfaces: 'Interfaces',
+  principal: 'principal',
+  enTotal: (bajados: string, subidos: string) => `En total: ${bajados} recibidos · ${subidos} enviados`,
+  quienUsaLaRed: 'Quién usa la red',
+  ningunaAppRed: 'Ninguna app usa la red ahora',
+  appsQueMasRed: 'Apps que más usan la red',
+
   // Welcome
   pasos: ['Bienvenida', 'Acceso total al disco', 'Avisos', 'Actualizaciones', 'Qué enseñar'],
   pasoDe: (n: number, total: number) => `Paso ${n} de ${total}`,
@@ -225,7 +249,7 @@ const en: Textos = {
   version: (v: string) => `Version ${v}`,
 
   secciones: 'Sections',
-  pestana: { disco: 'Disk', actividad: 'Activity', memoria: 'Memory', cpu: 'CPU' },
+  pestana: { disco: 'Disk', actividad: 'Activity', memoria: 'Memory', cpu: 'CPU', red: 'Network' },
 
   nivel: {
     ok: { texto: 'Good', tono: 'ok' },
@@ -358,6 +382,29 @@ const en: Textos = {
   repartoMemoria: (partes: string) => `Memory breakdown: ${partes}`,
   appsQueMasUsan: 'Top apps',
   appsQueMasMemoria: 'Apps using the most memory',
+
+  bajada: 'Download',
+  subida: 'Upload',
+  traficoDeRed: 'Network traffic over the last 2 min',
+  resumenRed: (que: string, bajada: string, subida: string) => `${que}: download up to ${bajada}, upload up to ${subida}`,
+  sinConexion: 'Not connected',
+  interfaz: 'Interface',
+  tipoInterfaz: { wifi: 'Wi-Fi', ethernet: 'Ethernet', otra: 'Other' },
+  redWifi: 'Wi-Fi network',
+  sinPermisoUbicacion: 'No Location permission',
+  sinWifi: 'Not on Wi-Fi',
+  router: 'Router',
+  latencia: 'Latency to router',
+  milisegundos: (n: string) => `${n} ms`,
+  sinRespuesta: 'no reply',
+  ipPublica: 'Public IP',
+  consultando: 'asking…',
+  interfaces: 'Interfaces',
+  principal: 'primary',
+  enTotal: (bajados: string, subidos: string) => `In total: ${bajados} received · ${subidos} sent`,
+  quienUsaLaRed: 'Who is using the network',
+  ningunaAppRed: 'No app is using the network right now',
+  appsQueMasRed: 'Apps using the network the most',
 
   pasos: ['Welcome', 'Full Disk Access', 'Alerts', 'Updates', 'What to show'],
   pasoDe: (n: number, total: number) => `Step ${n} of ${total}`,

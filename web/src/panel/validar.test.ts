@@ -13,7 +13,7 @@ describe('validar', () => {
   });
 
   it('the main fixture fills every section, so Rust can compare every shape', () => {
-    for (const clave of ['volumenes', 'actividad', 'salud', 'historial', 'memoria', 'cpu', 'liberar_seguro']) {
+    for (const clave of ['volumenes', 'actividad', 'salud', 'historial', 'memoria', 'cpu', 'red', 'liberar_seguro']) {
       expect(estado[clave as keyof typeof estado], clave).not.toBeNull();
     }
     expect(estado.primera_vez).toBeNull();

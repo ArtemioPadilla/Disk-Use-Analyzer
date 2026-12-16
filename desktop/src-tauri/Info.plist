@@ -13,5 +13,11 @@
 	     plainly rather than leaving the user guessing what is being asked. -->
 	<key>NSSystemAdministrationUsageDescription</key>
 	<string>Disk Use Analyzer necesita leer todo el disco para mostrarte qué lo está llenando.</string>
+	<!-- Shown by macOS when the user turns on Ajustes › Red › "Mostrar el
+	     nombre de la red Wi-Fi": since macOS 14 CoreWLAN only returns the
+	     SSID to an app with Location permission. The app never asks for it
+	     unless that setting is turned on, and never reads the location. -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Disk Use Analyzer solo usa este permiso para mostrarte el nombre de la red Wi-Fi a la que estás conectado. No lee tu ubicación.</string>
 </dict>
 </plist>
